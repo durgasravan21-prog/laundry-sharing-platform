@@ -1,5 +1,5 @@
-// Unified API — calls Express backend (localhost in dev, Railway in prod)
-const BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+// Unified API — calls Express backend (localhost in dev, Render in prod)
+const BASE = import.meta.env.VITE_API_URL || 'https://laundry-sharing-platform.onrender.com';
 
 const post  = (path, body) => fetch(`${BASE}${path}`, { method:'POST',  headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) }).then(r=>r.json());
 const patch = (path, body) => fetch(`${BASE}${path}`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body:body?JSON.stringify(body):undefined }).then(r=>r.json());
