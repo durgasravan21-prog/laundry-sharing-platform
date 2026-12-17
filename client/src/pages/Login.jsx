@@ -14,10 +14,7 @@ export default function Login({ onLogin }) {
     setLoading(true);
     try {
       const { email, name } = await signInWithGoogle();
-      if (!email.endsWith('@lpu.in')) {
-        setError('Only @lpu.in email addresses are allowed.');
-        return;
-      }
+      // Allow any Gmail account, not just @lpu.in
       const d = await apiGoogleLogin(email, name);
       if      (d.newUser)                        navigate('/register', { state: { email, name } });
       else if (d.pendingVerification)             setError('Your account is awaiting admin approval.');
@@ -25,6 +22,7 @@ export default function Login({ onLogin }) {
       else if (d.user)                            { onLogin(d.user); navigate('/dashboard'); }
       else                                        setError('Sign in failed. Please try again.');
     } catch (e) {
+      console.error('Login error:', e);
       if (e.code === 'auth/popup-closed-by-user') setError('Sign-in was cancelled.');
       else if (e.code === 'auth/unauthorized-domain') setError('Domain not authorised in Firebase. Add it in Firebase Console → Authentication → Authorized domains.');
       else setError(e.message || 'Sign in failed. Please try again.');

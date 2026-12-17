@@ -17,15 +17,18 @@ const firebaseConfig = {
   measurementId:     "G-DN6WSLCJNR",
 };
 
+console.log('Initializing Firebase with config:', { projectId: firebaseConfig.projectId, authDomain: firebaseConfig.authDomain });
+
 const app = initializeApp(firebaseConfig);
+console.log('Firebase initialized successfully');
 
 // Analytics only in browser
-isSupported().then(yes => yes && getAnalytics(app));
+isSupported().then(yes => yes && getAnalytics(app)).catch((e) => console.log('Analytics not supported:', e));
 
-export const auth     = getAuth(app);
-const provider        = new GoogleAuthProvider();
-// Hint Google to show only @lpu.in accounts
-provider.setCustomParameters({ hd: 'lpu.in' });
+export const auth = getAuth(app);
+const provider = new GoogleAuthProvider();
+// Remove domain hint to allow all Gmail accounts
+// provider.setCustomParameters({ hd: 'lpu.in' });
 
 export const signInWithGoogle = async () => {
   const result = await signInWithPopup(auth, provider);
