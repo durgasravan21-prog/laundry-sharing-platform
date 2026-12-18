@@ -145,10 +145,13 @@ const seedDemoAccounts = async () => {
   
   if (useDB) {
     try {
-      // Demo requester
-      await UserModel.findOneAndUpdate(
-        { email: 'demo.requester@test.com' },
-        {
+      // Check if demo accounts already exist - DON'T OVERWRITE
+      const existingRequester = await UserModel.findOne({ email: 'demo.requester@test.com' });
+      const existingCardHolder = await UserModel.findOne({ email: 'demo.cardholder@test.com' });
+      
+      // Only create if doesn't exist
+      if (!existingRequester) {
+        await UserModel.create({
           email: 'demo.requester@test.com',
           name: 'Demo Requester',
           password: hashedPassword,
@@ -160,14 +163,14 @@ const seedDemoAccounts = async () => {
           isVerified: true,
           isAdmin: false,
           idCardPhoto: 'data:image/png;base64,demo'
-        },
-        { upsert: true, new: true }
-      );
+        });
+        console.log('✓ Demo requester created');
+      } else {
+        console.log('✓ Demo requester already exists (keeping existing)');
+      }
 
-      // Demo card holder
-      await UserModel.findOneAndUpdate(
-        { email: 'demo.cardholder@test.com' },
-        {
+      if (!existingCardHolder) {
+        await UserModel.create({
           email: 'demo.cardholder@test.com',
           name: 'Demo Card Holder',
           password: hashedPassword,
@@ -182,16 +185,18 @@ const seedDemoAccounts = async () => {
           isAdmin: false,
           laundryCardNumber: 'LC987654',
           idCardPhoto: 'data:image/png;base64,demo'
-        },
-        { upsert: true, new: true }
-      );
+        });
+        console.log('✓ Demo card holder created');
+      } else {
+        console.log('✓ Demo card holder already exists (keeping existing)');
+      }
 
-      console.log('✓ Demo accounts seeded in MongoDB');
+      console.log('✓ Demo accounts check complete');
     } catch(e) { 
       console.log('Demo seed error:', e.message); 
     }
   } else {
-    // In-memory demo accounts
+    // In-memory demo accounts (only if not already added)
     if (!memUsers.find(u => u.email === 'demo.requester@test.com')) {
       memUsers.push({
         _id:'demo-req-001',
@@ -208,6 +213,7 @@ const seedDemoAccounts = async () => {
         reportCount: 0,
         createdAt: new Date()
       });
+      console.log('✓ Demo requester added to memory');
     }
 
     if (!memUsers.find(u => u.email === 'demo.cardholder@test.com')) {
@@ -229,9 +235,8 @@ const seedDemoAccounts = async () => {
         reportCount: 0,
         createdAt: new Date()
       });
+      console.log('✓ Demo card holder added to memory');
     }
-
-    console.log('✓ Demo accounts in memory');
   }
 };
 setTimeout(seedDemoAccounts, 2000);
