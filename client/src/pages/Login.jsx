@@ -15,15 +15,14 @@ export default function Login({ onLogin }) {
     try {
       const { email, name } = await signInWithGoogle();
       
-      // Check if admin
-      if (email === 'admin@lpu.in' || email.includes('admin')) {
-        // Admin login with Google
+      // Check if it's the admin email
+      if (email === 'durgasravan21@gmail.com') {
         const d = await apiGoogleLogin(email, name);
         if (d.user && d.user.isAdmin) {
           onLogin(d.user);
           navigate('/dashboard');
         } else {
-          setError('Admin account not found. Contact system administrator.');
+          setError('Admin account not configured. Contact system administrator.');
         }
         return;
       }

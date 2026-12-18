@@ -51,7 +51,7 @@ function App() {
   // Decide which dashboard to show
   const getDashboard = () => {
     if (!user) return <Navigate to="/" replace />;
-    if (user.isAdmin || user.email === 'admin@lpu.in') return <AdminDashboard onLogout={handleLogout} />;
+    if (user.isAdmin || user.email === 'durgasravan21@gmail.com') return <AdminDashboard onLogout={handleLogout} />;
     if (user.isCardHolder) return <CardHolderDashboard user={user} onLogout={handleLogout} />;
     return <RequesterDashboard user={user} onLogout={handleLogout} />;
   };

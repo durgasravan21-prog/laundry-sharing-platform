@@ -85,26 +85,43 @@ const memPopulate = b => ({
 const seedAdmin = async () => {
   if (useDB) {
     try {
+      // Set durgasravan21@gmail.com as admin
       await UserModel.findOneAndUpdate(
-        { email: 'admin@lpu.in' },
-        { email:'admin@lpu.in', name:'Admin', registrationNumber:'ADMIN001',
-          roomNumber:'ADMIN', mobileNumber:'0000000000', hostel:'Admin Block',
-          isAdmin:true, isVerified:true },
+        { email: 'durgasravan21@gmail.com' },
+        { 
+          email: 'durgasravan21@gmail.com', 
+          name: 'Admin', 
+          registrationNumber: 'ADMIN001',
+          roomNumber: 'ADMIN', 
+          mobileNumber: '0000000000', 
+          hostel: 'Admin',
+          isAdmin: true, 
+          isVerified: true 
+        },
         { upsert: true, new: true }
       );
-      console.log('✓ Admin ready in MongoDB');
+      console.log('✓ Admin (durgasravan21@gmail.com) ready in MongoDB');
     } catch(e) { console.log('Admin seed error:', e.message); }
   } else {
-    if (!memUsers.find(u => u.email === 'admin@lpu.in')) {
+    if (!memUsers.find(u => u.email === 'durgasravan21@gmail.com')) {
       memUsers.push({
-        _id:'admin-001', email:'admin@lpu.in', name:'Admin',
-        registrationNumber:'ADMIN001', roomNumber:'ADMIN',
-        mobileNumber:'0000000000', hostel:'Admin Block',
-        isCardHolder:false, isAdmin:true, isVerified:true,
-        depositDays:[], isAvailable:false, reportCount:0, createdAt:new Date(),
+        _id:'admin-001', 
+        email: 'durgasravan21@gmail.com', 
+        name: 'Admin',
+        registrationNumber: 'ADMIN001', 
+        roomNumber: 'ADMIN',
+        mobileNumber: '0000000000', 
+        hostel: 'Admin',
+        isCardHolder: false, 
+        isAdmin: true, 
+        isVerified: true,
+        depositDays: [], 
+        isAvailable: false, 
+        reportCount: 0, 
+        createdAt: new Date(),
       });
     }
-    console.log('✓ Admin seeded in memory');
+    console.log('✓ Admin (durgasravan21@gmail.com) seeded in memory');
   }
 };
 setTimeout(seedAdmin, 1500);
