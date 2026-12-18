@@ -265,7 +265,7 @@ export default function RequesterDashboard({ user, onLogout }) {
                     <button onClick={() => setPaymentModal(b)} style={{ ...btn.sm, background:C.green }}
                       onMouseEnter={e=>e.currentTarget.style.opacity='0.85'}
                       onMouseLeave={e=>e.currentTarget.style.opacity='1'}>
-                      Confirm &amp; pay
+                      Pay ₹{b.totalAmount}
                     </button>
                   )}
 
@@ -319,20 +319,20 @@ export default function RequesterDashboard({ user, onLogout }) {
             </div>
 
             <div style={{ background:C.greenDim, border:`1px solid ${C.greenBorder}`, borderRadius:10, padding:'12px 14px', marginBottom:16 }}>
-              <div style={{ fontSize:12, fontWeight:600, color:C.green, marginBottom:6 }}>💰 Payment instructions</div>
+              <div style={{ fontSize:12, fontWeight:600, color:C.green, marginBottom:6 }}>💳 Secure Payment via Cashfree</div>
               <p style={{ fontSize:12, color:C.text, lineHeight:1.5, marginBottom:8 }}>
-                Pay <strong>₹{paymentModal.totalAmount}</strong> to <strong>{paymentModal.cardHolder?.name}</strong> using one of these methods:
+                Pay <strong>₹{paymentModal.totalAmount}</strong> securely using UPI, Card, or Net Banking.
               </p>
-              <ul style={{ fontSize:12, color:C.text, lineHeight:1.6, margin:0, paddingLeft:20 }}>
-                <li>UPI transfer to <strong>{paymentModal.cardHolder?.mobileNumber}</strong></li>
-                <li>Cash payment in person</li>
-                <li>PhonePe / Google Pay / Paytm</li>
-              </ul>
+              <div style={{ fontSize:11, color:C.textSub, lineHeight:1.5 }}>
+                • Card holder receives <strong>₹{paymentModal.clothCount * 8}</strong> instantly<br/>
+                • Platform fee: <strong>₹{paymentModal.clothCount * 2}</strong><br/>
+                • Secure & encrypted payment
+              </div>
             </div>
 
             <div style={{ background:C.amberDim, border:`1px solid ${C.amberBorder}`, borderRadius:10, padding:'10px 12px', marginBottom:16 }}>
               <p style={{ fontSize:11, color:C.amber, lineHeight:1.5 }}>
-                ⚠️ Only confirm after you have successfully paid the card holder. This action cannot be undone.
+                ⚠️ Payment will be processed securely through Cashfree. Card holders receive ₹{paymentModal.clothCount * 8} automatically.
               </p>
             </div>
 
@@ -342,16 +342,10 @@ export default function RequesterDashboard({ user, onLogout }) {
                 onMouseLeave={e=>e.currentTarget.style.borderColor=C.border}>
                 Cancel
               </button>
-              <button onClick={() => handleCashfreePayment(paymentModal)} style={{ ...btn.primary, flex:2, background:C.green }}
-                onMouseEnter={e=>e.currentTarget.style.opacity='0.9'}
-                onMouseLeave={e=>e.currentTarget.style.opacity='1'}>
-                Pay ₹{paymentModal.totalAmount}
-              </button>
-            </div>
-            
-            <div style={{ marginTop: 12, textAlign: 'center' }}>
-              <button onClick={() => confirmReturn(paymentModal._id)} style={{ background: 'none', border: 'none', fontSize: 12, color: C.textMuted, cursor: 'pointer', textDecoration: 'underline' }}>
-                I paid via cash/UPI (mark as paid)
+              <button onClick={() => handleCashfreePayment(paymentModal)} disabled={loading} style={{ ...btn.primary, flex:2, background:C.green, opacity: loading ? 0.6 : 1, cursor: loading ? 'not-allowed' : 'pointer' }}
+                onMouseEnter={e=>{ if(!loading) e.currentTarget.style.opacity='0.9'; }}
+                onMouseLeave={e=>{ if(!loading) e.currentTarget.style.opacity='1'; }}>
+                {loading ? <><span className="spinner"/> Processing...</> : `Pay ₹${paymentModal.totalAmount} Securely`}
               </button>
             </div>
           </div>

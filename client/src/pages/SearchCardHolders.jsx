@@ -161,12 +161,12 @@ export default function SearchCardHolders({ user, onLogout }) {
               </div>
             </div>
 
-            {/* Payment Instructions */}
+            {/* Payment Instructions - Cashfree Only */}
             <div style={{ background:C.accentDim, border:`1px solid ${C.accentRing}`, borderRadius:9, padding:'12px 14px', marginBottom:20 }}>
-              <div style={{ fontSize:12, fontWeight:600, color:C.accentHi, marginBottom:6 }}>💰 Payment method</div>
+              <div style={{ fontSize:12, fontWeight:600, color:C.accentHi, marginBottom:6 }}>💳 Secure Online Payment</div>
               <p style={{ fontSize:12, color:C.text, lineHeight:1.5 }}>
-                Pay the card holder <strong>₹{count*10}</strong> via UPI or cash when you receive your clean clothes. 
-                The platform fee (₹{count*2}) supports LaundryShare operations.
+                Pay <strong>₹{count*10}</strong> securely via Cashfree. Card holder receives <strong>₹{count*8}</strong> instantly. 
+                Platform fee of <strong>₹{count*2}</strong> included.
               </p>
             </div>
 
