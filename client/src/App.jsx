@@ -6,6 +6,8 @@ import CardHolderDashboard from './pages/CardHolderDashboard';
 import RequesterDashboard from './pages/RequesterDashboard';
 import AdminDashboard from './pages/AdminDashboard';
 import SearchCardHolders from './pages/SearchCardHolders';
+import PrivacyPolicy from './pages/PrivacyPolicy';
+import TermsOfService from './pages/TermsOfService';
 
 function App() {
   const [user, setUser] = useState(null);
@@ -75,6 +77,8 @@ function App() {
           path="/search"
           element={user ? <SearchCardHolders user={user} onLogout={handleLogout} /> : <Navigate to="/" replace />}
         />
+        <Route path="/privacy" element={<PrivacyPolicy />} />
+        <Route path="/terms" element={<TermsOfService />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Router>

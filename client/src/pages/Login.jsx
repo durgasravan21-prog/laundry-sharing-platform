@@ -122,6 +122,13 @@ export default function Login({ onLogin }) {
           <p style={{ fontSize:11, color:C.textMuted, textAlign:'center', marginTop:16, lineHeight:1.5 }}>
             Only <strong style={{ color:C.textSub }}>@lpu.in</strong> Google accounts are accepted.
           </p>
+          
+          {/* Footer */}
+          <div style={{ marginTop:20, paddingTop:16, borderTop:`1px solid ${C.border}`, textAlign:'center' }}>
+            <a href="/privacy" style={{ fontSize:12, color:C.textSub, textDecoration:'none', marginRight:12 }}>Privacy Policy</a>
+            <span style={{ color:C.borderHi }}>•</span>
+            <a href="/terms" style={{ fontSize:12, color:C.textSub, textDecoration:'none', marginLeft:12 }}>Terms of Service</a>
+          </div>
         </div>
       </div>
     </div>
