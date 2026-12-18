@@ -29,6 +29,7 @@ mongoose.connect(MONGODB_URI)
 const userSchema = new mongoose.Schema({
   email:              { type: String, required: true, unique: true },
   name:               { type: String, required: true },
+  password:           { type: String, default: null }, // For email/password login (bcrypt hashed)
   registrationNumber: { type: String, default: '' },
   roomNumber:         { type: String, default: '' },
   mobileNumber:       { type: String, default: '' },
@@ -124,7 +125,103 @@ const seedAdmin = async () => {
     console.log('✓ Admin (durgasravan21@gmail.com) seeded in memory');
   }
 };
-setTimeout(seedAdmin, 1500);
+// Seed demo accounts (ONLY FOR TESTING - remove in production)
+const seedDemoAccounts = async () => {
+  const bcrypt = require('bcryptjs');
+  const hashedPassword = bcrypt.hashSync('demo123', 10);
+  
+  if (useDB) {
+    try {
+      // Demo requester
+      await UserModel.findOneAndUpdate(
+        { email: 'demo.requester@test.com' },
+        {
+          email: 'demo.requester@test.com',
+          name: 'Demo Requester',
+          password: hashedPassword,
+          registrationNumber: 'REQ123456',
+          roomNumber: 'A-101',
+          mobileNumber: '9999999991',
+          hostel: 'Boys Hostel 1',
+          isCardHolder: false,
+          isVerified: true,
+          isAdmin: false,
+          idCardPhoto: 'data:image/png;base64,demo'
+        },
+        { upsert: true, new: true }
+      );
+
+      // Demo card holder
+      await UserModel.findOneAndUpdate(
+        { email: 'demo.cardholder@test.com' },
+        {
+          email: 'demo.cardholder@test.com',
+          name: 'Demo Card Holder',
+          password: hashedPassword,
+          registrationNumber: 'CH123456',
+          roomNumber: 'B-202',
+          mobileNumber: '9999999992',
+          hostel: 'Boys Hostel 2',
+          isCardHolder: true,
+          depositDays: ['Monday', 'Thursday'],
+          isAvailable: true,
+          isVerified: true,
+          isAdmin: false,
+          laundryCardNumber: 'LC987654',
+          idCardPhoto: 'data:image/png;base64,demo'
+        },
+        { upsert: true, new: true }
+      );
+
+      console.log('✓ Demo accounts seeded in MongoDB');
+    } catch(e) { 
+      console.log('Demo seed error:', e.message); 
+    }
+  } else {
+    // In-memory demo accounts
+    if (!memUsers.find(u => u.email === 'demo.requester@test.com')) {
+      memUsers.push({
+        _id:'demo-req-001',
+        email: 'demo.requester@test.com',
+        name: 'Demo Requester',
+        password: hashedPassword,
+        registrationNumber: 'REQ123456',
+        roomNumber: 'A-101',
+        mobileNumber: '9999999991',
+        hostel: 'Boys Hostel 1',
+        isCardHolder: false,
+        isVerified: true,
+        isAdmin: false,
+        reportCount: 0,
+        createdAt: new Date()
+      });
+    }
+
+    if (!memUsers.find(u => u.email === 'demo.cardholder@test.com')) {
+      memUsers.push({
+        _id:'demo-ch-001',
+        email: 'demo.cardholder@test.com',
+        name: 'Demo Card Holder',
+        password: hashedPassword,
+        registrationNumber: 'CH123456',
+        roomNumber: 'B-202',
+        mobileNumber: '9999999992',
+        hostel: 'Boys Hostel 2',
+        isCardHolder: true,
+        depositDays: ['Monday', 'Thursday'],
+        isAvailable: true,
+        isVerified: true,
+        isAdmin: false,
+        laundryCardNumber: 'LC987654',
+        reportCount: 0,
+        createdAt: new Date()
+      });
+    }
+
+    console.log('✓ Demo accounts in memory');
+  }
+};
+setTimeout(seedDemoAccounts, 2000);
 
 const toObj = doc => doc?.toObject ? doc.toObject() : doc;
 
@@ -143,6 +240,49 @@ const calcReturnDate = () => {
   d.setDate(d.getDate() + 3);
   return d;
 };
+
+// ── Auth: Email/Password login (for demo accounts) ──────────────
+app.post('/api/auth/email-login', async (req, res) => {
+  try {
+    const bcrypt = require('bcryptjs');
+    const { email, password } = req.body;
+    
+    if (!email || !password) {
+      return res.status(400).json({ error: 'Email and password required' });
+    }
+    
+    let user = null;
+    if (useDB) {
+      user = toObj(await UserModel.findOne({ email }));
+    } else {
+      user = memUsers.find(u => u.email === email) || null;
+    }
+    
+    if (!user) {
+      return res.status(404).json({ error: 'Invalid email or password' });
+    }
+    
+    // Verify password
+    if (!user.password) {
+      return res.status(400).json({ error: 'This account uses Google Sign-In only' });
+    }
+    
+    const passwordMatch = bcrypt.compareSync(password, user.password);
+    if (!passwordMatch) {
+      return res.status(401).json({ error: 'Invalid email or password' });
+    }
+    
+    if (!user.isVerified) {
+      return res.json({ success: false, pendingVerification: true, user });
+    }
+    
+    // Remove password from response
+    const { password: _, ...userWithoutPassword } = user;
+    return res.json({ success: true, user: userWithoutPassword });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
 
 // ── Auth: Google login ───────────────────────────────────────────
 app.post('/api/auth/google', async (req, res) => {
