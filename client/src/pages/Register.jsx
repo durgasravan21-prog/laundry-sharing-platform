@@ -39,9 +39,25 @@ export default function Register() {
     hostel:             '',
     isCardHolder:       false,
     depositDays:        [],
+    laundryCardNumber:  '', // NEW
+    idCardPhoto:        '', // NEW: base64 image
   });
 
   const set = (k, v) => setForm(p => ({ ...p, [k]: v }));
+
+  const handlePhotoUpload = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    
+    if (file.size > 5 * 1024 * 1024) {
+      alert('File size must be less than 5MB');
+      return;
+    }
+    
+    const reader = new FileReader();
+    reader.onload = () => set('idCardPhoto', reader.result);
+    reader.readAsDataURL(file);
+  };
 
   const toggleDay = d => setForm(p => ({
     ...p,
@@ -51,8 +67,8 @@ export default function Register() {
   }));
 
   const valid = [
-    () => form.name && form.registrationNumber && form.mobileNumber && form.roomNumber,
-    () => form.hostel,
+    () => form.name && form.registrationNumber && form.mobileNumber && form.roomNumber && form.idCardPhoto,
+    () => form.hostel && (!form.isCardHolder || form.laundryCardNumber),
     () => !form.isCardHolder || form.depositDays.length === 2,
   ][step];
 
@@ -119,6 +135,50 @@ export default function Register() {
               <Field label="Registration number" name="registrationNumber" placeholder="e.g. 12308001"         value={form.registrationNumber} onChange={e => set('registrationNumber', e.target.value)} />
               <Field label="Mobile number"        name="mobileNumber"       placeholder="e.g. 9876543210"       value={form.mobileNumber}       onChange={e => set('mobileNumber', e.target.value)} type="tel" />
               <Field label="Room number"           name="roomNumber"         placeholder="e.g. A-301"            value={form.roomNumber}         onChange={e => set('roomNumber', e.target.value)} />
+              
+              {/* ID Card Photo Upload */}
+              <div style={{ marginBottom: 16 }}>
+                <label style={S.label}>LPU ID Card Photo *</label>
+                <div style={{
+                  border: `2px dashed ${form.idCardPhoto ? C.green : C.border}`,
+                  borderRadius: 10,
+                  padding: 20,
+                  textAlign: 'center',
+                  background: C.surfaceHi,
+                  cursor: 'pointer',
+                  transition: 'all .2s',
+                }}
+                onClick={() => document.getElementById('idCardInput').click()}
+                onDragOver={(e) => { e.preventDefault(); e.currentTarget.style.borderColor = C.accent; }}
+                onDragLeave={(e) => { e.currentTarget.style.borderColor = form.idCardPhoto ? C.green : C.border; }}
+                onDrop={(e) => { e.preventDefault(); e.currentTarget.style.borderColor = C.border; const file = e.dataTransfer.files[0]; if (file) handlePhotoUpload({ target: { files: [file] } }); }}
+                >
+                  <input
+                    id="idCardInput"
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePhotoUpload}
+                    style={{ display: 'none' }}
+                  />
+                  {form.idCardPhoto ? (
+                    <div>
+                      <img src={form.idCardPhoto} alt="ID Card" style={{ maxWidth: '100%', maxHeight: 200, borderRadius: 8, marginBottom: 10 }} />
+                      <div style={{ fontSize: 12, color: C.green, fontWeight: 500 }}>✓ ID Card uploaded</div>
+                      <div style={{ fontSize: 11, color: C.textMuted, marginTop: 4 }}>Click to change</div>
+                    </div>
+                  ) : (
+                    <div>
+                      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke={C.textMuted} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ margin: '0 auto 12px' }}>
+                        <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                        <circle cx="8.5" cy="8.5" r="1.5"/>
+                        <polyline points="21 15 16 10 5 21"/>
+                      </svg>
+                      <div style={{ fontSize: 13, color: C.textSub, fontWeight: 500, marginBottom: 4 }}>Upload LPU ID Card</div>
+                      <div style={{ fontSize: 11, color: C.textMuted }}>Click or drag and drop (max 5MB)</div>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 
@@ -176,6 +236,22 @@ export default function Register() {
                   </div>
                 </div>
               </button>
+
+              {/* Laundry Card Number - only if card holder */}
+              {form.isCardHolder && (
+                <div style={{ marginTop: 16 }}>
+                  <Field 
+                    label="Laundry Card Number *" 
+                    name="laundryCardNumber" 
+                    placeholder="e.g. LC123456" 
+                    value={form.laundryCardNumber} 
+                    onChange={e => set('laundryCardNumber', e.target.value)}
+                  />
+                  <p style={{ fontSize: 11, color: C.textMuted, marginTop: -8 }}>
+                    Enter the number printed on your LPU laundry card
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
@@ -231,7 +307,11 @@ export default function Register() {
                   ['Room',         form.roomNumber],
                   ['Hostel',       form.hostel],
                   ['Role',         form.isCardHolder ? 'Card holder' : 'Requester'],
-                  ...(form.isCardHolder ? [['Deposit days', form.depositDays.join(' & ') || '—']] : []),
+                  ...(form.isCardHolder ? [
+                    ['Laundry card', form.laundryCardNumber || '—'],
+                    ['Deposit days', form.depositDays.join(' & ') || '—']
+                  ] : []),
+                  ['ID Card', form.idCardPhoto ? '✓ Uploaded' : '—'],
                 ].map(([k, v], i, arr) => (
                   <div key={k} style={{ ...S.summaryRow, borderBottom: i < arr.length - 1 ? `1px solid ${C.border}` : 'none' }}>
                     <span style={{ fontSize: 12, color: C.textSub }}>{k}</span>

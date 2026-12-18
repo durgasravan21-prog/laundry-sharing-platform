@@ -39,6 +39,8 @@ const userSchema = new mongoose.Schema({
   isAvailable:        { type: Boolean, default: false },
   isVerified:         { type: Boolean, default: false },
   reportCount:        { type: Number, default: 0 },
+  laundryCardNumber:  { type: String, default: '' },      // NEW
+  idCardPhoto:        { type: String, default: '' },       // NEW: base64 image
   createdAt:          { type: Date, default: Date.now },
 });
 

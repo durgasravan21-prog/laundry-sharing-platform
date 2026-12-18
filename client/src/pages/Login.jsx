@@ -14,7 +14,21 @@ export default function Login({ onLogin }) {
     setLoading(true);
     try {
       const { email, name } = await signInWithGoogle();
-      // Allow any Gmail account, not just @lpu.in
+      
+      // Check if admin
+      if (email === 'admin@lpu.in' || email.includes('admin')) {
+        // Admin login with Google
+        const d = await apiGoogleLogin(email, name);
+        if (d.user && d.user.isAdmin) {
+          onLogin(d.user);
+          navigate('/dashboard');
+        } else {
+          setError('Admin account not found. Contact system administrator.');
+        }
+        return;
+      }
+      
+      // Regular user login
       const d = await apiGoogleLogin(email, name);
       if      (d.newUser)                        navigate('/register', { state: { email, name } });
       else if (d.pendingVerification)             setError('Your account is awaiting admin approval.');
