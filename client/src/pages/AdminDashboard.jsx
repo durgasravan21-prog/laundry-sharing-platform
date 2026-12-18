@@ -8,6 +8,7 @@ export default function AdminDashboard({ onLogout }) {
   const [loading,  setLoading]  = useState(true);
   const [tab,      setTab]      = useState('users');
   const [verifying, setVerifying] = useState({});
+  const [viewingIdCard, setViewingIdCard] = useState(null); // ID card modal
 
   const load = useCallback(async () => {
     try {
@@ -145,8 +146,23 @@ export default function AdminDashboard({ onLogout }) {
                           Deposit days: {u.depositDays.join(', ')}
                         </p>
                       )}
+                      {u.laundryCardNumber && (
+                        <p style={{ fontSize:12, color:C.textSub, marginTop:4 }}>
+                          Laundry card: {u.laundryCardNumber}
+                        </p>
+                      )}
                     </div>
                     <div style={{ display:'flex', gap:8, flexShrink:0 }}>
+                      {u.idCardPhoto && (
+                        <button
+                          onClick={() => setViewingIdCard(u)}
+                          style={{ ...btn.ghost, fontSize:12, padding:'6px 12px' }}
+                          onMouseEnter={e=>e.currentTarget.style.borderColor=C.borderHi}
+                          onMouseLeave={e=>e.currentTarget.style.borderColor=C.border}
+                        >
+                          View ID
+                        </button>
+                      )}
                       <button
                         onClick={() => verify(u._id)}
                         disabled={verifying[u._id]}
@@ -206,6 +222,70 @@ export default function AdminDashboard({ onLogout }) {
           </div>
         )}
       </div>
+
+      {/* ID Card Modal */}
+      {viewingIdCard && (
+        <div style={S.overlay} onClick={e=>{ if(e.target===e.currentTarget) setViewingIdCard(null); }}>
+          <div style={S.modal} className="anim-scaleIn">
+            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:16 }}>
+              <div>
+                <h3 style={{ fontSize:16, fontWeight:700, color:C.text, marginBottom:2 }}>
+                  {viewingIdCard.name}'s ID Card
+                </h3>
+                <p style={{ fontSize:12, color:C.textSub }}>
+                  {viewingIdCard.registrationNumber} · {viewingIdCard.email}
+                </p>
+              </div>
+              <button onClick={() => setViewingIdCard(null)} style={S.closeBtn}>✕</button>
+            </div>
+            
+            <div style={{ 
+              maxHeight:'60vh', 
+              overflow:'auto', 
+              background:C.surfaceHi, 
+              borderRadius:10, 
+              padding:12,
+              display:'flex',
+              alignItems:'center',
+              justifyContent:'center'
+            }}>
+              <img 
+                src={viewingIdCard.idCardPhoto} 
+                alt="ID Card" 
+                style={{ 
+                  maxWidth:'100%', 
+                  height:'auto',
+                  borderRadius:8,
+                  boxShadow:'0 4px 12px rgba(0,0,0,0.3)'
+                }}
+              />
+            </div>
+
+            <div style={{ display:'flex', gap:10, marginTop:16 }}>
+              <button 
+                onClick={() => setViewingIdCard(null)} 
+                style={{ ...btn.ghost, flex:1 }}
+                onMouseEnter={e=>e.currentTarget.style.borderColor=C.borderHi}
+                onMouseLeave={e=>e.currentTarget.style.borderColor=C.border}
+              >
+                Close
+              </button>
+              <button 
+                onClick={() => {
+                  verify(viewingIdCard._id);
+                  setViewingIdCard(null);
+                }}
+                disabled={verifying[viewingIdCard._id]}
+                style={{ ...btn.primary, flex:1 }}
+                onMouseEnter={e=>e.currentTarget.style.background=C.accentHi}
+                onMouseLeave={e=>e.currentTarget.style.background=C.accent}
+              >
+                {verifying[viewingIdCard._id] ? <span className="spinner"/> : 'Approve user'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -231,4 +311,7 @@ const S = {
   userAvatar:{ width:36, height:36, borderRadius:'50%', background:C.accentDim, border:`1px solid ${C.accentRing}`, display:'flex', alignItems:'center', justifyContent:'center', fontSize:13, fontWeight:700, color:C.accentHi, flexShrink:0 },
   th:       { padding:'10px 16px', textAlign:'left', fontSize:11, fontWeight:600, color:C.textMuted, letterSpacing:'0.06em', textTransform:'uppercase', borderBottom:`1px solid ${C.border}`, background:C.surfaceHi, whiteSpace:'nowrap' },
   td:       { padding:'13px 16px', fontSize:13, color:C.text, transition:'background .15s' },
+  overlay:  { position:'fixed', inset:0, background:'rgba(0,0,0,0.6)', backdropFilter:'blur(6px)', display:'flex', alignItems:'center', justifyContent:'center', padding:20, zIndex:100 },
+  modal:    { background:C.surface, border:`1px solid ${C.border}`, borderRadius:16, padding:24, width:'100%', maxWidth:600, boxShadow:'0 32px 64px rgba(0,0,0,0.6)' },
+  closeBtn: { background:C.surfaceHi, border:`1px solid ${C.border}`, borderRadius:6, width:28, height:28, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', color:C.textSub, fontSize:14 },
 };

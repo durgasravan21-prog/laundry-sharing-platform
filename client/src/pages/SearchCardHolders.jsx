@@ -148,7 +148,7 @@ export default function SearchCardHolders({ user, onLogout }) {
             </div>
 
             {/* Breakdown */}
-            <div style={{ background:C.surfaceHi, border:`1px solid ${C.border}`, borderRadius:9, padding:'12px 14px', marginBottom:20 }}>
+            <div style={{ background:C.surfaceHi, border:`1px solid ${C.border}`, borderRadius:9, padding:'12px 14px', marginBottom:16 }}>
               {[['Card holder receives',`₹${count*8}`],['Platform fee',`₹${count*2}`]].map(([k,v])=>(
                 <div key={k} style={{ display:'flex', justifyContent:'space-between', fontSize:13, padding:'4px 0' }}>
                   <span style={{ color:C.textSub }}>{k}</span>
@@ -159,6 +159,15 @@ export default function SearchCardHolders({ user, onLogout }) {
                 <span style={{ fontSize:14, fontWeight:600, color:C.text }}>Total</span>
                 <span style={{ fontSize:18, fontWeight:800, color:C.text, letterSpacing:'-0.02em' }}>₹{count*10}</span>
               </div>
+            </div>
+
+            {/* Payment Instructions */}
+            <div style={{ background:C.accentDim, border:`1px solid ${C.accentRing}`, borderRadius:9, padding:'12px 14px', marginBottom:20 }}>
+              <div style={{ fontSize:12, fontWeight:600, color:C.accentHi, marginBottom:6 }}>💰 Payment method</div>
+              <p style={{ fontSize:12, color:C.text, lineHeight:1.5 }}>
+                Pay the card holder <strong>₹{count*10}</strong> via UPI or cash when you receive your clean clothes. 
+                The platform fee (₹{count*2}) supports LaundryShare operations.
+              </p>
             </div>
 
             <div style={{ display:'flex', gap:10 }}>

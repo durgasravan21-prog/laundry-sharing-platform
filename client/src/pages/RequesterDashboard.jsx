@@ -30,6 +30,7 @@ export default function RequesterDashboard({ user, onLogout }) {
   const [reportReason, setReportReason] = useState('');
   const [reporting, setReporting] = useState(false);
   const [extending, setExtending] = useState({});
+  const [paymentModal, setPaymentModal] = useState(null); // booking object for payment confirmation
 
   const load = useCallback(async () => {
     try {
@@ -43,6 +44,7 @@ export default function RequesterDashboard({ user, onLogout }) {
 
   const confirmReturn = async (id) => {
     await apiConfirmReturn(id);
+    setPaymentModal(null);
     load();
   };
 
@@ -212,7 +214,7 @@ export default function RequesterDashboard({ user, onLogout }) {
                 {/* Action buttons */}
                 <div style={{ display:'flex', flexDirection:'column', gap:6, flexShrink:0, alignItems:'flex-end' }}>
                   {b.status === 'returned' && (
-                    <button onClick={() => confirmReturn(b._id)} style={{ ...btn.sm, background:C.green }}
+                    <button onClick={() => setPaymentModal(b)} style={{ ...btn.sm, background:C.green }}
                       onMouseEnter={e=>e.currentTarget.style.opacity='0.85'}
                       onMouseLeave={e=>e.currentTarget.style.opacity='1'}>
                       Confirm &amp; pay
@@ -243,6 +245,64 @@ export default function RequesterDashboard({ user, onLogout }) {
           })}
         </div>
       </div>
+
+      {/* Payment confirmation modal */}
+      {paymentModal && (
+        <div style={S.overlay} onClick={e=>{ if(e.target===e.currentTarget) setPaymentModal(null); }}>
+          <div style={S.modal} className="anim-scaleIn">
+            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:16 }}>
+              <h3 style={{ fontSize:16, fontWeight:700, color:C.text }}>Confirm payment</h3>
+              <button onClick={() => setPaymentModal(null)} style={S.closeBtn}>✕</button>
+            </div>
+
+            <div style={{ background:C.surfaceHi, border:`1px solid ${C.border}`, borderRadius:10, padding:'14px 16px', marginBottom:16 }}>
+              <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:10 }}>
+                <div style={S.miniAv}>{paymentModal.cardHolder?.name?.[0]?.toUpperCase()||'?'}</div>
+                <div>
+                  <div style={{ fontSize:14, fontWeight:600, color:C.text }}>{paymentModal.cardHolder?.name}</div>
+                  <div style={{ fontSize:12, color:C.textSub }}>{paymentModal.clothCount} clothes</div>
+                </div>
+              </div>
+              
+              <div style={{ display:'flex', justifyContent:'space-between', paddingTop:10, borderTop:`1px solid ${C.border}` }}>
+                <span style={{ fontSize:13, color:C.textSub }}>Total amount</span>
+                <span style={{ fontSize:18, fontWeight:800, color:C.text }}>₹{paymentModal.totalAmount}</span>
+              </div>
+            </div>
+
+            <div style={{ background:C.greenDim, border:`1px solid ${C.greenBorder}`, borderRadius:10, padding:'12px 14px', marginBottom:16 }}>
+              <div style={{ fontSize:12, fontWeight:600, color:C.green, marginBottom:6 }}>💰 Payment instructions</div>
+              <p style={{ fontSize:12, color:C.text, lineHeight:1.5, marginBottom:8 }}>
+                Pay <strong>₹{paymentModal.totalAmount}</strong> to <strong>{paymentModal.cardHolder?.name}</strong> using one of these methods:
+              </p>
+              <ul style={{ fontSize:12, color:C.text, lineHeight:1.6, margin:0, paddingLeft:20 }}>
+                <li>UPI transfer to <strong>{paymentModal.cardHolder?.mobileNumber}</strong></li>
+                <li>Cash payment in person</li>
+                <li>PhonePe / Google Pay / Paytm</li>
+              </ul>
+            </div>
+
+            <div style={{ background:C.amberDim, border:`1px solid ${C.amberBorder}`, borderRadius:10, padding:'10px 12px', marginBottom:16 }}>
+              <p style={{ fontSize:11, color:C.amber, lineHeight:1.5 }}>
+                ⚠️ Only confirm after you have successfully paid the card holder. This action cannot be undone.
+              </p>
+            </div>
+
+            <div style={{ display:'flex', gap:10 }}>
+              <button onClick={() => setPaymentModal(null)} style={{ ...btn.ghost, flex:1 }}
+                onMouseEnter={e=>e.currentTarget.style.borderColor=C.borderHi}
+                onMouseLeave={e=>e.currentTarget.style.borderColor=C.border}>
+                Cancel
+              </button>
+              <button onClick={() => confirmReturn(paymentModal._id)} style={{ ...btn.primary, flex:2, background:C.green }}
+                onMouseEnter={e=>e.currentTarget.style.opacity='0.9'}
+                onMouseLeave={e=>e.currentTarget.style.opacity='1'}>
+                I have paid ✓
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Report modal */}
       {reportModal && (

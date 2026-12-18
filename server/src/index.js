@@ -193,8 +193,38 @@ app.get('/api/cardholders', async (req, res) => {
     } else {
       list = memUsers.filter(u => u.isCardHolder && u.isAvailable && u.isVerified);
     }
-    // mask phone — only shown after booking accepted
-    res.json(list.map(u => ({ ...u, mobileNumber: null })));
+    
+    // Filter by remaining deposits (must have < 9 clothes deposited today)
+    const today = new Date(); today.setHours(0,0,0,0);
+    const availableList = [];
+    
+    for (const holder of list) {
+      // Count clothes deposited today
+      let todayCount = 0;
+      if (useDB) {
+        const todayBookings = await BookingModel.find({
+          cardHolder: holder._id,
+          status: { $in: ['deposited','returned','confirmed'] },
+          createdAt: { $gte: today }
+        });
+        todayCount = todayBookings.reduce((s,b) => s + b.clothCount, 0);
+      } else {
+        const todayBookings = memBookings.filter(b => {
+          if (String(b.cardHolder) !== String(holder._id)) return false;
+          if (!['deposited','returned','confirmed'].includes(b.status)) return false;
+          const d = new Date(b.createdAt); d.setHours(0,0,0,0);
+          return d.getTime() === today.getTime();
+        });
+        todayCount = todayBookings.reduce((s,b) => s + b.clothCount, 0);
+      }
+      
+      // Only show if remaining slots available
+      if (todayCount < 9) {
+        availableList.push({ ...holder, mobileNumber: null, remainingSlots: 9 - todayCount });
+      }
+    }
+    
+    res.json(availableList);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
