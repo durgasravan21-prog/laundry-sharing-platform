@@ -4,6 +4,7 @@ import { C, btn, badge, badgeBase, nav } from '../design';
 import {
   apiGetUserBookings, apiConfirmReturn,
   apiExtendDeadline, apiReportBooking,
+  apiCreateCashfreeOrder, apiVerifyCashfreePayment,
 } from '../api';
 
 const fmtDate = d => d ? new Date(d).toLocaleDateString('en-IN',{day:'numeric',month:'short'}) : '—';
@@ -46,6 +47,53 @@ export default function RequesterDashboard({ user, onLogout }) {
     await apiConfirmReturn(id);
     setPaymentModal(null);
     load();
+  };
+
+  const handleCashfreePayment = async (booking) => {
+    try {
+      setLoading(true);
+      
+      // Create Cashfree order
+      const { orderId, paymentSessionId } = await apiCreateCashfreeOrder(booking._id);
+      
+      // Load Cashfree SDK
+      const cashfree = await window.Cashfree({
+        mode: process.env.NODE_ENV === 'production' ? 'production' : 'sandbox',
+      });
+      
+      // Configure checkout
+      const checkoutOptions = {
+        paymentSessionId: paymentSessionId,
+        returnUrl: `${window.location.origin}/dashboard`,
+        
+      };
+      
+      // Open Cashfree checkout
+      cashfree.checkout(checkoutOptions).then(async (result) => {
+        if (result.error) {
+          alert('Payment failed: ' + result.error.message);
+          return;
+        }
+        
+        if (result.paymentDetails) {
+          // Verify payment on backend
+          const verifyResult = await apiVerifyCashfreePayment(orderId, booking._id);
+          
+          if (verifyResult.success) {
+            alert('Payment successful! ✅');
+            setPaymentModal(null);
+            load();
+          } else {
+            alert('Payment verification failed. Contact admin.');
+          }
+        }
+      });
+    } catch (error) {
+      console.error('Cashfree payment error:', error);
+      alert('Payment failed: ' + error.message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const extendDeadline = async (id, extendCount) => {
@@ -294,10 +342,16 @@ export default function RequesterDashboard({ user, onLogout }) {
                 onMouseLeave={e=>e.currentTarget.style.borderColor=C.border}>
                 Cancel
               </button>
-              <button onClick={() => confirmReturn(paymentModal._id)} style={{ ...btn.primary, flex:2, background:C.green }}
+              <button onClick={() => handleCashfreePayment(paymentModal)} style={{ ...btn.primary, flex:2, background:C.green }}
                 onMouseEnter={e=>e.currentTarget.style.opacity='0.9'}
                 onMouseLeave={e=>e.currentTarget.style.opacity='1'}>
-                I have paid ✓
+                Pay ₹{paymentModal.totalAmount}
+              </button>
+            </div>
+            
+            <div style={{ marginTop: 12, textAlign: 'center' }}>
+              <button onClick={() => confirmReturn(paymentModal._id)} style={{ background: 'none', border: 'none', fontSize: 12, color: C.textMuted, cursor: 'pointer', textDecoration: 'underline' }}>
+                I paid via cash/UPI (mark as paid)
               </button>
             </div>
           </div>

@@ -2,8 +2,16 @@
 import cors    from 'cors';
 import dotenv  from 'dotenv';
 import mongoose from 'mongoose';
+import { Cashfree } from 'cashfree-pg';
 
 dotenv.config();
+
+// Initialize Cashfree
+Cashfree.XClientId = process.env.CASHFREE_APP_ID || '';
+Cashfree.XClientSecret = process.env.CASHFREE_SECRET_KEY || '';
+Cashfree.XEnvironment = process.env.NODE_ENV === 'production' 
+  ? Cashfree.Environment.PRODUCTION 
+  : Cashfree.Environment.SANDBOX;
 
 const app = express();
 app.use(cors({
@@ -61,6 +69,11 @@ const bookingSchema = new mongoose.Schema({
   // Report
   reportedBy:       { type: String, default: null },  // userId
   reportReason:     { type: String, default: null },
+  // Payment tracking (Cashfree)
+  paymentOrderId:   { type: String, default: null },  // Cashfree order ID
+  paymentStatus:    { type: String, enum: ['pending','paid','failed','refunded'], default: 'pending' },
+  paymentId:        { type: String, default: null },  // Cashfree payment ID
+  paymentMethod:    { type: String, default: null },  // UPI/Card/NetBanking
   createdAt:        { type: Date, default: Date.now },
 });
 
@@ -586,6 +599,158 @@ app.patch('/api/bookings/:id/cancel', async (req, res) => {
     b.status = 'cancelled';
     return res.json({ success:true, booking: memPopulate(b) });
   } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Cashfree: Create payment order ───────────────────────────────
+app.post('/api/payment/cashfree/create-order', async (req, res) => {
+  try {
+    const { bookingId } = req.body;
+    
+    // Get booking details
+    let booking = null;
+    if (useDB) {
+      booking = toObj(await BookingModel.findById(bookingId).populate('requester cardHolder'));
+    } else {
+      booking = memPopulate(memFindBooking(bookingId));
+    }
+    
+    if (!booking) {
+      return res.status(404).json({ error: 'Booking not found' });
+    }
+    
+    // Create Cashfree order
+    const request = {
+      order_amount: booking.totalAmount,
+      order_currency: 'INR',
+      order_id: `booking_${bookingId}_${Date.now()}`,
+      customer_details: {
+        customer_id: booking.requester._id || booking.requester,
+        customer_name: booking.requester.name || 'User',
+        customer_email: booking.requester.email || 'user@test.com',
+        customer_phone: booking.requester.mobileNumber || '9999999999',
+      },
+      order_meta: {
+        return_url: `${process.env.CLIENT_URL}/payment/success?order_id={order_id}`,
+        notify_url: `${process.env.API_URL || 'https://laundry-sharing-platform.onrender.com'}/api/payment/cashfree/webhook`,
+      },
+      order_note: `${booking.clothCount} clothes laundry - ${booking.cardHolder.name || 'Card Holder'}`,
+      order_splits: [
+        {
+          vendor_id: booking.cardHolder._id || booking.cardHolder,
+          amount: booking.clothCount * 8, // ₹8 to card holder
+          percentage: null,
+        }
+      ]
+    };
+    
+    const response = await Cashfree.PGCreateOrder('2023-08-01', request);
+    
+    // Save order ID to booking
+    if (useDB) {
+      await BookingModel.findByIdAndUpdate(bookingId, {
+        paymentOrderId: response.data.order_id,
+        paymentStatus: 'pending'
+      });
+    } else {
+      const b = memFindBooking(bookingId);
+      if (b) {
+        b.paymentOrderId = response.data.order_id;
+        b.paymentStatus = 'pending';
+      }
+    }
+    
+    res.json({
+      success: true,
+      orderId: response.data.order_id,
+      paymentSessionId: response.data.payment_session_id,
+    });
+  } catch (e) {
+    console.error('Cashfree create order error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Cashfree: Verify payment ─────────────────────────────────────
+app.post('/api/payment/cashfree/verify', async (req, res) => {
+  try {
+    const { orderId, bookingId } = req.body;
+    
+    // Fetch payment details from Cashfree
+    const response = await Cashfree.PGOrderFetchPayments('2023-08-01', orderId);
+    
+    if (response.data && response.data.length > 0) {
+      const payment = response.data[0];
+      
+      if (payment.payment_status === 'SUCCESS') {
+        // Update booking status
+        if (useDB) {
+          await BookingModel.findByIdAndUpdate(bookingId, {
+            status: 'confirmed',
+            paymentStatus: 'paid',
+            paymentId: payment.cf_payment_id,
+            paymentMethod: payment.payment_group,
+          });
+        } else {
+          const b = memFindBooking(bookingId);
+          if (b) {
+            b.status = 'confirmed';
+            b.paymentStatus = 'paid';
+            b.paymentId = payment.cf_payment_id;
+            b.paymentMethod = payment.payment_group;
+          }
+        }
+        
+        return res.json({ success: true, payment });
+      } else {
+        return res.status(400).json({ error: 'Payment not successful' });
+      }
+    } else {
+      return res.status(404).json({ error: 'Payment not found' });
+    }
+  } catch (e) {
+    console.error('Cashfree verify error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Cashfree: Webhook (payment notifications) ────────────────────
+app.post('/api/payment/cashfree/webhook', async (req, res) => {
+  try {
+    const { type, data } = req.body;
+    
+    if (type === 'PAYMENT_SUCCESS_WEBHOOK') {
+      const orderId = data.order.order_id;
+      const paymentId = data.payment.cf_payment_id;
+      
+      // Extract booking ID from order ID (format: booking_<id>_<timestamp>)
+      const bookingId = orderId.split('_')[1];
+      
+      // Update booking
+      if (useDB) {
+        await BookingModel.findByIdAndUpdate(bookingId, {
+          status: 'confirmed',
+          paymentStatus: 'paid',
+          paymentId: paymentId,
+          paymentMethod: data.payment.payment_group,
+        });
+      } else {
+        const b = memFindBooking(bookingId);
+        if (b) {
+          b.status = 'confirmed';
+          b.paymentStatus = 'paid';
+          b.paymentId = paymentId;
+          b.paymentMethod = data.payment.payment_group;
+        }
+      }
+      
+      console.log(`✓ Payment successful for booking ${bookingId}`);
+    }
+    
+    res.json({ success: true });
+  } catch (e) {
+    console.error('Cashfree webhook error:', e);
+    res.status(500).json({ error: e.message });
+  }
 });
 
 // ── Admin: pending users ─────────────────────────────────────────

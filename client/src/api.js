@@ -30,3 +30,7 @@ export const apiVerifyUser      = (id)            => patch(`/api/admin/verify-us
 export const apiRejectUser      = (id)            => patch(`/api/admin/reject-user/${id}`);
 export const apiGetAllBookings  = ()              => get('/api/admin/all-bookings');
 export const apiResolveDispute  = (id, resolution) => patch(`/api/admin/resolve-dispute/${id}`, { resolution });
+
+// Cashfree Payments
+export const apiCreateCashfreeOrder = (bookingId) => post('/api/payment/cashfree/create-order', { bookingId });
+export const apiVerifyCashfreePayment = (orderId, bookingId) => post('/api/payment/cashfree/verify', { orderId, bookingId });
