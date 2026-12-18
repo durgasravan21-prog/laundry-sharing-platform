@@ -2,16 +2,32 @@
 import cors    from 'cors';
 import dotenv  from 'dotenv';
 import mongoose from 'mongoose';
-import { Cashfree } from 'cashfree-pg';
 
 dotenv.config();
 
-// Initialize Cashfree
-Cashfree.XClientId = process.env.CASHFREE_APP_ID || '';
-Cashfree.XClientSecret = process.env.CASHFREE_SECRET_KEY || '';
-Cashfree.XEnvironment = process.env.NODE_ENV === 'production' 
-  ? Cashfree.Environment.PRODUCTION 
-  : Cashfree.Environment.SANDBOX;
+// Initialize Cashfree - lazy load to avoid startup errors
+let Cashfree = null;
+const initCashfree = async () => {
+  if (process.env.CASHFREE_APP_ID && process.env.CASHFREE_SECRET_KEY) {
+    try {
+      const { Cashfree: CF } = await import('cashfree-pg');
+      Cashfree = CF;
+      Cashfree.XClientId = process.env.CASHFREE_APP_ID;
+      Cashfree.XClientSecret = process.env.CASHFREE_SECRET_KEY;
+      Cashfree.XEnvironment = process.env.NODE_ENV === 'production' 
+        ? Cashfree.Environment.PRODUCTION 
+        : Cashfree.Environment.SANDBOX;
+      console.log('✓ Cashfree initialized');
+    } catch (e) {
+      console.log('⚠ Cashfree not initialized:', e.message);
+    }
+  } else {
+    console.log('⚠ Cashfree keys not found (payment gateway disabled)');
+  }
+};
+
+// Initialize Cashfree after a delay
+setTimeout(initCashfree, 1000);
 
 const app = express();
 app.use(cors({
@@ -609,6 +625,10 @@ app.patch('/api/bookings/:id/cancel', async (req, res) => {
 // ── Cashfree: Create payment order ───────────────────────────────
 app.post('/api/payment/cashfree/create-order', async (req, res) => {
   try {
+    if (!Cashfree) {
+      return res.status(503).json({ error: 'Payment gateway not initialized. Please contact admin.' });
+    }
+    
     const { bookingId } = req.body;
     
     // Get booking details
@@ -678,6 +698,10 @@ app.post('/api/payment/cashfree/create-order', async (req, res) => {
 // ── Cashfree: Verify payment ─────────────────────────────────────
 app.post('/api/payment/cashfree/verify', async (req, res) => {
   try {
+    if (!Cashfree) {
+      return res.status(503).json({ error: 'Payment gateway not initialized' });
+    }
+    
     const { orderId, bookingId } = req.body;
     
     // Fetch payment details from Cashfree
