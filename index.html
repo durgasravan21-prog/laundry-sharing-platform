@@ -249,6 +249,7 @@
         adminFeedbacks: [],
         adminFeedbackMeta: { total: 0, averageRating: 0 },
         adminRoleDays: [],
+        adminResetDays: [],
         adminLedger: { totalClothes: 0, platformFees: 0, holderPayouts: 0, pendingPayoutsAmount: 0, paidOutAmount: 0, gatewayFeesCollected: 0 },
         annualForm: {
           hostel: '',
@@ -2208,6 +2209,7 @@
                   ${state.adminTickets
                     .map((t) => {
                       const tMeta = TICKET_STATUS_META[t.status] || TICKET_STATUS_META.open;
+                      const ticketUser = state.adminUsers.find((x) => String(x._id) === String(t.userId));
                       return `
                         <div class="surface-card p-4 flex flex-wrap items-start justify-between gap-3">
                           <div class="space-y-1 flex-1 min-w-[240px]">
@@ -2217,7 +2219,7 @@
                               <span class="px-2 py-0.5 rounded bg-zinc-100 text-zinc-700 text-[10px] font-semibold">${esc(t.category)}</span>
                             </div>
                             <div class="text-xs text-zinc-500">
-                              From: <strong class="text-zinc-800">${esc(t.userName)}</strong>${t.registrationNumber ? ` (<span class="font-mono text-zinc-700">Reg: ${esc(t.registrationNumber)}</span>)` : ''} (${esc(t.userEmail)} • ${t.userRole === 'cardHolder' ? 'Card Holder' : 'Requester'} • ${esc(t.hostel || 'LPU')})
+                              From: <strong class="text-zinc-800">${esc(t.userName)}</strong>${t.registrationNumber ? ` (<span class="font-mono text-zinc-700">Reg: ${esc(t.registrationNumber)}</span>)` : ''} (${esc(t.userEmail)} • ${t.userRole === 'cardHolder' ? 'Card Holder' : 'Requester'} • ${esc(ticketUser?.hostel || t.hostel || 'LPU')}${ticketUser?.isCardHolder && Array.isArray(ticketUser.depositDays) && ticketUser.depositDays.length ? ` • Days: ${ticketUser.depositDays.map((d) => d.slice(0, 3)).join(' & ')}` : ''})
                               ${t.bookingId ? ` • Booking: <span class="font-mono">${esc(t.bookingId)}</span>` : ''}
                             </div>
                             <p class="text-xs text-zinc-700 pt-1">${esc(t.description)}</p>
@@ -2228,6 +2230,11 @@
                             }
                           </div>
                           <div class="flex flex-wrap gap-1.5">
+                            ${
+                              ticketUser && !ticketUser.isAdmin
+                                ? `<button data-open-user-reset="${ticketUser._id}" data-from-ticket-id="${t._id}" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Change Hostel / Days</button>`
+                                : ''
+                            }
                             <button data-open-ticket-resolve="${t._id}" class="btn-primary px-3 py-1.5 text-xs cursor-pointer">${t.status === 'resolved' || t.status === 'closed' ? 'Update Reply' : 'Solve / Reply'}</button>
                           </div>
                         </div>
@@ -2299,7 +2306,7 @@
                     !u.isAdmin
                       ? `<div class="flex flex-wrap gap-1.5">
                           <button data-open-role-modal="${u._id}" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">${u.isCardHolder ? 'Switch to Requester' : 'Make Card Holder'}</button>
-                          <button data-open-user-reset="${u._id}" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Year Reset / Edit</button>
+                          <button data-open-user-reset="${u._id}" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Hostel / Days / Reset</button>
                           <button data-open-reset-pwd="${u._id}" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Reset Pass</button>
                           ${
                             u.isVerified
@@ -2510,15 +2517,38 @@
         `;
       }
 
-      function openUserResetModal(u) {
+      function renderAdminResetDaysPills() {
+        const container = document.getElementById('adminResetDaysWrap');
+        if (!container) return;
+        const selected = state.adminResetDays || [];
+        container.innerHTML = VALID_DAYS.map((day) => {
+          const active = selected.includes(day);
+          return `<button type="button" data-admin-reset-day="${day}" class="px-2.5 py-1 rounded-full text-xs font-semibold border cursor-pointer ${
+            active ? 'bg-[#d94e1f] text-white border-[#d94e1f]' : 'bg-white text-zinc-700 border-[#e6e4df]'
+          }">${day.slice(0, 3)}</button>`;
+        }).join('');
+        const counter = document.getElementById('adminResetDaysCount');
+        if (counter) counter.textContent = `${selected.length}/2 selected`;
+      }
+
+      function openUserResetModal(u, ticket = null) {
+        state.adminResetDays = Array.isArray(u.depositDays) ? [...u.depositDays] : [];
         openModal(`
-          <div class="surface-card max-w-lg w-full p-6 shadow-2xl fade-in">
-            <div class="flex items-center justify-between mb-3">
-              <h3 class="text-lg font-extrabold text-zinc-900">Year Reset / Edit — ${esc(u.name)}</h3>
+          <div class="surface-card max-w-lg w-full p-6 shadow-2xl fade-in max-h-[92vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-lg font-extrabold text-zinc-900">Change Hostel / Days — ${esc(u.name)}</h3>
               <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
             </div>
-            <p class="text-xs text-zinc-500 mb-4">Reg No: <strong class="font-mono text-zinc-800">${esc(u.registrationNumber || 'N/A')}</strong> • Update hostel, room, laundry number, or unlock deposit days &amp; live selfie for a new academic year without removing lifetime approval.</p>
-            <form id="userResetForm" data-user-id="${u._id}" class="space-y-3">
+            <p class="text-xs text-zinc-500 mb-3">Reg No: <strong class="font-mono text-zinc-800">${esc(u.registrationNumber || 'N/A')}</strong> • ${u.isCardHolder ? 'Card Holder' : 'Requester'} • Lifetime approval stays active.</p>
+            ${
+              ticket
+                ? `<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-1 mb-3">
+                    <div class="font-bold">Ticket Request: ${esc(ticket.subject)}</div>
+                    <div>${esc(ticket.description)}</div>
+                  </div>`
+                : ''
+            }
+            <form id="userResetForm" data-user-id="${u._id}" data-is-card-holder="${u.isCardHolder ? 'true' : 'false'}" data-ticket-id="${ticket ? esc(ticket._id) : ''}" class="space-y-3">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label class="block text-xs font-semibold text-zinc-700 mb-1">Hostel</label>
@@ -2533,29 +2563,48 @@
               </div>
               ${
                 u.isCardHolder
-                  ? `<div class="space-y-2.5 p-3.5 rounded-xl bg-[#f9f8f6] border border-[#e6e4df]">
+                  ? `<div class="space-y-3 p-3.5 rounded-xl bg-[#f9f8f6] border border-[#e6e4df]">
                       <div>
                         <label class="block text-xs font-semibold text-zinc-700 mb-1">Laundry Card Number</label>
                         <input name="laundryCardNumber" value="${esc(u.laundryCardNumber)}" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white"/>
                       </div>
+                      <div>
+                        <div class="flex items-center justify-between mb-1.5">
+                          <label class="block text-xs font-semibold text-zinc-700">2 Weekly Deposit Days (Change Directly)</label>
+                          <span id="adminResetDaysCount" class="text-[11px] font-semibold text-[#be4016]">${state.adminResetDays.length}/2 selected</span>
+                        </div>
+                        <div id="adminResetDaysWrap" class="flex flex-wrap gap-1.5"></div>
+                      </div>
                       <label class="flex items-center gap-2 text-xs font-medium text-zinc-700 cursor-pointer">
                         <input type="checkbox" name="unlockDepositDays" ${!u.depositDaysLocked ? 'checked' : ''}/>
-                        <span>Unlock 2 Deposit Days so Card Holder can choose new days</span>
+                        <span>Unlock Deposit Days so Card Holder can choose new days themselves</span>
                       </label>
                     </div>`
                   : ''
               }
               <label class="flex items-center gap-2 text-xs font-medium text-zinc-700 cursor-pointer">
-                <input type="checkbox" name="requireAnnualUpdate" checked/>
-                <span>Prompt student to upload new ID photo &amp; confirm yearly details</span>
+                <input type="checkbox" name="requireAnnualUpdate"/>
+                <span>Prompt student to update live selfie &amp; yearly details on next login</span>
               </label>
+              ${
+                ticket
+                  ? `<div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                      <label class="flex items-center gap-2 text-xs font-semibold text-emerald-950 cursor-pointer">
+                        <input type="checkbox" name="markTicketResolved" checked/>
+                        <span>Also mark this ticket Resolved &amp; reply to student</span>
+                      </label>
+                      <input name="ticketReply" placeholder="Optional custom note (auto-filled with updated Hostel / Days if blank)" class="w-full px-3 py-1.5 rounded-lg border border-emerald-200 bg-white text-xs"/>
+                    </div>`
+                  : ''
+              }
               <div class="flex justify-end gap-2 pt-2">
                 <button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">Cancel</button>
-                <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">Save &amp; Apply Reset</button>
+                <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">${ticket ? 'Save Changes & Update Ticket' : 'Save Changes'}</button>
               </div>
             </form>
           </div>
         `);
+        if (u.isCardHolder) renderAdminResetDaysPills();
       }
 
       function renderAdminRoleDaysPills() {
@@ -2775,15 +2824,24 @@
       }
 
       function openResolveTicketModal(t) {
+        const ticketUser = state.adminUsers.find((x) => String(x._id) === String(t.userId));
         openModal(`
           <div class="surface-card max-w-lg w-full p-6 shadow-2xl fade-in">
             <div class="flex items-center justify-between mb-2">
               <h3 class="text-lg font-extrabold text-zinc-900">Solve Ticket — ${esc(t.userName)}</h3>
               <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
             </div>
-            <div class="p-3 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] text-xs space-y-1 mb-3">
+            <div class="p-3 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] text-xs space-y-1.5 mb-3">
               <div><strong>Subject:</strong> ${esc(t.subject)} (${esc(t.category)})</div>
               <div class="text-zinc-600">${esc(t.description)}</div>
+              ${
+                ticketUser && !ticketUser.isAdmin
+                  ? `<div class="pt-1.5 border-t border-[#e6e4df] flex flex-wrap items-center justify-between gap-2">
+                      <span class="text-zinc-600">Current: <strong>${esc(ticketUser.hostel)}</strong> Rm <strong>${esc(ticketUser.roomNumber)}</strong>${ticketUser.isCardHolder ? ` • Days: <strong>${(ticketUser.depositDays || []).map((d) => d.slice(0, 3)).join(' & ') || 'None'}</strong>` : ''}</span>
+                      <button type="button" data-open-user-reset="${ticketUser._id}" data-from-ticket-id="${t._id}" class="btn-secondary px-2.5 py-1 text-[11px] cursor-pointer">Change Hostel / Days</button>
+                    </div>`
+                  : ''
+              }
             </div>
             <form id="resolveTicketForm" data-ticket-id="${t._id}" class="space-y-3">
               <div>
@@ -3636,8 +3694,21 @@
         }
 
         if (btn.dataset.openUserReset) {
-          const u = state.adminUsers.find((x) => x._id === btn.dataset.openUserReset);
-          if (u) openUserResetModal(u);
+          const u = state.adminUsers.find((x) => String(x._id) === String(btn.dataset.openUserReset));
+          const ticket = btn.dataset.fromTicketId
+            ? state.adminTickets.find((t) => String(t._id) === String(btn.dataset.fromTicketId))
+            : null;
+          if (u) openUserResetModal(u, ticket || null);
+          return;
+        }
+
+        if (btn.dataset.adminResetDay) {
+          const day = btn.dataset.adminResetDay;
+          const base = [...(state.adminResetDays || [])];
+          if (base.includes(day)) state.adminResetDays = base.filter((d) => d !== day);
+          else if (base.length < 2) state.adminResetDays = [...base, day];
+          else showToast('Pick exactly 2 deposit days per week.', 'error');
+          renderAdminResetDaysPills();
           return;
         }
 
@@ -4047,20 +4118,47 @@
         if (e.target.id === 'userResetForm') {
           e.preventDefault();
           const userId = e.target.dataset.userId;
+          const isCardHolder = e.target.dataset.isCardHolder === 'true';
+          const ticketId = e.target.dataset.ticketId || '';
           const fd = new FormData(e.target);
+          const hostel = String(fd.get('hostel') || '');
+          const roomNumber = String(fd.get('roomNumber') || '').trim();
+          const unlockDepositDays = fd.get('unlockDepositDays') === 'on';
+          const selectedDays = state.adminResetDays || [];
+          if (isCardHolder && selectedDays.length !== 2) {
+            showToast('Pick exactly 2 deposit days for this Card Holder.', 'error');
+            return;
+          }
           try {
+            const payload = {
+              hostel,
+              roomNumber,
+              laundryCardNumber: fd.get('laundryCardNumber') !== null ? String(fd.get('laundryCardNumber') || '') : undefined,
+              unlockDepositDays,
+              requireAnnualUpdate: fd.get('requireAnnualUpdate') === 'on',
+            };
+            if (isCardHolder) {
+              payload.depositDays = selectedDays;
+            }
             await api(`/api/admin/users/${userId}/reset-details`, {
               method: 'PATCH',
-              body: JSON.stringify({
-                hostel: String(fd.get('hostel') || ''),
-                roomNumber: String(fd.get('roomNumber') || ''),
-                laundryCardNumber: fd.get('laundryCardNumber') !== null ? String(fd.get('laundryCardNumber') || '') : undefined,
-                unlockDepositDays: fd.get('unlockDepositDays') === 'on',
-                requireAnnualUpdate: fd.get('requireAnnualUpdate') === 'on',
-              }),
+              body: JSON.stringify(payload),
             });
+            if (ticketId && fd.get('markTicketResolved') === 'on') {
+              const customReply = String(fd.get('ticketReply') || '').trim();
+              const autoReply = `Updated your profile to ${hostel} (Room ${roomNumber})${
+                isCardHolder ? ` with deposit days ${selectedDays.map((d) => d.slice(0, 3)).join(' & ')}` : ''
+              }.`;
+              await api(`/api/admin/tickets/${ticketId}/resolve`, {
+                method: 'PATCH',
+                body: JSON.stringify({
+                  status: 'resolved',
+                  adminReply: customReply || autoReply,
+                }),
+              });
+            }
             closeModal();
-            showToast('Student academic details updated!');
+            showToast(ticketId ? 'Student Hostel/Days updated & ticket resolved!' : 'Student Hostel/Days updated!');
             await refreshActiveViewData();
           } catch (err) {
             showToast(err.message, 'error');
