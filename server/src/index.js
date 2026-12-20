@@ -17,9 +17,26 @@ const rootIndexHtml = path.resolve(__dirname, '..', '..', 'index.html');
 
 const app = express();
 
+const allowedOrigins = new Set([
+  'http://localhost:5000',
+  'http://127.0.0.1:5000',
+  ...(env.clientUrl ? [env.clientUrl.replace(/\/$/, '')] : []),
+]);
+
 app.use(
   cors({
-    origin: env.clientUrl ? [env.clientUrl, 'http://localhost:5000', 'http://127.0.0.1:5000'] : true,
+    origin(origin, callback) {
+      if (!origin) return callback(null, true);
+      const clean = origin.replace(/\/$/, '');
+      if (
+        allowedOrigins.has(clean) ||
+        /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(clean) ||
+        /^https:\/\/[a-z0-9-]+\.onrender\.com$/i.test(clean)
+      ) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
     credentials: true,
   })
 );

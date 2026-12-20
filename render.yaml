@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: laundry-sharing-platform
+    runtime: node
+    rootDir: server
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: CASHFREE_ENV
+        value: sandbox
+      - key: MONGODB_URI
+        sync: false
+      - key: CASHFREE_APP_ID
+        sync: false
+      - key: CASHFREE_SECRET_KEY
+        sync: false
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: FIREBASE_PROJECT_ID
+        value: lpu-laundry-share
+      - key: FIREBASE_API_KEY
+        sync: false
+      - key: FIREBASE_AUTH_DOMAIN
+        value: lpu-laundry-share.firebaseapp.com
+      - key: FIREBASE_APP_ID
+        sync: false
+      - key: CLIENT_URL
+        sync: false

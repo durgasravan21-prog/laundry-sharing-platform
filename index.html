@@ -76,23 +76,6 @@
 </head>
 <body class="min-h-screen flex flex-col">
 
-  <!-- Quick Backend Role / Demo Bar -->
-  <div class="bg-[#18181b] text-zinc-200 text-xs border-b border-zinc-800">
-    <div class="max-w-5xl mx-auto px-4 py-2 flex flex-wrap items-center justify-between gap-2">
-      <div class="flex items-center gap-2" id="backendStatusBar">
-        <span class="w-2 h-2 rounded-full bg-amber-400"></span>
-        <span class="font-medium text-zinc-100">LaundryShare Live API</span>
-        <span class="text-zinc-400 hidden sm:inline">• Connecting...</span>
-      </div>
-      <div class="flex flex-wrap items-center gap-1.5" id="roleSwitcher">
-        <button data-demo-login="demo.requester@test.com" class="px-2.5 py-1 rounded-md font-semibold cursor-pointer transition bg-zinc-800 hover:bg-zinc-700 text-zinc-300">Demo Requester</button>
-        <button data-demo-login="demo.cardholder@test.com" class="px-2.5 py-1 rounded-md font-semibold cursor-pointer transition bg-zinc-800 hover:bg-zinc-700 text-zinc-300">Demo Card Holder</button>
-        <button data-demo-login="durgasravan21@gmail.com" class="px-2.5 py-1 rounded-md font-semibold cursor-pointer transition bg-zinc-800 hover:bg-zinc-700 text-zinc-300">Demo Admin</button>
-        <button data-nav="login" class="px-2.5 py-1 rounded-md font-semibold cursor-pointer transition bg-zinc-800 hover:bg-zinc-700 text-zinc-300">Login / Register</button>
-      </div>
-    </div>
-  </div>
-
   <!-- App Navigation Header -->
   <header id="appHeader" class="bg-white border-b border-[#e6e4df] sticky top-0 z-30"></header>
 
@@ -100,7 +83,21 @@
   <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm"></div>
 
   <!-- Main Workspace -->
-  <main id="appMain" class="flex-1 max-w-5xl w-full mx-auto px-4 py-7"></main>
+  <main id="appMain" class="flex-1 max-w-[1040px] w-full mx-auto px-4 py-8"></main>
+
+  <!-- Footer -->
+  <footer class="border-t border-[#e6e4df] bg-white mt-auto">
+    <div class="max-w-[1040px] mx-auto px-4 py-5 flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-500">
+      <div class="flex items-center gap-2">
+        <span class="font-display font-bold text-zinc-900">LaundryShare</span>
+        <span>•</span>
+        <span>Lovely Professional University Campus Utility</span>
+      </div>
+      <div class="flex items-center gap-4">
+        <span>₹10/cloth • Hostel-Isolated • Cashfree Direct API</span>
+      </div>
+    </div>
+  </footer>
 
   <!-- Modal Layer -->
   <div id="modalRoot" class="hidden fixed inset-0 z-50 bg-zinc-950/50 flex items-center justify-center p-4"></div>
@@ -132,6 +129,9 @@
         const saved = localStorage.getItem(API_OVERRIDE_KEY);
         if (saved) return saved;
         if (window.location.protocol === 'file:') return 'http://localhost:5000';
+        if (window.location.hostname.endsWith('.vercel.app')) {
+          return 'https://laundry-sharing-platform.onrender.com';
+        }
         return '';
       }
 
@@ -155,7 +155,6 @@
         return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
       }
 
-      const SAMPLE_ID_PHOTO = makeProofSvg('LPU STUDENT ID', 'Sample Student ID', 'Lovely Professional University', '#d94e1f');
       const SAMPLE_DEPOSIT_PHOTO = makeProofSvg('COUNTER DEPOSIT SLIP', 'Laundry Bag Proof', 'Deposited at Hostel Counter', '#18181b');
       const SAMPLE_RETURN_PHOTO = makeProofSvg('RETURN READY PROOF', 'Cleaned & Ready', 'Ready for Student Pickup', '#15803d');
 
@@ -170,7 +169,8 @@
         },
         backendConnected: false,
         user: null,
-        activeView: 'login',
+        activeView: 'home',
+        homeSimClothes: 3,
         loading: true,
         cardHolders: [],
         bookings: [],
@@ -284,7 +284,7 @@
       }
 
       function defaultViewForUser(user) {
-        if (!user) return 'login';
+        if (!user) return 'home';
         if (user.isAdmin) return 'admin';
         if (user.isCardHolder) return 'cardHolder';
         return 'requester';
@@ -333,7 +333,7 @@
         try {
           const meRes = await api('/api/users/me');
           state.user = meRes.user;
-          if (state.activeView === 'login' || state.activeView === 'register') {
+          if (state.activeView === 'home' || state.activeView === 'login' || state.activeView === 'register') {
             state.activeView = defaultViewForUser(state.user);
           }
 
@@ -351,7 +351,7 @@
           if (err.status === 401) {
             setToken('');
             state.user = null;
-            state.activeView = 'login';
+            state.activeView = 'home';
           } else {
             showToast(err.message, 'error');
           }
@@ -370,7 +370,7 @@
 
       async function handleGoogleSignIn() {
         if (!state.config.firebase || !state.config.firebase.apiKey) {
-          showToast('Configure FIREBASE_PROJECT_ID & FIREBASE_API_KEY in server/.env to enable Google Sign-In.', 'info');
+          showToast('Configure FIREBASE_PROJECT_ID & FIREBASE_API_KEY in server environment variables for Google Sign-In.', 'error');
           return;
         }
         try {
@@ -400,7 +400,7 @@
               state.registerForm.firebaseIdToken = firebaseIdToken;
               state.activeView = 'register';
               render();
-              showToast('New Google account — complete LPU student registration.', 'info');
+              showToast('Google account verified — complete your LPU registration.', 'info');
             } else {
               throw loginErr;
             }
@@ -458,46 +458,9 @@
         }
       }
 
-      function renderStatusBar() {
-        const bar = document.getElementById('backendStatusBar');
-        if (!bar) return;
-        const dotCls = state.backendConnected ? 'bg-emerald-400' : 'bg-red-500';
-        const cfBadge = state.config.cashfreeConfigured
-          ? `Cashfree ${state.config.cashfreeMode === 'production' ? 'Live' : 'Sandbox'} Ready`
-          : 'Cashfree Keys Needed';
-        bar.innerHTML = `
-          <span class="w-2 h-2 rounded-full ${dotCls}"></span>
-          <span class="font-medium text-zinc-100">${state.backendConnected ? 'Backend Connected' : 'Backend Offline'}</span>
-          <span class="text-zinc-400 hidden sm:inline">• ${esc(state.config.todayWeekdayIST || '')} (IST) • ${cfBadge}</span>
-        `;
-      }
-
       function renderHeader() {
-        renderStatusBar();
         const header = document.getElementById('appHeader');
         const user = state.user;
-
-        document.querySelectorAll('#roleSwitcher button[data-demo-login]').forEach((btn) => {
-          const email = btn.dataset.demoLogin;
-          const active = user && user.email === email && state.activeView !== 'login' && state.activeView !== 'register';
-          btn.className = `px-2.5 py-1 rounded-md font-semibold cursor-pointer transition ${
-            active ? 'bg-[#d94e1f] text-white' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300'
-          }`;
-        });
-
-        if (!user || state.activeView === 'login' || state.activeView === 'register') {
-          header.innerHTML = `
-            <div class="max-w-5xl mx-auto px-4 py-3.5 flex items-center justify-between">
-              <div class="flex items-center gap-2.5">
-                <div class="w-8 h-8 rounded-lg bg-[#d94e1f] text-white flex items-center justify-center font-extrabold text-sm font-display">LS</div>
-                <div class="font-display font-extrabold text-lg text-zinc-900">LaundryShare</div>
-                <span class="text-[11px] font-bold bg-[#fdf2ee] text-[#be4016] px-2 py-0.5 rounded-md border border-[#f5d5c8]">LPU</span>
-              </div>
-              <div class="text-xs font-medium text-zinc-500">₹10/cloth • Hostel-Isolated • Cashfree</div>
-            </div>
-          `;
-          return;
-        }
 
         const navBtn = (view, label) => {
           const active = state.activeView === view;
@@ -505,6 +468,24 @@
             active ? 'bg-[#fdf2ee] text-[#be4016]' : 'text-zinc-600 hover:bg-zinc-100'
           }">${label}</button>`;
         };
+
+        if (!user || state.activeView === 'home' || state.activeView === 'login' || state.activeView === 'register') {
+          header.innerHTML = `
+            <div class="max-w-[1040px] mx-auto px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+              <button data-nav="${user ? defaultViewForUser(user) : 'home'}" class="flex items-center gap-2.5 cursor-pointer text-left">
+                <div class="w-8 h-8 rounded-lg bg-[#d94e1f] text-white flex items-center justify-center font-extrabold text-sm font-display">LS</div>
+                <div class="font-display font-extrabold text-lg text-zinc-900">LaundryShare</div>
+                <span class="text-[11px] font-bold bg-[#fdf2ee] text-[#be4016] px-2 py-0.5 rounded-md border border-[#f5d5c8]">LPU</span>
+              </button>
+              <div class="flex items-center gap-2">
+                ${navBtn('home', 'Home')}
+                ${navBtn('login', 'Sign In')}
+                <button data-nav="register" class="btn-primary px-3.5 py-1.5 text-sm cursor-pointer">Register</button>
+              </div>
+            </div>
+          `;
+          return;
+        }
 
         let navHtml = '';
         if (user.isVerified && !user.isBanned) {
@@ -514,13 +495,13 @@
         }
 
         header.innerHTML = `
-          <div class="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div class="max-w-[1040px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-center gap-4 flex-wrap">
-              <div class="flex items-center gap-2">
+              <button data-nav="${defaultViewForUser(user)}" class="flex items-center gap-2 cursor-pointer">
                 <div class="w-7 h-7 rounded-lg bg-[#d94e1f] text-white flex items-center justify-center font-extrabold text-xs font-display">LS</div>
                 <span class="font-display font-extrabold text-base text-zinc-900">LaundryShare</span>
                 <span class="text-[10px] font-bold bg-[#fdf2ee] text-[#be4016] px-1.5 py-0.5 rounded border border-[#f5d5c8]">LPU</span>
-              </div>
+              </button>
               <nav class="flex items-center gap-1">${navHtml}</nav>
             </div>
             <div class="flex items-center gap-3">
@@ -534,13 +515,183 @@
         `;
       }
 
+      function renderHome() {
+        const count = state.homeSimClothes;
+        const ownSample = 3;
+        const openSample = Math.max(0, 9 - ownSample - count);
+        const cfStatus = state.config.cashfreeConfigured
+          ? `Cashfree ${state.config.cashfreeMode === 'production' ? 'Live' : 'Sandbox'} Connected`
+          : 'Cashfree Ready (Add Keys)';
+        const todayName = state.config.todayWeekdayIST || VALID_DAYS[new Date().getDay()];
+
+        return `
+          <div class="fade-in space-y-12">
+            <!-- Hero Section -->
+            <section class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center pt-2">
+              <div class="lg:col-span-7 space-y-5">
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#fdf2ee] border border-[#f5d5c8] text-[#be4016] text-xs font-bold">
+                  <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+                  <span>Lovely Professional University • Hostel-Isolated</span>
+                </div>
+
+                <h1 class="text-4xl sm:text-[42px] font-extrabold text-zinc-900 leading-[1.1]">
+                  Share your hostel laundry card. Save on every wash.
+                </h1>
+
+                <p class="text-base text-zinc-600 leading-relaxed max-w-xl">
+                  Book verified card holders inside your exact LPU hostel at <strong class="text-zinc-900">₹10 per cloth</strong>—or turn spare capacity on your 9-cloth card into <strong class="text-zinc-900">₹8/cloth</strong> earnings on your two fixed deposit days.
+                </p>
+
+                <div class="flex flex-wrap items-center gap-3 pt-1">
+                  <button data-action="google-login" class="btn-primary px-5 py-3 text-sm flex items-center gap-2 cursor-pointer">
+                    <i data-lucide="chrome" class="w-4 h-4"></i>
+                    <span>Continue with Google</span>
+                  </button>
+                  <button data-nav="login" class="btn-secondary px-5 py-3 text-sm cursor-pointer">Sign In with Email</button>
+                  <button data-nav="register" class="px-4 py-3 text-sm font-semibold text-[#d94e1f] hover:underline cursor-pointer">Register with LPU ID →</button>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-3 pt-2 text-xs text-zinc-500">
+                  <span class="inline-flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full ${state.backendConnected ? 'bg-emerald-600' : 'bg-amber-500'}"></span>
+                    ${state.backendConnected ? 'API Online' : 'Connecting...'}
+                  </span>
+                  <span>•</span>
+                  <span>${esc(todayName)} (IST)</span>
+                  <span>•</span>
+                  <span>${cfStatus}</span>
+                </div>
+              </div>
+
+              <!-- Interactive Split & 9-Slot Preview Card -->
+              <div class="lg:col-span-5">
+                <div class="surface-card p-6 space-y-5">
+                  <div class="flex items-center justify-between">
+                    <div>
+                      <div class="text-xs font-semibold text-zinc-500 uppercase tracking-wider">Transparent Split</div>
+                      <h2 class="text-lg font-extrabold text-zinc-900 mt-0.5">Live Slot &amp; Fee Calculator</h2>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold tabular-nums">₹10 / cloth</span>
+                  </div>
+
+                  <div>
+                    <div class="flex items-center justify-between text-xs font-semibold text-zinc-700 mb-2">
+                      <span>Select clothes to share</span>
+                      <span class="tabular-nums text-zinc-900">${count} cloth${count > 1 ? 'es' : ''}</span>
+                    </div>
+                    <div class="grid grid-cols-6 gap-1.5">
+                      ${[1, 2, 3, 4, 5, 6]
+                        .map(
+                          (n) => `<button type="button" data-home-sim="${n}" class="py-2 rounded-lg text-xs font-bold border tabular-nums cursor-pointer transition ${
+                            count === n
+                              ? 'bg-[#d94e1f] text-white border-[#d94e1f]'
+                              : 'bg-[#f9f8f6] text-zinc-700 border-[#e6e4df] hover:bg-zinc-100'
+                          }">${n}</button>`
+                        )
+                        .join('')}
+                    </div>
+                  </div>
+
+                  <div class="p-4 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] space-y-2 text-sm tabular-nums">
+                    <div class="flex justify-between">
+                      <span class="text-zinc-600">Requester pays upfront (Cashfree)</span>
+                      <span class="font-extrabold text-zinc-900">₹${count * 10}</span>
+                    </div>
+                    <div class="flex justify-between text-xs">
+                      <span class="text-zinc-500">Card holder earns (₹8/cloth)</span>
+                      <span class="font-bold text-emerald-700">₹${count * 8}</span>
+                    </div>
+                    <div class="flex justify-between text-xs">
+                      <span class="text-zinc-500">Platform fee (₹2/cloth)</span>
+                      <span class="font-semibold text-zinc-700">₹${count * 2}</span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div class="flex items-center justify-between text-xs text-zinc-600 mb-2">
+                      <span class="font-semibold">9-Cloth Daily Card Cap</span>
+                      <span class="tabular-nums">${openSample} slot${openSample === 1 ? '' : 's'} open</span>
+                    </div>
+                    <div class="grid grid-cols-9 gap-1.5">
+                      ${Array.from({ length: 9 }, (_, idx) => {
+                        if (idx < ownSample) return `<div title="Holder own clothes" class="h-2.5 rounded-full bg-zinc-800"></div>`;
+                        if (idx < ownSample + count) return `<div title="Your booking" class="h-2.5 rounded-full bg-[#d94e1f]"></div>`;
+                        return `<div title="Open slot" class="h-2.5 rounded-full bg-emerald-500"></div>`;
+                      }).join('')}
+                    </div>
+                    <div class="flex items-center gap-4 mt-2 text-[11px] text-zinc-500 tabular-nums">
+                      <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-zinc-800"></span>Own (${ownSample})</span>
+                      <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#d94e1f]"></span>Booked (${count})</span>
+                      <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>Open (${openSample})</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- How It Works -->
+            <section class="space-y-4">
+              <div>
+                <h2 class="text-xl font-extrabold text-zinc-900">Built for LPU Hostel Trust</h2>
+                <p class="text-sm text-zinc-500 mt-0.5">Every safeguard is enforced server-side from verification to pickup.</p>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div class="surface-card p-5 space-y-2">
+                  <div class="w-9 h-9 rounded-lg bg-[#fdf2ee] text-[#d94e1f] flex items-center justify-center">
+                    <i data-lucide="building-2" class="w-4 h-4"></i>
+                  </div>
+                  <h3 class="font-bold text-sm text-zinc-900">1. Strict Hostel Isolation</h3>
+                  <p class="text-xs text-zinc-600 leading-relaxed">BH-1 to BH-8, GH-1 to GH-6, and Apartments are strictly isolated. You only discover and book students in your own hostel.</p>
+                </div>
+
+                <div class="surface-card p-5 space-y-2">
+                  <div class="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center">
+                    <i data-lucide="credit-card" class="w-4 h-4"></i>
+                  </div>
+                  <h3 class="font-bold text-sm text-zinc-900">2. Pay First via Cashfree</h3>
+                  <p class="text-xs text-zinc-600 leading-relaxed">Orders are created only after Cashfree verifies payment. Rejections or pre-deposit cancellations trigger automatic refunds.</p>
+                </div>
+
+                <div class="surface-card p-5 space-y-2">
+                  <div class="w-9 h-9 rounded-lg bg-zinc-100 text-zinc-800 flex items-center justify-center">
+                    <i data-lucide="camera" class="w-4 h-4"></i>
+                  </div>
+                  <h3 class="font-bold text-sm text-zinc-900">3. Photo Proof &amp; 3-Day Return</h3>
+                  <p class="text-xs text-zinc-600 leading-relaxed">Phone numbers stay hidden until acceptance. Counter deposit and return-ready photo proofs track the 3-day return clock.</p>
+                </div>
+              </div>
+            </section>
+
+            <!-- Campus Rules Strip -->
+            <section class="grid grid-cols-2 md:grid-cols-4 gap-3 tabular-nums">
+              <div class="surface-card p-4">
+                <div class="text-xs text-zinc-500">Fixed Campus Pricing</div>
+                <div class="text-lg font-extrabold text-zinc-900 mt-0.5">₹10 / cloth</div>
+              </div>
+              <div class="surface-card p-4">
+                <div class="text-xs text-zinc-500">Daily Card Limit</div>
+                <div class="text-lg font-extrabold text-zinc-900 mt-0.5">9 clothes max</div>
+              </div>
+              <div class="surface-card p-4">
+                <div class="text-xs text-zinc-500">Deposit Schedule</div>
+                <div class="text-lg font-extrabold text-zinc-900 mt-0.5">2 locked days/wk</div>
+              </div>
+              <div class="surface-card p-4">
+                <div class="text-xs text-zinc-500">Return Window</div>
+                <div class="text-lg font-extrabold text-zinc-900 mt-0.5">3d + max 2×2d</div>
+              </div>
+            </section>
+          </div>
+        `;
+      }
+
       function renderLogin() {
         return `
-          <div class="max-w-md mx-auto mt-6 surface-card p-7 fade-in">
+          <div class="max-w-md mx-auto mt-4 surface-card p-7 fade-in">
             <div class="mb-6">
               <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#fdf2ee] text-[#be4016] text-xs font-bold mb-3">Lovely Professional University</div>
               <h1 class="text-2xl font-extrabold text-zinc-900">Sign in to LaundryShare</h1>
-              <p class="text-sm text-zinc-500 mt-1">Peer-to-peer hostel laundry card sharing at ₹10 per cloth.</p>
+              <p class="text-sm text-zinc-500 mt-1">Sign in with your Google account or registered student credentials.</p>
             </div>
 
             <button data-action="google-login" class="btn-secondary w-full py-2.5 px-4 text-sm flex items-center justify-center gap-2 cursor-pointer">
@@ -550,28 +701,21 @@
 
             <div class="my-5 flex items-center gap-3 text-xs text-zinc-400">
               <div class="flex-1 h-px bg-[#e6e4df]"></div>
-              <span>or use email</span>
+              <span>or sign in with email</span>
               <div class="flex-1 h-px bg-[#e6e4df]"></div>
             </div>
 
             <form id="loginForm" class="space-y-4">
               <div>
                 <label class="block text-xs font-semibold text-zinc-700 mb-1.5">Email Address</label>
-                <input name="email" type="email" required value="demo.requester@test.com" class="w-full px-3.5 py-2.5 rounded-xl border border-[#e6e4df] text-sm focus:outline-none focus:border-[#d94e1f]"/>
+                <input name="email" type="email" required placeholder="student@lpu.in" class="w-full px-3.5 py-2.5 rounded-xl border border-[#e6e4df] text-sm focus:outline-none focus:border-[#d94e1f]"/>
               </div>
               <div>
                 <label class="block text-xs font-semibold text-zinc-700 mb-1.5">Password</label>
-                <input name="password" type="password" required value="demo123" class="w-full px-3.5 py-2.5 rounded-xl border border-[#e6e4df] text-sm focus:outline-none focus:border-[#d94e1f]"/>
+                <input name="password" type="password" required placeholder="Enter your password" class="w-full px-3.5 py-2.5 rounded-xl border border-[#e6e4df] text-sm focus:outline-none focus:border-[#d94e1f]"/>
               </div>
               <button type="submit" class="btn-primary w-full py-2.5 text-sm cursor-pointer">Sign In</button>
             </form>
-
-            <div class="mt-5 p-3.5 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] text-xs text-zinc-600 space-y-1">
-              <div class="font-semibold text-zinc-900">Seeded Accounts (password: demo123)</div>
-              <div>Requester (BH-1): <span class="font-mono">demo.requester@test.com</span></div>
-              <div>Card Holder (BH-1): <span class="font-mono">demo.cardholder@test.com</span></div>
-              <div>Admin: <span class="font-mono">durgasravan21@gmail.com</span></div>
-            </div>
 
             <p class="text-center text-xs text-zinc-500 mt-5">
               First time here?
@@ -614,7 +758,7 @@
                 </div>
                 <div>
                   <label class="block text-xs font-semibold text-zinc-700 mb-1">Email</label>
-                  <input name="email" type="email" required value="${esc(f.email)}" placeholder="student@lpu.in" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+                  <input name="email" type="email" required value="${esc(f.email)}" ${f.firebaseIdToken ? 'readonly' : ''} placeholder="student@lpu.in" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm ${f.firebaseIdToken ? 'bg-zinc-50 text-zinc-600' : ''}"/>
                 </div>
               </div>
 
@@ -624,7 +768,7 @@
                       <label class="block text-xs font-semibold text-zinc-700 mb-1">Password (min 6 chars)</label>
                       <input name="password" type="password" minlength="6" required value="${esc(f.password)}" placeholder="Create password" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
                     </div>`
-                  : ''
+                  : `<div class="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-medium">Google account linked (${esc(f.email)}). Complete your LPU details below.</div>`
               }
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -677,10 +821,7 @@
 
               <div>
                 <label class="block text-xs font-semibold text-zinc-700 mb-1">LPU Student ID Card Photo (Compressed, Admin-Only)</label>
-                <div class="flex flex-wrap items-center gap-2">
-                  <input id="regPhotoInput" type="file" accept="image/*" class="text-xs text-zinc-600"/>
-                  <button type="button" data-action="use-sample-id" class="btn-secondary px-2.5 py-1 text-xs cursor-pointer">Use Sample ID</button>
-                </div>
+                <input id="regPhotoInput" type="file" accept="image/*" class="text-xs text-zinc-600"/>
                 ${f.idCardPhoto ? `<img src="${f.idCardPhoto}" alt="ID Preview" class="mt-2.5 max-h-36 rounded-xl border border-[#e6e4df]"/>` : ''}
               </div>
 
@@ -933,7 +1074,6 @@
               </div>
             </div>
 
-            <!-- Self-Deposit Clothes Control + 9-Slot Bar -->
             <div class="surface-card p-5">
               <div class="flex flex-wrap items-center justify-between gap-4">
                 <div>
@@ -1203,14 +1343,20 @@
           return;
         }
 
-        if (!user || state.activeView === 'login') {
+        if (!user) {
+          if (state.activeView === 'login') main.innerHTML = renderLogin();
+          else if (state.activeView === 'register') main.innerHTML = renderRegister();
+          else main.innerHTML = renderHome();
+        } else if (state.activeView === 'home') {
+          main.innerHTML = renderHome();
+        } else if (state.activeView === 'login') {
           main.innerHTML = renderLogin();
         } else if (state.activeView === 'register') {
           main.innerHTML = renderRegister();
         } else if (user.isBanned) {
           main.innerHTML = `<div class="max-w-md mx-auto mt-10 surface-card p-7 text-center"><h2 class="text-lg font-bold text-red-700">Account Suspended</h2><p class="text-sm text-zinc-500 mt-2">Contact the LaundryShare admin for review.</p></div>`;
         } else if (!user.isVerified && !user.isAdmin) {
-          main.innerHTML = `<div class="max-w-md mx-auto mt-10 surface-card p-7 text-center"><span class="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">Pending Admin Verification</span><h2 class="text-lg font-bold text-zinc-900 mt-3">Waiting for Approval</h2><p class="text-sm text-zinc-500 mt-1">An admin will verify your LPU student ID shortly. Use Demo Admin in the top bar to test approval.</p></div>`;
+          main.innerHTML = `<div class="max-w-md mx-auto mt-10 surface-card p-7 text-center"><span class="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">Pending Admin Verification</span><h2 class="text-lg font-bold text-zinc-900 mt-3">Waiting for Approval</h2><p class="text-sm text-zinc-500 mt-1">An admin will verify your LPU student ID shortly before you can browse or accept orders.</p></div>`;
         } else if (state.activeView === 'search') {
           main.innerHTML = renderSearchCardHolders();
         } else if (state.activeView === 'cardHolder') {
@@ -1228,28 +1374,16 @@
         const btn = e.target.closest('button');
         if (!btn) return;
 
-        if (btn.dataset.demoLogin) {
-          try {
-            const res = await api('/api/auth/login', {
-              method: 'POST',
-              body: JSON.stringify({ email: btn.dataset.demoLogin, password: 'demo123' }),
-            });
-            setToken(res.token);
-            state.user = res.user;
-            state.activeView = defaultViewForUser(res.user);
-            state.paymentError = '';
-            showToast(`Signed in as ${res.user.name}`);
-            await refreshActiveViewData();
-          } catch (err) {
-            showToast(err.message, 'error');
-          }
+        if (btn.dataset.homeSim) {
+          state.homeSimClothes = Number(btn.dataset.homeSim);
+          render();
           return;
         }
 
         if (btn.dataset.nav) {
           state.activeView = btn.dataset.nav;
           if (state.activeView !== 'search') state.paymentError = '';
-          if (state.user && state.activeView !== 'login' && state.activeView !== 'register') {
+          if (state.user && !['home', 'login', 'register'].includes(state.activeView)) {
             await refreshActiveViewData();
           } else {
             render();
@@ -1262,7 +1396,7 @@
           state.user = null;
           state.bookings = [];
           state.cardHolders = [];
-          state.activeView = 'login';
+          state.activeView = 'home';
           render();
           showToast('Signed out', 'info');
           return;
@@ -1291,12 +1425,6 @@
           if (days.includes(day)) state.registerForm.depositDays = days.filter((d) => d !== day);
           else if (days.length < 2) state.registerForm.depositDays = [...days, day];
           else showToast('Pick exactly 2 deposit days per week.', 'error');
-          render();
-          return;
-        }
-
-        if (btn.dataset.action === 'use-sample-id') {
-          state.registerForm.idCardPhoto = SAMPLE_ID_PHOTO;
           render();
           return;
         }
@@ -1441,7 +1569,7 @@
             openModal(`
               <div class="surface-card max-w-md w-full p-5 shadow-2xl fade-in text-center">
                 <h3 class="font-bold text-zinc-900 mb-3">LPU ID Verification — ${esc(u.name)}</h3>
-                <img src="${u.idCardPhoto || SAMPLE_ID_PHOTO}" alt="Student ID" class="w-full rounded-xl border border-[#e6e4df]"/>
+                ${u.idCardPhoto ? `<img src="${u.idCardPhoto}" alt="Student ID" class="w-full rounded-xl border border-[#e6e4df]"/>` : `<div class="p-6 text-xs text-zinc-500">No ID photo uploaded.</div>`}
                 <button data-close-modal class="btn-secondary mt-4 px-4 py-2 text-xs cursor-pointer">Close</button>
               </div>
             `);

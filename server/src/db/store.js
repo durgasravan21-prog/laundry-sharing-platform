@@ -1,13 +1,7 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
-import {
-  ADMIN_EMAIL,
-  env,
-  getSecondWeekdayIST,
-  getTodayIST,
-  getWeekdayIST,
-} from '../config/env.js';
+import { env, getTodayIST } from '../config/env.js';
 import { BookingModel, UserModel } from './models.js';
 
 let usingMongo = false;
@@ -39,8 +33,8 @@ function makeProofSvg(tag, headline, subline, accent) {
 
 const SAMPLE_ID_PHOTO = makeProofSvg(
   'LPU STUDENT ID',
-  'Rohan Verma • 12219842',
-  'Hostel BH-3 • Room D-209',
+  'Test Requester • 12200001',
+  'Hostel BH-1 • Room B-204',
   '#d94e1f'
 );
 
@@ -256,170 +250,36 @@ export const db = {
 
 export async function seedInitialUsers() {
   const todayIST = getTodayIST();
-  const todayDay = getWeekdayIST();
-  const secondDay = getSecondWeekdayIST(3);
-  const thirdDay = getSecondWeekdayIST(2);
-  const otherDayA = getSecondWeekdayIST(1);
-  const otherDayB = getSecondWeekdayIST(4);
-
   const demoPassHash = await bcrypt.hash('demo123', 10);
 
-  const seeds = [
-    {
-      email: 'demo.requester@test.com',
-      passwordHash: demoPassHash,
-      name: 'Demo Requester',
-      registrationNumber: '12200001',
-      roomNumber: 'B-204',
-      mobileNumber: '9876543210',
-      hostel: 'BH-1',
-      isCardHolder: false,
-      isAdmin: false,
-      isBanned: false,
-      isVerified: true,
-      isAvailable: false,
-      depositDays: [],
-      depositDaysLocked: false,
-      laundryCardNumber: '',
-      selfClothesToday: 0,
-      selfClothesDate: todayIST,
-      selfClothesLockedDate: '',
-      idCardPhoto: SAMPLE_ID_PHOTO,
-    },
-    {
-      email: 'demo.cardholder@test.com',
-      passwordHash: demoPassHash,
-      name: 'Demo Card Holder',
-      registrationNumber: '12200002',
-      roomNumber: 'B-310',
-      mobileNumber: '9876543211',
-      hostel: 'BH-1',
-      isCardHolder: true,
-      isAdmin: false,
-      isBanned: false,
-      isVerified: true,
-      isAvailable: true,
-      depositDays: [todayDay, secondDay],
-      depositDaysLocked: true,
-      laundryCardNumber: 'LPU-LC-90210',
-      selfClothesToday: 3,
-      selfClothesDate: todayIST,
-      selfClothesLockedDate: '',
-      idCardPhoto: SAMPLE_ID_PHOTO,
-    },
-    {
-      email: 'kabir.verma@lpu.in',
-      passwordHash: demoPassHash,
-      name: 'Kabir Verma',
-      registrationNumber: '12209112',
-      roomNumber: 'A-405',
-      mobileNumber: '9815500789',
-      hostel: 'BH-1',
-      isCardHolder: true,
-      isAdmin: false,
-      isBanned: false,
-      isVerified: true,
-      isAvailable: true,
-      depositDays: [todayDay, thirdDay],
-      depositDaysLocked: true,
-      laundryCardNumber: 'LPU-LC-55209',
-      selfClothesToday: 2,
-      selfClothesDate: todayIST,
-      selfClothesLockedDate: todayIST,
-      idCardPhoto: SAMPLE_ID_PHOTO,
-    },
-    {
-      email: 'aarav.mehta@lpu.in',
-      passwordHash: demoPassHash,
-      name: 'Aarav Mehta',
-      registrationNumber: '12208415',
-      roomNumber: 'C-512',
-      mobileNumber: '9815500123',
-      hostel: 'BH-4',
-      isCardHolder: true,
-      isAdmin: false,
-      isBanned: false,
-      isVerified: true,
-      isAvailable: true,
-      depositDays: [todayDay, thirdDay],
-      depositDaysLocked: true,
-      laundryCardNumber: 'LPU-LC-44108',
-      selfClothesToday: 2,
-      selfClothesDate: todayIST,
-      selfClothesLockedDate: todayIST,
-      idCardPhoto: SAMPLE_ID_PHOTO,
-    },
-    {
-      email: 'priya.sharma@lpu.in',
-      passwordHash: demoPassHash,
-      name: 'Priya Sharma',
-      registrationNumber: '12211044',
-      roomNumber: 'A-118',
-      mobileNumber: '9815500456',
-      hostel: 'GH-2',
-      isCardHolder: true,
-      isAdmin: false,
-      isBanned: false,
-      isVerified: true,
-      isAvailable: true,
-      depositDays: [otherDayA, otherDayB],
-      depositDaysLocked: true,
-      laundryCardNumber: 'LPU-LC-77301',
-      selfClothesToday: 0,
-      selfClothesDate: todayIST,
-      selfClothesLockedDate: '',
-      idCardPhoto: SAMPLE_ID_PHOTO,
-    },
-    {
-      email: 'rohan.verma@lpu.in',
-      passwordHash: demoPassHash,
-      name: 'Rohan Verma',
-      registrationNumber: '12219842',
-      roomNumber: 'D-209',
-      mobileNumber: '9872211099',
-      hostel: 'BH-3',
-      isCardHolder: true,
-      isAdmin: false,
-      isBanned: false,
-      isVerified: false,
-      isAvailable: true,
-      depositDays: [todayDay, secondDay],
-      depositDaysLocked: true,
-      laundryCardNumber: 'LPU-LC-61920',
-      selfClothesToday: 0,
-      selfClothesDate: todayIST,
-      selfClothesLockedDate: '',
-      idCardPhoto: SAMPLE_ID_PHOTO,
-    },
-    {
-      email: ADMIN_EMAIL,
-      passwordHash: demoPassHash,
-      name: 'Durga Sravan (Admin)',
-      registrationNumber: 'ADMIN-LPU',
-      roomNumber: 'HQ-01',
-      mobileNumber: '9000000001',
-      hostel: 'BH-1',
-      isCardHolder: false,
-      isAdmin: true,
-      isBanned: false,
-      isVerified: true,
-      isAvailable: false,
-      depositDays: [],
-      depositDaysLocked: false,
-      laundryCardNumber: '',
-      selfClothesToday: 0,
-      selfClothesDate: todayIST,
-      selfClothesLockedDate: '',
-      idCardPhoto: '',
-    },
-  ];
+  // Keep only the single requester test account for Cashfree checkout testing;
+  // all other users & admin (durgasravan21@gmail.com) authenticate via real Google/Email registration.
+  const testRequester = {
+    email: 'demo.requester@test.com',
+    passwordHash: demoPassHash,
+    name: 'Test Requester',
+    registrationNumber: '12200001',
+    roomNumber: 'B-204',
+    mobileNumber: '9876543210',
+    hostel: 'BH-1',
+    isCardHolder: false,
+    isAdmin: false,
+    isBanned: false,
+    isVerified: true,
+    isAvailable: false,
+    depositDays: [],
+    depositDaysLocked: false,
+    laundryCardNumber: '',
+    selfClothesToday: 0,
+    selfClothesDate: todayIST,
+    selfClothesLockedDate: '',
+    idCardPhoto: SAMPLE_ID_PHOTO,
+  };
 
-  // Check-first writes: never use upsert or drop collections
-  for (const seed of seeds) {
-    const existing = await db.findUserByEmail(seed.email);
-    if (!existing) {
-      await db.createUser(seed);
-    }
+  // Check-first write: never use upsert or drop collections
+  const existing = await db.findUserByEmail(testRequester.email);
+  if (!existing) {
+    await db.createUser(testRequester);
   }
 }
 
