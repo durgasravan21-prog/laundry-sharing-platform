@@ -6,6 +6,7 @@
   <title>LaundryShare — LPU Campus Laundry Sharing</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://sdk.cashfree.com/js/v3/cashfree.js"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
 
@@ -51,6 +52,7 @@
     }
     .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
     .btn-primary:active:not(:disabled) { transform: scale(0.99); }
+    .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
 
     .btn-secondary {
       background: #ffffff;
@@ -74,20 +76,19 @@
 </head>
 <body class="min-h-screen flex flex-col">
 
-  <!-- Clean Role Switcher Strip (Standalone Zero-Backend Control Bar) -->
+  <!-- Quick Backend Role / Demo Bar -->
   <div class="bg-[#18181b] text-zinc-200 text-xs border-b border-zinc-800">
     <div class="max-w-5xl mx-auto px-4 py-2 flex flex-wrap items-center justify-between gap-2">
-      <div class="flex items-center gap-2">
-        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-        <span class="font-medium text-zinc-100">Standalone HTML Edition</span>
-        <span class="text-zinc-400 hidden sm:inline">• Saves locally in browser • Switch roles to test full flow</span>
+      <div class="flex items-center gap-2" id="backendStatusBar">
+        <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+        <span class="font-medium text-zinc-100">LaundryShare Live API</span>
+        <span class="text-zinc-400 hidden sm:inline">• Connecting...</span>
       </div>
       <div class="flex flex-wrap items-center gap-1.5" id="roleSwitcher">
-        <button data-switch-role="requester" class="px-2.5 py-1 rounded-md font-semibold cursor-pointer transition">Requester</button>
-        <button data-switch-role="cardHolder" class="px-2.5 py-1 rounded-md font-semibold cursor-pointer transition">Card Holder</button>
-        <button data-switch-role="admin" class="px-2.5 py-1 rounded-md font-semibold cursor-pointer transition">Admin</button>
-        <button data-switch-role="login" class="px-2.5 py-1 rounded-md font-semibold cursor-pointer transition">Login / Register</button>
-        <button data-action="reset-demo" title="Reset sample data" class="px-2 py-1 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 cursor-pointer transition">Reset</button>
+        <button data-demo-login="demo.requester@test.com" class="px-2.5 py-1 rounded-md font-semibold cursor-pointer transition bg-zinc-800 hover:bg-zinc-700 text-zinc-300">Demo Requester</button>
+        <button data-demo-login="demo.cardholder@test.com" class="px-2.5 py-1 rounded-md font-semibold cursor-pointer transition bg-zinc-800 hover:bg-zinc-700 text-zinc-300">Demo Card Holder</button>
+        <button data-demo-login="durgasravan21@gmail.com" class="px-2.5 py-1 rounded-md font-semibold cursor-pointer transition bg-zinc-800 hover:bg-zinc-700 text-zinc-300">Demo Admin</button>
+        <button data-nav="login" class="px-2.5 py-1 rounded-md font-semibold cursor-pointer transition bg-zinc-800 hover:bg-zinc-700 text-zinc-300">Login / Register</button>
       </div>
     </div>
   </div>
@@ -106,11 +107,11 @@
 
   <script>
     (function () {
-      const STORAGE_KEY = 'laundryshare_standalone_v2';
+      const TOKEN_KEY = 'laundryshare_token_v2';
+      const API_OVERRIDE_KEY = 'laundryshare_api_base';
       const VALID_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
       const LPU_HOSTELS = ['BH-1', 'BH-2', 'BH-3', 'BH-4', 'BH-5', 'BH-6', 'BH-7', 'BH-8', 'GH-1', 'GH-2', 'GH-3', 'GH-4', 'GH-5', 'GH-6', 'Apartments'];
       const STEPS = ['pending', 'accepted', 'deposited', 'returned', 'confirmed'];
-      const CONTACT_VISIBLE_STATES = new Set(['accepted', 'deposited', 'returned', 'confirmed', 'disputed']);
 
       const STATUS_META = {
         pending:   { bg: 'bg-amber-50',   border: 'border-amber-200',   text: 'text-amber-800',   label: 'Pending Acceptance' },
@@ -122,12 +123,19 @@
         disputed:  { bg: 'bg-red-50',     border: 'border-red-200',     text: 'text-red-800',     label: 'Disputed (Admin Review)' },
       };
 
-      const todayIndex = new Date().getDay();
-      const TODAY_NAME = VALID_DAYS[todayIndex];
-      const SECOND_DAY = VALID_DAYS[(todayIndex + 3) % 7];
-      const THIRD_DAY = VALID_DAYS[(todayIndex + 2) % 7];
-      const OTHER_DAY_A = VALID_DAYS[(todayIndex + 1) % 7];
-      const OTHER_DAY_B = VALID_DAYS[(todayIndex + 4) % 7];
+      function resolveApiBase() {
+        const params = new URLSearchParams(window.location.search);
+        const qp = params.get('api');
+        if (qp) {
+          localStorage.setItem(API_OVERRIDE_KEY, qp.replace(/\/$/, ''));
+        }
+        const saved = localStorage.getItem(API_OVERRIDE_KEY);
+        if (saved) return saved;
+        if (window.location.protocol === 'file:') return 'http://localhost:5000';
+        return '';
+      }
+
+      const API_BASE = resolveApiBase();
 
       function makeProofSvg(tag, headline, subline, accent) {
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="230" viewBox="0 0 420 230">
@@ -147,276 +155,48 @@
         return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
       }
 
-      const SAMPLE_ID_PHOTO = makeProofSvg('LPU STUDENT ID', 'Rohan Verma • 12219842', 'Hostel BH-3 • Room D-209', '#d94e1f');
-      const SAMPLE_DEPOSIT_PHOTO = makeProofSvg('COUNTER DEPOSIT SLIP', 'Laundry Bag #4812', 'Deposited at BH-1 Counter', '#18181b');
-      const SAMPLE_RETURN_PHOTO = makeProofSvg('RETURN READY PROOF', 'Laundry Bag #4812', 'Cleaned &amp; Ready at Counter', '#15803d');
+      const SAMPLE_ID_PHOTO = makeProofSvg('LPU STUDENT ID', 'Sample Student ID', 'Lovely Professional University', '#d94e1f');
+      const SAMPLE_DEPOSIT_PHOTO = makeProofSvg('COUNTER DEPOSIT SLIP', 'Laundry Bag Proof', 'Deposited at Hostel Counter', '#18181b');
+      const SAMPLE_RETURN_PHOTO = makeProofSvg('RETURN READY PROOF', 'Cleaned & Ready', 'Ready for Student Pickup', '#15803d');
 
-      function createInitialState() {
-        return {
-          currentUserId: 'u_req',
-          activeView: 'requester',
-          adminTab: 'pending',
-          selectedClothes: {},
-          registerForm: {
-            role: 'requester',
-            name: '',
-            email: '',
-            registrationNumber: '',
-            mobileNumber: '',
-            hostel: 'BH-1',
-            roomNumber: '',
-            laundryCardNumber: '',
-            depositDays: [TODAY_NAME, SECOND_DAY],
-            idCardPhoto: '',
-          },
-          users: [
-            {
-              _id: 'u_req',
-              email: 'demo.requester@test.com',
-              name: 'Demo Requester',
-              registrationNumber: '12200001',
-              roomNumber: 'B-204',
-              mobileNumber: '9876543210',
-              hostel: 'BH-1',
-              isCardHolder: false,
-              isAdmin: false,
-              isBanned: false,
-              depositDays: [],
-              depositDaysLocked: false,
-              isAvailable: false,
-              isVerified: true,
-              reportCount: 0,
-              laundryCardNumber: '',
-              selfClothesToday: 0,
-              selfClothesLocked: false,
-              idCardPhoto: SAMPLE_ID_PHOTO,
-            },
-            {
-              _id: 'u_ch1',
-              email: 'demo.cardholder@test.com',
-              name: 'Demo Card Holder',
-              registrationNumber: '12200002',
-              roomNumber: 'B-310',
-              mobileNumber: '9876543211',
-              hostel: 'BH-1',
-              isCardHolder: true,
-              isAdmin: false,
-              isBanned: false,
-              depositDays: [TODAY_NAME, SECOND_DAY],
-              depositDaysLocked: true,
-              isAvailable: true,
-              isVerified: true,
-              reportCount: 0,
-              laundryCardNumber: 'LPU-LC-90210',
-              selfClothesToday: 3,
-              selfClothesLocked: false,
-              idCardPhoto: SAMPLE_ID_PHOTO,
-            },
-            {
-              _id: 'u_ch4',
-              email: 'kabir.verma@lpu.in',
-              name: 'Kabir Verma',
-              registrationNumber: '12209112',
-              roomNumber: 'A-405',
-              mobileNumber: '9815500789',
-              hostel: 'BH-1',
-              isCardHolder: true,
-              isAdmin: false,
-              isBanned: false,
-              depositDays: [TODAY_NAME, THIRD_DAY],
-              depositDaysLocked: true,
-              isAvailable: true,
-              isVerified: true,
-              reportCount: 0,
-              laundryCardNumber: 'LPU-LC-55209',
-              selfClothesToday: 2,
-              selfClothesLocked: true,
-              idCardPhoto: SAMPLE_ID_PHOTO,
-            },
-            {
-              _id: 'u_ch2',
-              email: 'aarav.mehta@lpu.in',
-              name: 'Aarav Mehta',
-              registrationNumber: '12208415',
-              roomNumber: 'C-512',
-              mobileNumber: '9815500123',
-              hostel: 'BH-4',
-              isCardHolder: true,
-              isAdmin: false,
-              isBanned: false,
-              depositDays: [TODAY_NAME, THIRD_DAY],
-              depositDaysLocked: true,
-              isAvailable: true,
-              isVerified: true,
-              reportCount: 0,
-              laundryCardNumber: 'LPU-LC-44108',
-              selfClothesToday: 2,
-              selfClothesLocked: true,
-              idCardPhoto: SAMPLE_ID_PHOTO,
-            },
-            {
-              _id: 'u_ch3',
-              email: 'priya.sharma@lpu.in',
-              name: 'Priya Sharma',
-              registrationNumber: '12211044',
-              roomNumber: 'A-118',
-              mobileNumber: '9815500456',
-              hostel: 'GH-2',
-              isCardHolder: true,
-              isAdmin: false,
-              isBanned: false,
-              depositDays: [OTHER_DAY_A, OTHER_DAY_B],
-              depositDaysLocked: true,
-              isAvailable: true,
-              isVerified: true,
-              reportCount: 0,
-              laundryCardNumber: 'LPU-LC-77301',
-              selfClothesToday: 0,
-              selfClothesLocked: false,
-              idCardPhoto: SAMPLE_ID_PHOTO,
-            },
-            {
-              _id: 'u_pending1',
-              email: 'rohan.verma@lpu.in',
-              name: 'Rohan Verma',
-              registrationNumber: '12219842',
-              roomNumber: 'D-209',
-              mobileNumber: '9872211099',
-              hostel: 'BH-3',
-              isCardHolder: true,
-              isAdmin: false,
-              isBanned: false,
-              depositDays: [TODAY_NAME, SECOND_DAY],
-              depositDaysLocked: true,
-              isAvailable: true,
-              isVerified: false,
-              reportCount: 0,
-              laundryCardNumber: 'LPU-LC-61920',
-              selfClothesToday: 0,
-              selfClothesLocked: false,
-              idCardPhoto: SAMPLE_ID_PHOTO,
-            },
-            {
-              _id: 'u_admin',
-              email: 'durgasravan21@gmail.com',
-              name: 'Durga Sravan (Admin)',
-              registrationNumber: 'ADMIN-LPU',
-              roomNumber: 'HQ-01',
-              mobileNumber: '9000000001',
-              hostel: 'BH-1',
-              isCardHolder: false,
-              isAdmin: true,
-              isBanned: false,
-              depositDays: [],
-              depositDaysLocked: false,
-              isAvailable: false,
-              isVerified: true,
-              reportCount: 0,
-              laundryCardNumber: '',
-              selfClothesToday: 0,
-              selfClothesLocked: false,
-              idCardPhoto: '',
-            },
-          ],
-          bookings: [
-            {
-              _id: 'bk_1001',
-              requesterId: 'u_req',
-              cardHolderId: 'u_ch1',
-              clothCount: 4,
-              totalAmount: 40,
-              status: 'returned',
-              depositDate: new Date(Date.now() - 2 * 86400000).toISOString(),
-              expectedReturnDate: new Date(Date.now() + 1 * 86400000).toISOString(),
-              extendCount: 0,
-              depositPhoto: SAMPLE_DEPOSIT_PHOTO,
-              returnPhoto: SAMPLE_RETURN_PHOTO,
-              reportReason: '',
-              paymentOrderId: 'booking_u_ch1_1734400000',
-              paymentStatus: 'PAID',
-              paymentId: 'cf_pay_884120',
-              createdAt: new Date(Date.now() - 2 * 86400000).toISOString(),
-            },
-            {
-              _id: 'bk_1002',
-              requesterId: 'u_req',
-              cardHolderId: 'u_ch4',
-              clothCount: 3,
-              totalAmount: 30,
-              status: 'pending',
-              depositDate: null,
-              expectedReturnDate: null,
-              extendCount: 0,
-              depositPhoto: '',
-              returnPhoto: '',
-              reportReason: '',
-              paymentOrderId: 'booking_u_ch4_1734600000',
-              paymentStatus: 'PAID',
-              paymentId: 'cf_pay_884915',
-              createdAt: new Date().toISOString(),
-            },
-          ],
-        };
-      }
-
-      function loadState() {
-        try {
-          const raw = localStorage.getItem(STORAGE_KEY);
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.bookings)) {
-              return parsed;
-            }
-          }
-        } catch {
-          // Ignore storage errors in restricted contexts
-        }
-        return createInitialState();
-      }
-
-      function saveState() {
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-        } catch {
-          // Ignore storage quota errors
-        }
-      }
-
-      let state = loadState();
-
-      function getUser(id) {
-        return state.users.find((u) => u._id === id) || null;
-      }
-
-      function getCurrentUser() {
-        return getUser(state.currentUserId);
-      }
-
-      function getBookedClothsToday(cardHolderId) {
-        const startOfDay = new Date();
-        startOfDay.setHours(0, 0, 0, 0);
-        return state.bookings
-          .filter(
-            (b) =>
-              b.cardHolderId === cardHolderId &&
-              b.status !== 'cancelled' &&
-              new Date(b.createdAt).getTime() >= startOfDay.getTime()
-          )
-          .reduce((sum, b) => sum + Number(b.clothCount || 0), 0);
-      }
-
-      function getRemainingSlotsToday(cardHolderId) {
-        const holder = getUser(cardHolderId);
-        const selfClothes = Number(holder?.selfClothesToday || 0);
-        const booked = getBookedClothsToday(cardHolderId);
-        return Math.max(0, 9 - selfClothes - booked);
-      }
-
-      function isBookingOverdue(b) {
-        if (!b.expectedReturnDate) return false;
-        if (b.status === 'confirmed' || b.status === 'cancelled') return false;
-        return Date.now() > new Date(b.expectedReturnDate).getTime();
-      }
+      const state = {
+        token: localStorage.getItem(TOKEN_KEY) || '',
+        config: {
+          cashfreeMode: 'sandbox',
+          cashfreeConfigured: false,
+          todayIST: '',
+          todayWeekdayIST: VALID_DAYS[new Date().getDay()],
+          firebase: null,
+        },
+        backendConnected: false,
+        user: null,
+        activeView: 'login',
+        loading: true,
+        cardHolders: [],
+        bookings: [],
+        selectedClothes: {},
+        paymentError: '',
+        payingHolderId: '',
+        adminTab: 'pending',
+        adminPendingUsers: [],
+        adminUsers: [],
+        adminBookings: [],
+        adminLedger: { totalClothes: 0, platformFees: 0, holderPayouts: 0 },
+        registerForm: {
+          role: 'requester',
+          name: '',
+          email: '',
+          password: '',
+          registrationNumber: '',
+          mobileNumber: '',
+          hostel: 'BH-1',
+          roomNumber: '',
+          laundryCardNumber: '',
+          depositDays: [],
+          idCardPhoto: '',
+          firebaseIdToken: '',
+        },
+      };
 
       function esc(str) {
         return String(str ?? '')
@@ -438,7 +218,7 @@
         el.className = `${cls} px-4 py-3 rounded-xl shadow-lg text-sm font-medium fade-in`;
         el.textContent = msg;
         wrap.appendChild(el);
-        setTimeout(() => el.remove(), 3200);
+        setTimeout(() => el.remove(), 3600);
       }
 
       function openModal(html) {
@@ -454,17 +234,252 @@
         root.innerHTML = '';
       }
 
-      function renderHeader() {
-        const header = document.getElementById('appHeader');
-        const user = getCurrentUser();
+      async function api(path, options = {}) {
+        const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+        if (state.token) {
+          headers.Authorization = `Bearer ${state.token}`;
+        }
+        const resp = await fetch(`${API_BASE}${path}`, {
+          ...options,
+          headers,
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          const err = new Error(data.error || `Request failed (${resp.status})`);
+          err.status = resp.status;
+          err.data = data;
+          throw err;
+        }
+        return data;
+      }
 
-        document.querySelectorAll('#roleSwitcher button[data-switch-role]').forEach((btn) => {
-          const r = btn.dataset.switchRole;
-          const active =
-            (r === 'login' && (state.activeView === 'login' || state.activeView === 'register')) ||
-            (r === 'requester' && user && !user.isCardHolder && !user.isAdmin && state.activeView !== 'login' && state.activeView !== 'register') ||
-            (r === 'cardHolder' && user && user.isCardHolder && state.activeView !== 'login' && state.activeView !== 'register') ||
-            (r === 'admin' && user && user.isAdmin && state.activeView !== 'login' && state.activeView !== 'register');
+      function compressImageFile(file, maxWidth = 900, quality = 0.75) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error('Could not read selected image.'));
+          reader.onload = (ev) => {
+            const img = new Image();
+            img.onerror = () => reject(new Error('Invalid image file.'));
+            img.onload = () => {
+              const scale = Math.min(1, maxWidth / img.width);
+              const w = Math.round(img.width * scale);
+              const h = Math.round(img.height * scale);
+              const canvas = document.createElement('canvas');
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(img, 0, 0, w, h);
+              resolve(canvas.toDataURL('image/jpeg', quality));
+            };
+            img.src = ev.target.result;
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      function setToken(token) {
+        state.token = token || '';
+        if (token) localStorage.setItem(TOKEN_KEY, token);
+        else localStorage.removeItem(TOKEN_KEY);
+      }
+
+      function defaultViewForUser(user) {
+        if (!user) return 'login';
+        if (user.isAdmin) return 'admin';
+        if (user.isCardHolder) return 'cardHolder';
+        return 'requester';
+      }
+
+      async function loadConfig() {
+        try {
+          const cfg = await api('/api/auth/config');
+          state.config = cfg;
+          state.backendConnected = true;
+        } catch {
+          state.backendConnected = false;
+        }
+      }
+
+      async function loadHolders() {
+        const res = await api('/api/users/card-holders');
+        state.cardHolders = res.cardHolders || [];
+      }
+
+      async function loadBookings() {
+        if (!state.user) return;
+        const res = await api(`/api/bookings/${state.user._id}`);
+        state.bookings = res.bookings || [];
+      }
+
+      async function loadAdminData() {
+        const [pendingRes, usersRes, bookingsRes] = await Promise.all([
+          api('/api/admin/pending-users'),
+          api('/api/admin/users'),
+          api('/api/admin/bookings'),
+        ]);
+        state.adminPendingUsers = pendingRes.users || [];
+        state.adminUsers = usersRes.users || [];
+        state.adminBookings = bookingsRes.bookings || [];
+        state.adminLedger = bookingsRes.ledger || { totalClothes: 0, platformFees: 0, holderPayouts: 0 };
+      }
+
+      async function refreshActiveViewData({ clearPaymentError = true } = {}) {
+        if (!state.token) {
+          state.user = null;
+          state.loading = false;
+          render();
+          return;
+        }
+        try {
+          const meRes = await api('/api/users/me');
+          state.user = meRes.user;
+          if (state.activeView === 'login' || state.activeView === 'register') {
+            state.activeView = defaultViewForUser(state.user);
+          }
+
+          if (state.user.isVerified && !state.user.isBanned) {
+            if (state.activeView === 'search') {
+              if (clearPaymentError) state.paymentError = '';
+              await loadHolders();
+            } else if (state.activeView === 'admin' && state.user.isAdmin) {
+              await loadAdminData();
+            } else if (state.activeView === 'requester' || state.activeView === 'cardHolder') {
+              await loadBookings();
+            }
+          }
+        } catch (err) {
+          if (err.status === 401) {
+            setToken('');
+            state.user = null;
+            state.activeView = 'login';
+          } else {
+            showToast(err.message, 'error');
+          }
+        } finally {
+          state.loading = false;
+          render();
+        }
+      }
+
+      async function bootstrap() {
+        state.loading = true;
+        render();
+        await loadConfig();
+        await refreshActiveViewData();
+      }
+
+      async function handleGoogleSignIn() {
+        if (!state.config.firebase || !state.config.firebase.apiKey) {
+          showToast('Configure FIREBASE_PROJECT_ID & FIREBASE_API_KEY in server/.env to enable Google Sign-In.', 'info');
+          return;
+        }
+        try {
+          const [{ initializeApp, getApps }, { getAuth, GoogleAuthProvider, signInWithPopup }] = await Promise.all([
+            import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js'),
+            import('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js'),
+          ]);
+          const app = getApps().length ? getApps()[0] : initializeApp(state.config.firebase);
+          const auth = getAuth(app);
+          const cred = await signInWithPopup(auth, new GoogleAuthProvider());
+          const firebaseIdToken = await cred.user.getIdToken();
+
+          try {
+            const loginRes = await api('/api/auth/login', {
+              method: 'POST',
+              body: JSON.stringify({ firebaseIdToken }),
+            });
+            setToken(loginRes.token);
+            state.user = loginRes.user;
+            state.activeView = defaultViewForUser(loginRes.user);
+            showToast(`Welcome back, ${loginRes.user.name}!`);
+            await refreshActiveViewData();
+          } catch (loginErr) {
+            if (loginErr.status === 404 && loginErr.data?.needsRegistration) {
+              state.registerForm.email = loginErr.data.email || cred.user.email || '';
+              state.registerForm.name = loginErr.data.name || cred.user.displayName || '';
+              state.registerForm.firebaseIdToken = firebaseIdToken;
+              state.activeView = 'register';
+              render();
+              showToast('New Google account — complete LPU student registration.', 'info');
+            } else {
+              throw loginErr;
+            }
+          }
+        } catch (err) {
+          showToast(err.message || 'Google Sign-In failed.', 'error');
+        }
+      }
+
+      async function handleCashfreeCheckout(holderId, clothCount) {
+        state.paymentError = '';
+        state.payingHolderId = holderId;
+        render();
+
+        try {
+          const order = await api('/api/payment/cashfree/create-order', {
+            method: 'POST',
+            body: JSON.stringify({ cardHolderId: holderId, clothCount }),
+          });
+
+          if (typeof window.Cashfree !== 'function') {
+            throw new Error('Cashfree JS v3 SDK failed to load. Check internet connectivity.');
+          }
+
+          const cashfree = window.Cashfree({ mode: order.mode || state.config.cashfreeMode || 'sandbox' });
+          const result = await cashfree.checkout({
+            paymentSessionId: order.paymentSessionId,
+            redirectTarget: '_modal',
+          });
+
+          if (result && result.error) {
+            throw new Error(result.error.message || 'Cashfree checkout was cancelled or failed.');
+          }
+
+          await api('/api/payment/cashfree/verify', {
+            method: 'POST',
+            body: JSON.stringify({
+              orderId: order.orderId,
+              cardHolderId: holderId,
+              clothCount,
+            }),
+          });
+
+          state.paymentError = '';
+          state.payingHolderId = '';
+          showToast(`Paid ₹${clothCount * 10} via Cashfree! Order placed.`);
+          state.activeView = 'requester';
+          await refreshActiveViewData();
+        } catch (err) {
+          // Guardrail: keep error visibly rendered; never call loadHolders() inside catch
+          state.payingHolderId = '';
+          state.paymentError = err.message || 'Payment could not be completed.';
+          showToast(state.paymentError, 'error');
+          render();
+        }
+      }
+
+      function renderStatusBar() {
+        const bar = document.getElementById('backendStatusBar');
+        if (!bar) return;
+        const dotCls = state.backendConnected ? 'bg-emerald-400' : 'bg-red-500';
+        const cfBadge = state.config.cashfreeConfigured
+          ? `Cashfree ${state.config.cashfreeMode === 'production' ? 'Live' : 'Sandbox'} Ready`
+          : 'Cashfree Keys Needed';
+        bar.innerHTML = `
+          <span class="w-2 h-2 rounded-full ${dotCls}"></span>
+          <span class="font-medium text-zinc-100">${state.backendConnected ? 'Backend Connected' : 'Backend Offline'}</span>
+          <span class="text-zinc-400 hidden sm:inline">• ${esc(state.config.todayWeekdayIST || '')} (IST) • ${cfBadge}</span>
+        `;
+      }
+
+      function renderHeader() {
+        renderStatusBar();
+        const header = document.getElementById('appHeader');
+        const user = state.user;
+
+        document.querySelectorAll('#roleSwitcher button[data-demo-login]').forEach((btn) => {
+          const email = btn.dataset.demoLogin;
+          const active = user && user.email === email && state.activeView !== 'login' && state.activeView !== 'register';
           btn.className = `px-2.5 py-1 rounded-md font-semibold cursor-pointer transition ${
             active ? 'bg-[#d94e1f] text-white' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300'
           }`;
@@ -552,7 +567,7 @@
             </form>
 
             <div class="mt-5 p-3.5 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] text-xs text-zinc-600 space-y-1">
-              <div class="font-semibold text-zinc-900">Pre-Approved Demo Accounts (password: demo123)</div>
+              <div class="font-semibold text-zinc-900">Seeded Accounts (password: demo123)</div>
               <div>Requester (BH-1): <span class="font-mono">demo.requester@test.com</span></div>
               <div>Card Holder (BH-1): <span class="font-mono">demo.cardholder@test.com</span></div>
               <div>Admin: <span class="font-mono">durgasravan21@gmail.com</span></div>
@@ -603,6 +618,15 @@
                 </div>
               </div>
 
+              ${
+                !f.firebaseIdToken
+                  ? `<div>
+                      <label class="block text-xs font-semibold text-zinc-700 mb-1">Password (min 6 chars)</label>
+                      <input name="password" type="password" minlength="6" required value="${esc(f.password)}" placeholder="Create password" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+                    </div>`
+                  : ''
+              }
+
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label class="block text-xs font-semibold text-zinc-700 mb-1">Registration Number</label>
@@ -636,7 +660,7 @@
                     <input name="laundryCardNumber" required value="${esc(f.laundryCardNumber)}" placeholder="LPU-LC-12345" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white"/>
                   </div>
                   <div>
-                    <label class="block text-xs font-semibold text-zinc-700 mb-1.5">Pick Exactly 2 Deposit Days (${f.depositDays.length}/2 — locked once registered)</label>
+                    <label class="block text-xs font-semibold text-zinc-700 mb-1.5">Pick Exactly 2 Deposit Days (${f.depositDays.length}/2 — permanently locked once registered)</label>
                     <div class="flex flex-wrap gap-1.5">
                       ${VALID_DAYS.map((day) => {
                         const sel = f.depositDays.includes(day);
@@ -652,7 +676,7 @@
               }
 
               <div>
-                <label class="block text-xs font-semibold text-zinc-700 mb-1">LPU Student ID Card Photo (Mandatory, Admin-Only)</label>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">LPU Student ID Card Photo (Compressed, Admin-Only)</label>
                 <div class="flex flex-wrap items-center gap-2">
                   <input id="regPhotoInput" type="file" accept="image/*" class="text-xs text-zinc-600"/>
                   <button type="button" data-action="use-sample-id" class="btn-secondary px-2.5 py-1 text-xs cursor-pointer">Use Sample ID</button>
@@ -667,25 +691,9 @@
       }
 
       function renderSearchCardHolders() {
-        const currentUser = getCurrentUser();
-        const available = state.users
-          .filter(
-            (u) =>
-              u.isCardHolder &&
-              u.isVerified &&
-              !u.isBanned &&
-              u.isAvailable &&
-              u._id !== currentUser._id &&
-              u.hostel === currentUser.hostel &&
-              u.depositDays.includes(TODAY_NAME)
-          )
-          .map((u) => {
-            const bookedToday = getBookedClothsToday(u._id);
-            const selfClothesToday = Number(u.selfClothesToday || 0);
-            const remainingSlots = Math.max(0, 9 - selfClothesToday - bookedToday);
-            return { ...u, bookedToday, selfClothesToday, remainingSlots };
-          })
-          .filter((u) => u.remainingSlots > 0);
+        const currentUser = state.user;
+        const available = state.cardHolders;
+        const todayName = state.config.todayWeekdayIST || VALID_DAYS[new Date().getDay()];
 
         return `
           <div class="fade-in">
@@ -693,7 +701,7 @@
               <div>
                 <div class="inline-flex items-center gap-1.5 text-xs font-semibold text-[#be4016] bg-[#fdf2ee] border border-[#f5d5c8] px-2.5 py-0.5 rounded-md mb-2">
                   <i data-lucide="building-2" class="w-3.5 h-3.5"></i>
-                  <span>${esc(currentUser.hostel)} Hostel Only • ${TODAY_NAME}</span>
+                  <span>${esc(currentUser.hostel)} Hostel Only • ${esc(todayName)} (IST)</span>
                 </div>
                 <h2 class="text-2xl font-extrabold text-zinc-900">Available Card Holders</h2>
                 <p class="text-sm text-zinc-500 mt-0.5">Only verified card holders from <strong>${esc(currentUser.hostel)}</strong> with open slots today are shown. Pay via Cashfree first to place your order.</p>
@@ -702,15 +710,25 @@
             </div>
 
             ${
+              state.paymentError
+                ? `<div class="mb-5 p-4 rounded-xl bg-red-50 border border-red-200 flex items-start justify-between gap-3">
+                    <div class="text-sm text-red-800"><strong>Payment Error:</strong> ${esc(state.paymentError)}</div>
+                    <button data-action="clear-payment-error" class="text-red-700 font-bold text-base leading-none cursor-pointer">&times;</button>
+                  </div>`
+                : ''
+            }
+
+            ${
               available.length === 0
                 ? `<div class="surface-card p-10 text-center">
                     <h3 class="font-bold text-zinc-900">No Open Slots in ${esc(currentUser.hostel)} Today</h3>
-                    <p class="text-sm text-zinc-500 mt-1">All active ${TODAY_NAME} card holders in your hostel have 0 remaining slots or paused availability.</p>
+                    <p class="text-sm text-zinc-500 mt-1">All active ${esc(todayName)} card holders in your hostel have 0 remaining slots or paused availability.</p>
                   </div>`
                 : `<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     ${available
                       .map((h) => {
                         const count = Math.min(state.selectedClothes[h._id] || Math.min(3, h.remainingSlots), h.remainingSlots);
+                        const isPaying = state.payingHolderId === h._id;
                         return `
                           <div class="surface-card p-5 flex flex-col justify-between">
                             <div>
@@ -723,12 +741,12 @@
                               </div>
 
                               <div class="mt-3.5 text-xs text-zinc-600">
-                                Deposit Days: <strong class="text-zinc-900">${h.depositDays.join(', ')}</strong>
+                                Deposit Days: <strong class="text-zinc-900">${(h.depositDays || []).join(', ')}</strong>
                               </div>
 
                               <div class="mt-2 flex flex-wrap gap-1.5 text-[11px] tabular-nums">
                                 <span class="px-2 py-0.5 rounded bg-zinc-100 text-zinc-700 font-medium">Holder's own: ${h.selfClothesToday}</span>
-                                <span class="px-2 py-0.5 rounded bg-[#fdf2ee] text-[#be4016] font-medium">Booked: ${h.bookedToday}</span>
+                                <span class="px-2 py-0.5 rounded bg-[#fdf2ee] text-[#be4016] font-medium">Booked: ${h.bookedByOthersToday}</span>
                                 <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-semibold">Open: ${h.remainingSlots} / 9</span>
                               </div>
 
@@ -754,8 +772,8 @@
                                   <div class="text-[11px] text-zinc-400">₹8 holder • ₹2 platform</div>
                                 </div>
                               </div>
-                              <button data-book-holder="${h._id}" class="btn-primary w-full py-2.5 text-sm cursor-pointer">
-                                Pay ₹${count * 10} via Cashfree &amp; Book
+                              <button data-book-holder="${h._id}" ${isPaying ? 'disabled' : ''} class="btn-primary w-full py-2.5 text-sm cursor-pointer">
+                                ${isPaying ? 'Opening Cashfree Checkout...' : `Pay ₹${count * 10} via Cashfree &amp; Book`}
                               </button>
                             </div>
                           </div>
@@ -769,8 +787,8 @@
       }
 
       function renderRequesterDashboard() {
-        const user = getCurrentUser();
-        const myBookings = state.bookings.filter((b) => b.requesterId === user._id);
+        const user = state.user;
+        const myBookings = state.bookings.filter((b) => String(b.requesterId) === String(user._id));
 
         return `
           <div class="fade-in">
@@ -792,10 +810,8 @@
                 : `<div class="space-y-4">
                     ${myBookings
                       .map((b) => {
-                        const ch = getUser(b.cardHolderId);
+                        const ch = b.cardHolder || {};
                         const meta = STATUS_META[b.status] || STATUS_META.pending;
-                        const revealPhone = CONTACT_VISIBLE_STATES.has(b.status);
-                        const overdue = isBookingOverdue(b);
                         const stepIdx = STEPS.indexOf(b.status);
 
                         return `
@@ -805,20 +821,20 @@
                                 <div class="flex flex-wrap items-center gap-2">
                                   <span class="font-display font-extrabold text-base text-zinc-900 tabular-nums">${b.clothCount} Cloth${b.clothCount > 1 ? 'es' : ''} — ₹${b.totalAmount}</span>
                                   <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold border ${meta.bg} ${meta.border} ${meta.text}">${meta.label}</span>
-                                  ${overdue ? `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800">OVERDUE</span>` : ''}
+                                  ${b.isOverdue ? `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800">OVERDUE</span>` : ''}
                                 </div>
                                 <div class="text-xs text-zinc-600 mt-1.5">
-                                  Card Holder: <strong class="text-zinc-900">${esc(ch?.name)}</strong> (${esc(ch?.hostel)}, Room ${esc(ch?.roomNumber)})
+                                  Card Holder: <strong class="text-zinc-900">${esc(ch.name)}</strong> (${esc(ch.hostel)}, Room ${esc(ch.roomNumber)})
                                 </div>
                                 <div class="text-xs text-zinc-600 mt-0.5">
-                                  Phone: ${revealPhone ? `<strong class="text-zinc-900 tabular-nums">${esc(ch?.mobileNumber)}</strong>` : `<em class="text-zinc-400">Hidden until accepted</em>`}
+                                  Phone: ${ch.mobileNumber ? `<strong class="text-zinc-900 tabular-nums">${esc(ch.mobileNumber)}</strong>` : `<em class="text-zinc-400">Hidden until accepted</em>`}
                                 </div>
                               </div>
 
                               <div class="text-right text-xs text-zinc-500 space-y-0.5 tabular-nums">
                                 <div>Booked: ${new Date(b.createdAt).toLocaleDateString()}</div>
                                 ${b.expectedReturnDate ? `<div>Return By: <strong class="text-zinc-900">${new Date(b.expectedReturnDate).toLocaleDateString()}</strong> (${b.extendCount}/2 ext.)</div>` : ''}
-                                <div>Cashfree: <span class="font-semibold ${b.paymentStatus === 'PAID' ? 'text-emerald-700' : 'text-zinc-700'}">${b.paymentStatus}</span></div>
+                                <div>Cashfree: <span class="font-semibold ${b.paymentStatus === 'PAID' ? 'text-emerald-700' : 'text-zinc-700'}">${esc(b.paymentStatus)}</span></div>
                               </div>
                             </div>
 
@@ -862,15 +878,16 @@
       }
 
       function renderCardHolderDashboard() {
-        const user = getCurrentUser();
-        const myRequests = state.bookings.filter((b) => b.cardHolderId === user._id);
-        const bookedToday = getBookedClothsToday(user._id);
+        const user = state.user;
+        const myRequests = state.bookings.filter((b) => String(b.cardHolderId) === String(user._id));
+        const bookedToday = Number(user.bookedByOthersToday || 0);
         const selfClothesToday = Number(user.selfClothesToday || 0);
         const maxSelfClothes = Math.max(0, 9 - bookedToday);
         const remainingToday = Math.max(0, 9 - selfClothesToday - bookedToday);
+        const todayName = user.todayWeekdayIST || state.config.todayWeekdayIST || VALID_DAYS[new Date().getDay()];
         const earnings = myRequests
           .filter((b) => b.status === 'confirmed' || b.paymentStatus === 'PAID')
-          .reduce((sum, b) => sum + b.clothCount * 8, 0);
+          .reduce((sum, b) => sum + Number(b.clothCount || 0) * 8, 0);
 
         return `
           <div class="fade-in space-y-5">
@@ -885,7 +902,7 @@
               <div class="surface-card p-5">
                 <div class="text-xs font-medium text-zinc-500">Availability Status</div>
                 <div class="text-lg font-extrabold text-zinc-900 mt-1">${user.isAvailable ? 'Accepting Bookings' : 'Paused'}</div>
-                <div class="text-xs text-zinc-500 mt-0.5 mb-3.5 tabular-nums">${remainingToday}/9 shared slots left today (${TODAY_NAME})</div>
+                <div class="text-xs text-zinc-500 mt-0.5 mb-3.5 tabular-nums">${remainingToday}/9 shared slots left today (${esc(todayName)})</div>
                 <button data-action="toggle-availability" class="${user.isAvailable ? 'btn-secondary' : 'btn-primary'} px-3 py-1.5 text-xs cursor-pointer">
                   ${user.isAvailable ? 'Turn Availability OFF' : 'Turn Availability ON'}
                 </button>
@@ -894,7 +911,7 @@
               <div class="surface-card p-5">
                 <div class="text-xs font-medium text-zinc-500">Earnings (₹8 / cloth)</div>
                 <div class="text-3xl font-extrabold text-emerald-700 mt-1 tabular-nums">₹${earnings}</div>
-                <div class="text-xs text-zinc-500 mt-1">Paid via Cashfree split</div>
+                <div class="text-xs text-zinc-500 mt-1">Tracked via Cashfree</div>
               </div>
 
               <div class="surface-card p-5">
@@ -906,7 +923,7 @@
                 </div>
                 <div class="flex flex-wrap gap-1.5">
                   ${VALID_DAYS.map((day) => {
-                    const sel = user.depositDays.includes(day);
+                    const sel = (user.depositDays || []).includes(day);
                     return `<span class="px-2.5 py-1 rounded-full text-xs font-semibold border ${
                       sel ? 'bg-[#d94e1f] text-white border-[#d94e1f]' : 'bg-[#f9f8f6] text-zinc-400 border-[#e6e4df]'
                     }">${day.slice(0, 3)}</span>`;
@@ -921,13 +938,13 @@
               <div class="flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <h3 class="text-sm font-bold text-zinc-900">My Own Clothes Today (9-Cloth Card Limit)</h3>
-                  <p class="text-xs text-zinc-500 mt-0.5">Set how many of your own clothes you are depositing today. Others only see the remaining open slots.</p>
+                  <p class="text-xs text-zinc-500 mt-0.5">Set how many of your own clothes you are depositing today. Resets automatically at midnight IST.</p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                   ${
                     user.selfClothesLocked
                       ? `<span class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-100 border border-zinc-200 text-xs font-bold text-zinc-700">
-                          <i data-lucide="lock" class="w-3.5 h-3.5"></i> Fixed at ${selfClothesToday} clothes for ${TODAY_NAME} (Cannot Edit)
+                          <i data-lucide="lock" class="w-3.5 h-3.5"></i> Fixed at ${selfClothesToday} clothes for ${esc(todayName)} (Cannot Edit)
                         </span>`
                       : `<button data-self-delta="-1" ${selfClothesToday <= 0 ? 'disabled' : ''} class="btn-secondary w-9 h-9 text-base cursor-pointer disabled:opacity-40">−</button>
                          <div class="min-w-[82px] text-center px-3 py-1.5 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] tabular-nums">
@@ -970,9 +987,8 @@
                   ? `<div class="surface-card p-8 text-center text-sm text-zinc-500">No orders yet.</div>`
                   : myRequests
                       .map((b) => {
-                        const req = getUser(b.requesterId);
+                        const req = b.requester || {};
                         const meta = STATUS_META[b.status] || STATUS_META.pending;
-                        const revealPhone = CONTACT_VISIBLE_STATES.has(b.status);
                         return `
                           <div class="surface-card p-5">
                             <div class="flex flex-wrap items-start justify-between gap-2">
@@ -980,20 +996,21 @@
                                 <div class="flex flex-wrap items-center gap-2">
                                   <span class="font-bold text-zinc-900 tabular-nums">${b.clothCount} Cloth${b.clothCount > 1 ? 'es' : ''} — You Earn ₹${b.clothCount * 8}</span>
                                   <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold border ${meta.bg} ${meta.border} ${meta.text}">${meta.label}</span>
+                                  ${b.isOverdue ? `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800">OVERDUE</span>` : ''}
                                 </div>
-                                <div class="text-xs text-zinc-600 mt-1">Requester: <strong>${esc(req?.name)}</strong> (${esc(req?.hostel)}, Room ${esc(req?.roomNumber)})</div>
-                                <div class="text-xs text-zinc-600 mt-0.5">Contact: ${revealPhone ? `<strong class="text-zinc-900 tabular-nums">${esc(req?.mobileNumber)}</strong>` : `<em class="text-zinc-400">Hidden until you accept</em>`}</div>
+                                <div class="text-xs text-zinc-600 mt-1">Requester: <strong>${esc(req.name)}</strong> (${esc(req.hostel)}, Room ${esc(req.roomNumber)})</div>
+                                <div class="text-xs text-zinc-600 mt-0.5">Contact: ${req.mobileNumber ? `<strong class="text-zinc-900 tabular-nums">${esc(req.mobileNumber)}</strong>` : `<em class="text-zinc-400">Hidden until you accept</em>`}</div>
                               </div>
                               <div class="text-right text-xs text-zinc-500 tabular-nums">
-                                <div>Cashfree: <strong class="text-emerald-700">${b.paymentStatus}</strong></div>
+                                <div>Cashfree: <strong class="text-emerald-700">${esc(b.paymentStatus)}</strong></div>
                                 ${b.expectedReturnDate ? `<div>Return by: ${new Date(b.expectedReturnDate).toLocaleDateString()}</div>` : ''}
                               </div>
                             </div>
 
                             <div class="flex flex-wrap gap-2 mt-4">
                               ${b.status === 'pending' ? `<button data-accept-booking="${b._id}" class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer">Accept Order</button><button data-cancel-booking="${b._id}" class="btn-secondary px-3 py-2 text-xs cursor-pointer">Reject &amp; Refund</button>` : ''}
-                              ${b.status === 'accepted' ? `<button data-deposit-booking="${b._id}" class="btn-primary px-3.5 py-2 text-xs cursor-pointer">Upload Deposit Photo &amp; Mark Deposited</button><button data-cancel-booking="${b._id}" class="btn-secondary px-3 py-2 text-xs cursor-pointer">Cancel Before Deposit</button>` : ''}
-                              ${b.status === 'deposited' ? `<button data-return-booking="${b._id}" class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer">Upload Return Photo &amp; Mark Ready</button>` : ''}
+                              ${b.status === 'accepted' ? `<button data-open-proof="deposited" data-booking-id="${b._id}" class="btn-primary px-3.5 py-2 text-xs cursor-pointer">Upload Deposit Photo &amp; Mark Deposited</button><button data-cancel-booking="${b._id}" class="btn-secondary px-3 py-2 text-xs cursor-pointer">Cancel Before Deposit</button>` : ''}
+                              ${b.status === 'deposited' ? `<button data-open-proof="returned" data-booking-id="${b._id}" class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer">Upload Return Photo &amp; Mark Ready</button>` : ''}
                               ${b.status !== 'disputed' && b.status !== 'cancelled' ? `<button data-report-booking="${b._id}" class="px-3 py-2 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs font-semibold cursor-pointer">Report Issue</button>` : ''}
                             </div>
                           </div>
@@ -1007,12 +1024,8 @@
       }
 
       function renderAdminDashboard() {
-        const pendingUsers = state.users.filter((u) => !u.isVerified && !u.isAdmin);
-        const paidBookings = state.bookings.filter((b) => b.paymentStatus === 'PAID');
-        const totalClothes = paidBookings.reduce((s, b) => s + b.clothCount, 0);
-        const platformFees = totalClothes * 2;
-        const holderPayouts = totalClothes * 8;
-        const disputedCount = state.bookings.filter((b) => b.status === 'disputed').length;
+        const pendingUsers = state.adminPendingUsers;
+        const disputedCount = state.adminBookings.filter((b) => b.status === 'disputed').length;
 
         const tabBtn = (id, label) => `
           <button data-admin-tab="${id}" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
@@ -1033,7 +1046,7 @@
                         <div>
                           <div class="font-bold text-zinc-900">${esc(u.name)} <span class="text-xs font-semibold text-[#be4016]">(${u.isCardHolder ? 'Card Holder' : 'Requester'})</span></div>
                           <div class="text-xs text-zinc-500 mt-0.5">${esc(u.email)} • Reg: ${esc(u.registrationNumber)} • ${esc(u.hostel)} Room ${esc(u.roomNumber)} • ${esc(u.mobileNumber)}</div>
-                          ${u.isCardHolder ? `<div class="text-xs text-zinc-500 mt-0.5">Card: ${esc(u.laundryCardNumber)} • Days: ${u.depositDays.join(', ')}</div>` : ''}
+                          ${u.isCardHolder ? `<div class="text-xs text-zinc-500 mt-0.5">Card: ${esc(u.laundryCardNumber)} • Days: ${(u.depositDays || []).join(', ')}</div>` : ''}
                         </div>
                         <div class="flex flex-wrap gap-2">
                           <button data-view-id="${u._id}" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">View ID Photo</button>
@@ -1046,39 +1059,41 @@
                     .join('')}
                 </div>`;
         } else if (state.adminTab === 'bookings') {
-          bodyHtml = `<div class="space-y-3">
-            ${state.bookings
-              .map((b) => {
-                const req = getUser(b.requesterId);
-                const ch = getUser(b.cardHolderId);
-                const meta = STATUS_META[b.status] || STATUS_META.pending;
-                return `
-                  <div class="surface-card p-4 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div class="flex flex-wrap items-center gap-2 tabular-nums">
-                        <span class="font-bold text-sm text-zinc-900">${b.clothCount} clothes • ₹${b.totalAmount} (Fee: ₹${b.clothCount * 2})</span>
-                        <span class="px-2 py-0.5 rounded-full text-xs font-semibold border ${meta.bg} ${meta.border} ${meta.text}">${meta.label}</span>
+          bodyHtml = state.adminBookings.length === 0
+            ? `<div class="surface-card p-8 text-center text-sm text-zinc-500">No bookings recorded yet.</div>`
+            : `<div class="space-y-3">
+                ${state.adminBookings
+                  .map((b) => {
+                    const req = b.requester || {};
+                    const ch = b.cardHolder || {};
+                    const meta = STATUS_META[b.status] || STATUS_META.pending;
+                    return `
+                      <div class="surface-card p-4 flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <div class="flex flex-wrap items-center gap-2 tabular-nums">
+                            <span class="font-bold text-sm text-zinc-900">${b.clothCount} clothes • ₹${b.totalAmount} (Fee: ₹${b.clothCount * 2})</span>
+                            <span class="px-2 py-0.5 rounded-full text-xs font-semibold border ${meta.bg} ${meta.border} ${meta.text}">${meta.label}</span>
+                          </div>
+                          <div class="text-xs text-zinc-500 mt-1">${esc(req.name)} (${esc(req.hostel)}, ${esc(req.mobileNumber)}) → ${esc(ch.name)} (${esc(ch.hostel)}, ${esc(ch.mobileNumber)})</div>
+                          ${b.reportReason ? `<div class="text-xs text-red-700 font-medium mt-1">Dispute: ${esc(b.reportReason)}</div>` : ''}
+                        </div>
+                        ${
+                          b.status === 'disputed'
+                            ? `<div class="flex flex-wrap gap-1.5">
+                                <button data-resolve-booking="${b._id}" data-resolve-status="confirmed" class="px-2.5 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-semibold cursor-pointer">Resolve: Confirmed</button>
+                                <button data-resolve-booking="${b._id}" data-resolve-status="returned" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Resolve: Returned</button>
+                                <button data-resolve-booking="${b._id}" data-resolve-status="cancelled" class="px-2.5 py-1.5 rounded-lg bg-red-700 text-white text-xs font-semibold cursor-pointer">Resolve: Cancelled</button>
+                              </div>`
+                            : ''
+                        }
                       </div>
-                      <div class="text-xs text-zinc-500 mt-1">${esc(req?.name)} (${esc(req?.hostel)}, ${esc(req?.mobileNumber)}) → ${esc(ch?.name)} (${esc(ch?.hostel)}, ${esc(ch?.mobileNumber)})</div>
-                      ${b.reportReason ? `<div class="text-xs text-red-700 font-medium mt-1">Dispute: ${esc(b.reportReason)}</div>` : ''}
-                    </div>
-                    ${
-                      b.status === 'disputed'
-                        ? `<div class="flex flex-wrap gap-1.5">
-                            <button data-resolve-booking="${b._id}" data-resolve-status="confirmed" class="px-2.5 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-semibold cursor-pointer">Resolve: Confirmed</button>
-                            <button data-resolve-booking="${b._id}" data-resolve-status="returned" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Resolve: Returned</button>
-                            <button data-resolve-booking="${b._id}" data-resolve-status="cancelled" class="px-2.5 py-1.5 rounded-lg bg-red-700 text-white text-xs font-semibold cursor-pointer">Resolve: Cancelled</button>
-                          </div>`
-                        : ''
-                    }
-                  </div>
-                `;
-              })
-              .join('')}
-          </div>`;
+                    `;
+                  })
+                  .join('')}
+              </div>`;
         } else {
           bodyHtml = `<div class="space-y-2.5">
-            ${state.users
+            ${state.adminUsers
               .map(
                 (u) => `
                 <div class="surface-card p-4 flex flex-wrap items-center justify-between gap-2">
@@ -1111,11 +1126,11 @@
             <div class="grid grid-cols-2 md:grid-cols-4 gap-3 tabular-nums">
               <div class="surface-card p-4">
                 <div class="text-xs text-zinc-500">Platform Fees (₹2/cloth)</div>
-                <div class="text-2xl font-extrabold text-[#d94e1f] mt-1">₹${platformFees}</div>
+                <div class="text-2xl font-extrabold text-[#d94e1f] mt-1">₹${state.adminLedger.platformFees}</div>
               </div>
               <div class="surface-card p-4">
                 <div class="text-xs text-zinc-500">Holder Payouts (₹8/cloth)</div>
-                <div class="text-2xl font-extrabold text-emerald-700 mt-1">₹${holderPayouts}</div>
+                <div class="text-2xl font-extrabold text-emerald-700 mt-1">₹${state.adminLedger.holderPayouts}</div>
               </div>
               <div class="surface-card p-4">
                 <div class="text-xs text-zinc-500">Pending Approvals</div>
@@ -1129,8 +1144,8 @@
 
             <div class="flex flex-wrap gap-2">
               ${tabBtn('pending', `Pending Users (${pendingUsers.length})`)}
-              ${tabBtn('bookings', `All Bookings (${state.bookings.length})`)}
-              ${tabBtn('users', `All Users (${state.users.length})`)}
+              ${tabBtn('bookings', `All Bookings (${state.adminBookings.length})`)}
+              ${tabBtn('users', `All Users (${state.adminUsers.length})`)}
             </div>
 
             ${bodyHtml}
@@ -1138,29 +1153,26 @@
         `;
       }
 
-      function openCashfreePrepayModal(holder, count) {
-        const total = count * 10;
-        const orderId = `booking_${holder._id}_${Date.now()}`;
+      function openProofUploadModal(bookingId, stage) {
+        const isDeposit = stage === 'deposited';
         openModal(`
           <div class="surface-card max-w-md w-full p-6 shadow-2xl fade-in">
-            <div class="flex items-center justify-between mb-4">
-              <span class="px-2.5 py-0.5 rounded bg-zinc-900 text-white text-[11px] font-bold">Cashfree Checkout</span>
-              <button data-close-modal class="text-zinc-400 hover:text-zinc-800 cursor-pointer text-xl font-bold leading-none">&times;</button>
-            </div>
-            <h3 class="text-lg font-extrabold text-zinc-900">Pay First to Place Order</h3>
-            <p class="text-xs text-zinc-500 mt-0.5">Card Holder: <strong>${esc(holder.name)}</strong> (${esc(holder.hostel)})</p>
-            <p class="text-[11px] text-zinc-400 mt-0.5 font-mono">${orderId}</p>
-
-            <div class="mt-4 p-4 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] space-y-1.5 text-sm tabular-nums">
-              <div class="flex justify-between"><span class="text-zinc-600">${count} cloth${count > 1 ? 'es' : ''} × ₹10</span><span class="font-bold text-zinc-900">₹${total}</span></div>
-              <div class="flex justify-between text-xs text-zinc-500"><span>Card Holder Share (₹8/cloth)</span><span>₹${count * 8}</span></div>
-              <div class="flex justify-between text-xs text-zinc-500"><span>Platform Fee (₹2/cloth)</span><span>₹${count * 2}</span></div>
-            </div>
-
-            <div class="mt-5 flex gap-2">
-              <button data-confirm-prepay="${holder._id}" data-cloth-count="${count}" data-order-id="${orderId}" class="flex-1 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm cursor-pointer">Pay ₹${total} &amp; Create Order</button>
-              <button data-close-modal class="btn-secondary px-4 py-2.5 text-sm cursor-pointer">Cancel</button>
-            </div>
+            <h3 class="text-lg font-extrabold text-zinc-900">${isDeposit ? 'Upload Counter Deposit Photo' : 'Upload Return Ready Photo'}</h3>
+            <p class="text-xs text-zinc-500 mt-1">${isDeposit ? 'Starts the 3-day return countdown.' : 'Notifies the requester that clothes are ready for pickup.'}</p>
+            <form id="proofUploadForm" data-booking-id="${bookingId}" data-stage="${stage}" class="mt-4 space-y-3">
+              <input id="proofFileInput" type="file" accept="image/*" class="text-xs text-zinc-600 w-full"/>
+              <input id="proofPhotoData" type="hidden" value=""/>
+              <div id="proofPreviewWrap" class="hidden">
+                <img id="proofPreviewImg" alt="Proof preview" class="max-h-40 rounded-xl border border-[#e6e4df]"/>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+                <button type="button" data-use-sample-proof="${stage}" class="btn-secondary px-3 py-2 text-xs cursor-pointer">Use Sample Proof</button>
+                <div class="flex gap-2">
+                  <button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">Cancel</button>
+                  <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">Submit</button>
+                </div>
+              </div>
+            </form>
           </div>
         `);
       }
@@ -1182,19 +1194,23 @@
       }
 
       function render() {
-        saveState();
         renderHeader();
         const main = document.getElementById('appMain');
-        const user = getCurrentUser();
+        const user = state.user;
 
-        if (state.activeView === 'login') {
+        if (state.loading) {
+          main.innerHTML = `<div class="max-w-md mx-auto mt-12 surface-card p-8 text-center text-sm text-zinc-500">Loading LaundryShare...</div>`;
+          return;
+        }
+
+        if (!user || state.activeView === 'login') {
           main.innerHTML = renderLogin();
         } else if (state.activeView === 'register') {
           main.innerHTML = renderRegister();
-        } else if (user && user.isBanned) {
-          main.innerHTML = `<div class="max-w-md mx-auto mt-10 surface-card p-7 text-center"><h2 class="text-lg font-bold text-red-700">Account Suspended</h2><p class="text-sm text-zinc-500 mt-2">Switch to Admin in the top bar to unban this user.</p></div>`;
-        } else if (user && !user.isVerified && !user.isAdmin) {
-          main.innerHTML = `<div class="max-w-md mx-auto mt-10 surface-card p-7 text-center"><span class="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">Pending Admin Verification</span><h2 class="text-lg font-bold text-zinc-900 mt-3">Waiting for Approval</h2><p class="text-sm text-zinc-500 mt-1">Switch to <strong>Admin</strong> in the top bar to view the ID photo and approve this student.</p></div>`;
+        } else if (user.isBanned) {
+          main.innerHTML = `<div class="max-w-md mx-auto mt-10 surface-card p-7 text-center"><h2 class="text-lg font-bold text-red-700">Account Suspended</h2><p class="text-sm text-zinc-500 mt-2">Contact the LaundryShare admin for review.</p></div>`;
+        } else if (!user.isVerified && !user.isAdmin) {
+          main.innerHTML = `<div class="max-w-md mx-auto mt-10 surface-card p-7 text-center"><span class="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">Pending Admin Verification</span><h2 class="text-lg font-bold text-zinc-900 mt-3">Waiting for Approval</h2><p class="text-sm text-zinc-500 mt-1">An admin will verify your LPU student ID shortly. Use Demo Admin in the top bar to test approval.</p></div>`;
         } else if (state.activeView === 'search') {
           main.innerHTML = renderSearchCardHolders();
         } else if (state.activeView === 'cardHolder') {
@@ -1208,34 +1224,44 @@
         if (window.lucide) window.lucide.createIcons();
       }
 
-      document.addEventListener('click', (e) => {
+      document.addEventListener('click', async (e) => {
         const btn = e.target.closest('button');
         if (!btn) return;
 
-        if (btn.dataset.action === 'reset-demo') {
-          state = createInitialState();
-          render();
-          showToast('Demo data reset to defaults.', 'info');
-          return;
-        }
-
-        if (btn.dataset.switchRole) {
-          const r = btn.dataset.switchRole;
-          if (r === 'requester') { state.currentUserId = 'u_req'; state.activeView = 'requester'; }
-          else if (r === 'cardHolder') { state.currentUserId = 'u_ch1'; state.activeView = 'cardHolder'; }
-          else if (r === 'admin') { state.currentUserId = 'u_admin'; state.activeView = 'admin'; }
-          else if (r === 'login') { state.activeView = 'login'; }
-          render();
+        if (btn.dataset.demoLogin) {
+          try {
+            const res = await api('/api/auth/login', {
+              method: 'POST',
+              body: JSON.stringify({ email: btn.dataset.demoLogin, password: 'demo123' }),
+            });
+            setToken(res.token);
+            state.user = res.user;
+            state.activeView = defaultViewForUser(res.user);
+            state.paymentError = '';
+            showToast(`Signed in as ${res.user.name}`);
+            await refreshActiveViewData();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
           return;
         }
 
         if (btn.dataset.nav) {
           state.activeView = btn.dataset.nav;
-          render();
+          if (state.activeView !== 'search') state.paymentError = '';
+          if (state.user && state.activeView !== 'login' && state.activeView !== 'register') {
+            await refreshActiveViewData();
+          } else {
+            render();
+          }
           return;
         }
 
         if (btn.dataset.action === 'logout') {
+          setToken('');
+          state.user = null;
+          state.bookings = [];
+          state.cardHolders = [];
           state.activeView = 'login';
           render();
           showToast('Signed out', 'info');
@@ -1243,11 +1269,13 @@
         }
 
         if (btn.dataset.action === 'google-login') {
-          state.registerForm.email = 'new.student@lpu.in';
-          state.registerForm.name = 'New LPU Student';
-          state.activeView = 'register';
+          await handleGoogleSignIn();
+          return;
+        }
+
+        if (btn.dataset.action === 'clear-payment-error') {
+          state.paymentError = '';
           render();
-          showToast('New Google account detected — complete LPU registration', 'info');
           return;
         }
 
@@ -1275,87 +1303,42 @@
 
         if (btn.dataset.bookHolder) {
           const holderId = btn.dataset.bookHolder;
-          const holder = getUser(holderId);
-          const currentUser = getCurrentUser();
-          if (!holder || holder.hostel !== currentUser.hostel) {
-            showToast(`Hostel restriction: only ${currentUser.hostel} card holders allowed.`, 'error');
-            return;
-          }
-          const remaining = getRemainingSlotsToday(holderId);
-          const count = Math.min(state.selectedClothes[holderId] || Math.min(3, remaining), remaining);
-          if (count < 1 || count > remaining) {
-            showToast('Not enough slots left today.', 'error');
-            return;
-          }
-          openCashfreePrepayModal(holder, count);
-          return;
-        }
-
-        if (btn.dataset.confirmPrepay) {
-          const holderId = btn.dataset.confirmPrepay;
-          const holder = getUser(holderId);
-          const count = Number(btn.dataset.clothCount);
-          const remaining = getRemainingSlotsToday(holderId);
-          if (!holder || count < 1 || count > remaining) {
-            closeModal();
-            showToast('Slots changed before payment completed.', 'error');
-            render();
-            return;
-          }
-          state.bookings.unshift({
-            _id: 'bk_' + Math.floor(1000 + Math.random() * 9000),
-            requesterId: state.currentUserId,
-            cardHolderId: holderId,
-            clothCount: count,
-            totalAmount: count * 10,
-            status: 'pending',
-            depositDate: null,
-            expectedReturnDate: null,
-            extendCount: 0,
-            depositPhoto: '',
-            returnPhoto: '',
-            reportReason: '',
-            paymentOrderId: btn.dataset.orderId,
-            paymentStatus: 'PAID',
-            paymentId: 'cf_pay_' + Math.floor(100000 + Math.random() * 900000),
-            createdAt: new Date().toISOString(),
-          });
-          closeModal();
-          showToast(`Paid ₹${count * 10} via Cashfree! Order placed with ${holder.name}.`);
-          state.activeView = 'requester';
-          render();
+          const holder = state.cardHolders.find((h) => h._id === holderId);
+          if (!holder) return;
+          const count = Math.min(state.selectedClothes[holderId] || Math.min(3, holder.remainingSlots), holder.remainingSlots);
+          await handleCashfreeCheckout(holderId, count);
           return;
         }
 
         if (btn.dataset.confirmReceipt) {
-          const b = state.bookings.find((x) => x._id === btn.dataset.confirmReceipt);
-          if (b && b.status === 'returned' && b.paymentStatus === 'PAID') {
-            b.status = 'confirmed';
+          try {
+            await api(`/api/bookings/${btn.dataset.confirmReceipt}/confirm`, { method: 'PATCH' });
             showToast('Receipt confirmed! Booking complete.');
-            render();
+            await refreshActiveViewData();
+          } catch (err) {
+            showToast(err.message, 'error');
           }
           return;
         }
 
         if (btn.dataset.extendBooking) {
-          const b = state.bookings.find((x) => x._id === btn.dataset.extendBooking);
-          if (b && b.extendCount < 2) {
-            const base = b.expectedReturnDate ? new Date(b.expectedReturnDate) : new Date();
-            b.expectedReturnDate = new Date(base.getTime() + 2 * 86400000).toISOString();
-            b.extendCount += 1;
-            showToast(`Return deadline extended by +2 days (${b.extendCount}/2 used).`);
-            render();
+          try {
+            const res = await api(`/api/bookings/${btn.dataset.extendBooking}/extend`, { method: 'PATCH' });
+            showToast(`Return deadline extended by +2 days (${res.booking.extendCount}/2 used).`);
+            await refreshActiveViewData();
+          } catch (err) {
+            showToast(err.message, 'error');
           }
           return;
         }
 
         if (btn.dataset.cancelBooking) {
-          const b = state.bookings.find((x) => x._id === btn.dataset.cancelBooking);
-          if (b && (b.status === 'pending' || b.status === 'accepted')) {
-            b.status = 'cancelled';
-            if (b.paymentStatus === 'PAID') b.paymentStatus = 'REFUNDED';
-            showToast('Cancelled before deposit. Cashfree refund initiated.', 'info');
-            render();
+          try {
+            await api(`/api/bookings/${btn.dataset.cancelBooking}/cancel`, { method: 'PATCH' });
+            showToast('Booking cancelled and refund recorded.', 'info');
+            await refreshActiveViewData();
+          } catch (err) {
+            showToast(err.message, 'error');
           }
           return;
         }
@@ -1366,67 +1349,82 @@
         }
 
         if (btn.dataset.action === 'toggle-availability') {
-          const u = getCurrentUser();
-          u.isAvailable = !u.isAvailable;
-          showToast(u.isAvailable ? 'Availability ON.' : 'Availability paused.', 'info');
-          render();
+          try {
+            const res = await api(`/api/users/${state.user._id}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ isAvailable: !state.user.isAvailable }),
+            });
+            state.user = res.user;
+            showToast(state.user.isAvailable ? 'Availability ON.' : 'Availability paused.', 'info');
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
           return;
         }
 
         if (btn.dataset.selfDelta) {
-          const u = getCurrentUser();
-          if (u.selfClothesLocked) {
-            showToast('Today’s cloth count is fixed and cannot be edited.', 'error');
-            return;
-          }
           const delta = Number(btn.dataset.selfDelta);
-          const booked = getBookedClothsToday(u._id);
+          const booked = Number(state.user.bookedByOthersToday || 0);
           const maxSelf = Math.max(0, 9 - booked);
-          u.selfClothesToday = Math.max(0, Math.min(maxSelf, Number(u.selfClothesToday || 0) + delta));
-          const openLeft = Math.max(0, 9 - u.selfClothesToday - booked);
-          showToast(`Own clothes: ${u.selfClothesToday} • ${openLeft} open slot${openLeft === 1 ? '' : 's'} shown to ${u.hostel}.`);
-          render();
+          const next = Math.max(0, Math.min(maxSelf, Number(state.user.selfClothesToday || 0) + delta));
+          try {
+            const res = await api(`/api/users/${state.user._id}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ selfClothesToday: next }),
+            });
+            state.user = res.user;
+            showToast(`Own clothes: ${res.user.selfClothesToday} • ${res.user.remainingSlots} open slots left today.`);
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
           return;
         }
 
         if (btn.dataset.action === 'lock-self-clothes') {
-          const u = getCurrentUser();
-          u.selfClothesLocked = true;
-          showToast(`Fixed at ${u.selfClothesToday} clothes for ${TODAY_NAME}. Cannot be edited today.`);
-          render();
+          try {
+            const res = await api(`/api/users/${state.user._id}`, {
+              method: 'PATCH',
+              body: JSON.stringify({
+                selfClothesToday: state.user.selfClothesToday,
+                lockSelfClothesToday: true,
+              }),
+            });
+            state.user = res.user;
+            showToast(`Fixed at ${res.user.selfClothesToday} clothes for today. Cannot be edited today.`);
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
           return;
         }
 
         if (btn.dataset.acceptBooking) {
-          const b = state.bookings.find((x) => x._id === btn.dataset.acceptBooking);
-          if (b && b.status === 'pending') {
-            b.status = 'accepted';
+          try {
+            await api(`/api/bookings/${btn.dataset.acceptBooking}/accept`, { method: 'PATCH' });
             showToast('Order accepted! Phone numbers are now visible.');
-            render();
+            await refreshActiveViewData();
+          } catch (err) {
+            showToast(err.message, 'error');
           }
           return;
         }
 
-        if (btn.dataset.depositBooking) {
-          const b = state.bookings.find((x) => x._id === btn.dataset.depositBooking);
-          if (b && b.status === 'accepted') {
-            b.status = 'deposited';
-            b.depositDate = new Date().toISOString();
-            b.expectedReturnDate = new Date(Date.now() + 3 * 86400000).toISOString();
-            b.depositPhoto = SAMPLE_DEPOSIT_PHOTO;
-            showToast('Deposit photo uploaded! 3-day return deadline started.');
-            render();
-          }
+        if (btn.dataset.openProof) {
+          openProofUploadModal(btn.dataset.bookingId, btn.dataset.openProof);
           return;
         }
 
-        if (btn.dataset.returnBooking) {
-          const b = state.bookings.find((x) => x._id === btn.dataset.returnBooking);
-          if (b && b.status === 'deposited') {
-            b.status = 'returned';
-            b.returnPhoto = SAMPLE_RETURN_PHOTO;
-            showToast('Return photo uploaded! Requester can now confirm receipt.');
-            render();
+        if (btn.dataset.useSampleProof) {
+          const sample = btn.dataset.useSampleProof === 'deposited' ? SAMPLE_DEPOSIT_PHOTO : SAMPLE_RETURN_PHOTO;
+          const hidden = document.getElementById('proofPhotoData');
+          const wrap = document.getElementById('proofPreviewWrap');
+          const img = document.getElementById('proofPreviewImg');
+          if (hidden && wrap && img) {
+            hidden.value = sample;
+            img.src = sample;
+            wrap.classList.remove('hidden');
           }
           return;
         }
@@ -1438,7 +1436,7 @@
         }
 
         if (btn.dataset.viewId) {
-          const u = getUser(btn.dataset.viewId);
+          const u = state.adminPendingUsers.find((x) => x._id === btn.dataset.viewId) || state.adminUsers.find((x) => x._id === btn.dataset.viewId);
           if (u) {
             openModal(`
               <div class="surface-card max-w-md w-full p-5 shadow-2xl fade-in text-center">
@@ -1452,34 +1450,48 @@
         }
 
         if (btn.dataset.approveUser) {
-          const u = getUser(btn.dataset.approveUser);
-          if (u) { u.isVerified = true; showToast(`Approved ${u.name}!`); render(); }
+          try {
+            await api(`/api/admin/users/${btn.dataset.approveUser}/verify`, { method: 'PATCH' });
+            showToast('Student approved!');
+            await refreshActiveViewData();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
           return;
         }
 
         if (btn.dataset.deleteUser) {
-          state.users = state.users.filter((u) => u._id !== btn.dataset.deleteUser);
-          showToast('Registration rejected and removed.', 'info');
-          render();
+          try {
+            await api(`/api/admin/users/${btn.dataset.deleteUser}`, { method: 'DELETE' });
+            showToast('Registration rejected and removed.', 'info');
+            await refreshActiveViewData();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
           return;
         }
 
         if (btn.dataset.banUser) {
-          const u = getUser(btn.dataset.banUser);
-          if (u && !u.isAdmin) {
-            u.isBanned = !u.isBanned;
-            showToast(u.isBanned ? `Banned ${u.name}.` : `Unbanned ${u.name}.`, 'info');
-            render();
+          try {
+            await api(`/api/admin/users/${btn.dataset.banUser}/ban`, { method: 'PATCH' });
+            showToast('User ban status updated.', 'info');
+            await refreshActiveViewData();
+          } catch (err) {
+            showToast(err.message, 'error');
           }
           return;
         }
 
         if (btn.dataset.resolveBooking) {
-          const b = state.bookings.find((x) => x._id === btn.dataset.resolveBooking);
-          if (b) {
-            b.status = btn.dataset.resolveStatus;
-            showToast(`Dispute resolved as "${b.status}".`);
-            render();
+          try {
+            await api(`/api/admin/bookings/${btn.dataset.resolveBooking}/resolve`, {
+              method: 'PATCH',
+              body: JSON.stringify({ status: btn.dataset.resolveStatus }),
+            });
+            showToast(`Dispute resolved as "${btn.dataset.resolveStatus}".`);
+            await refreshActiveViewData();
+          } catch (err) {
+            showToast(err.message, 'error');
           }
           return;
         }
@@ -1487,29 +1499,56 @@
         if (btn.hasAttribute('data-close-modal')) closeModal();
       });
 
-      document.addEventListener('change', (e) => {
+      document.addEventListener('change', async (e) => {
         if (e.target.dataset.clothSelect) {
           state.selectedClothes[e.target.dataset.clothSelect] = Number(e.target.value);
           render();
           return;
         }
         if (e.target.id === 'regPhotoInput' && e.target.files?.[0]) {
-          const reader = new FileReader();
-          reader.onload = (ev) => { state.registerForm.idCardPhoto = ev.target.result; render(); };
-          reader.readAsDataURL(e.target.files[0]);
+          try {
+            state.registerForm.idCardPhoto = await compressImageFile(e.target.files[0]);
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+        if (e.target.id === 'proofFileInput' && e.target.files?.[0]) {
+          try {
+            const compressed = await compressImageFile(e.target.files[0]);
+            const hidden = document.getElementById('proofPhotoData');
+            const wrap = document.getElementById('proofPreviewWrap');
+            const img = document.getElementById('proofPreviewImg');
+            if (hidden && wrap && img) {
+              hidden.value = compressed;
+              img.src = compressed;
+              wrap.classList.remove('hidden');
+            }
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
         }
       });
 
-      document.addEventListener('submit', (e) => {
+      document.addEventListener('submit', async (e) => {
         if (e.target.id === 'loginForm') {
           e.preventDefault();
-          const email = e.target.email.value.trim().toLowerCase();
-          const found = state.users.find((u) => u.email.toLowerCase() === email);
-          if (!found) { showToast('Account not found. Try a demo email or register.', 'error'); return; }
-          state.currentUserId = found._id;
-          state.activeView = found.isAdmin ? 'admin' : found.isCardHolder ? 'cardHolder' : 'requester';
-          render();
-          showToast(`Welcome back, ${found.name}!`);
+          try {
+            const email = e.target.email.value.trim();
+            const password = e.target.password.value;
+            const res = await api('/api/auth/login', {
+              method: 'POST',
+              body: JSON.stringify({ email, password }),
+            });
+            setToken(res.token);
+            state.user = res.user;
+            state.activeView = defaultViewForUser(res.user);
+            showToast(`Welcome back, ${res.user.name}!`);
+            await refreshActiveViewData();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
           return;
         }
 
@@ -1517,42 +1556,60 @@
           e.preventDefault();
           const fd = new FormData(e.target);
           const f = state.registerForm;
-          const email = String(fd.get('email') || '').trim().toLowerCase();
           if (f.role === 'cardHolder' && f.depositDays.length !== 2) {
             showToast('Card holders must pick exactly 2 deposit days.', 'error');
             return;
           }
-          if (!f.idCardPhoto && email !== 'durgasravan21@gmail.com') {
-            showToast('Upload your LPU ID card photo (or click Use Sample ID).', 'error');
+          try {
+            const res = await api('/api/auth/register', {
+              method: 'POST',
+              body: JSON.stringify({
+                name: String(fd.get('name') || '').trim(),
+                email: String(fd.get('email') || '').trim(),
+                password: String(fd.get('password') || ''),
+                registrationNumber: String(fd.get('registrationNumber') || '').trim(),
+                mobileNumber: String(fd.get('mobileNumber') || '').trim(),
+                hostel: String(fd.get('hostel') || 'BH-1'),
+                roomNumber: String(fd.get('roomNumber') || '').trim(),
+                isCardHolder: f.role === 'cardHolder',
+                laundryCardNumber: f.role === 'cardHolder' ? String(fd.get('laundryCardNumber') || '').trim() : '',
+                depositDays: f.role === 'cardHolder' ? f.depositDays : [],
+                idCardPhoto: f.idCardPhoto,
+                firebaseIdToken: f.firebaseIdToken || undefined,
+              }),
+            });
+            setToken(res.token);
+            state.user = res.user;
+            state.activeView = defaultViewForUser(res.user);
+            showToast(res.user.isAdmin ? 'Admin auto-verified!' : 'Registered! Awaiting admin approval.', 'info');
+            await refreshActiveViewData();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (e.target.id === 'proofUploadForm') {
+          e.preventDefault();
+          const bookingId = e.target.dataset.bookingId;
+          const stage = e.target.dataset.stage;
+          const photo = document.getElementById('proofPhotoData')?.value || '';
+          if (!photo) {
+            showToast('Please select a proof photo (or click Use Sample Proof).', 'error');
             return;
           }
-          const isAdmin = email === 'durgasravan21@gmail.com';
-          const newUser = {
-            _id: 'u_' + Date.now(),
-            email,
-            name: String(fd.get('name') || '').trim(),
-            registrationNumber: String(fd.get('registrationNumber') || '').trim(),
-            mobileNumber: String(fd.get('mobileNumber') || '').trim(),
-            hostel: String(fd.get('hostel') || 'BH-1'),
-            roomNumber: String(fd.get('roomNumber') || '').trim(),
-            isCardHolder: f.role === 'cardHolder',
-            isAdmin,
-            isBanned: false,
-            isVerified: isAdmin,
-            isAvailable: f.role === 'cardHolder',
-            depositDays: f.role === 'cardHolder' ? [...f.depositDays] : [],
-            depositDaysLocked: f.role === 'cardHolder',
-            laundryCardNumber: f.role === 'cardHolder' ? String(fd.get('laundryCardNumber') || '').trim() : '',
-            selfClothesToday: 0,
-            selfClothesLocked: false,
-            reportCount: 0,
-            idCardPhoto: f.idCardPhoto || SAMPLE_ID_PHOTO,
-          };
-          state.users.unshift(newUser);
-          state.currentUserId = newUser._id;
-          state.activeView = isAdmin ? 'admin' : newUser.isCardHolder ? 'cardHolder' : 'requester';
-          render();
-          showToast(isAdmin ? 'Admin auto-verified!' : 'Registered! Switch to Admin to approve.', 'info');
+          try {
+            const body = stage === 'deposited' ? { depositPhoto: photo } : { returnPhoto: photo };
+            await api(`/api/bookings/${bookingId}/${stage}`, {
+              method: 'PATCH',
+              body: JSON.stringify(body),
+            });
+            closeModal();
+            showToast(stage === 'deposited' ? 'Deposit photo uploaded! 3-day return deadline started.' : 'Return photo uploaded! Ready for pickup.');
+            await refreshActiveViewData();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
           return;
         }
 
@@ -1560,20 +1617,21 @@
           e.preventDefault();
           const id = e.target.dataset.bookingId;
           const reason = e.target.reason.value.trim();
-          const b = state.bookings.find((x) => x._id === id);
-          if (b && reason) {
-            b.status = 'disputed';
-            b.reportReason = reason;
-            const other = getUser(state.currentUserId === b.requesterId ? b.cardHolderId : b.requesterId);
-            if (other) other.reportCount += 1;
+          try {
+            await api(`/api/bookings/${id}/report`, {
+              method: 'PATCH',
+              body: JSON.stringify({ reason }),
+            });
             closeModal();
-            showToast('Dispute filed! Switch to Admin to resolve.', 'info');
-            render();
+            showToast('Dispute filed! Admin will review.', 'info');
+            await refreshActiveViewData();
+          } catch (err) {
+            showToast(err.message, 'error');
           }
         }
       });
 
-      render();
+      bootstrap();
     })();
   </script>
 </body>

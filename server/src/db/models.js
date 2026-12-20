@@ -1,0 +1,70 @@
+import mongoose from 'mongoose';
+import { LPU_HOSTELS, VALID_DAYS } from '../config/env.js';
+
+const userSchema = new mongoose.Schema(
+  {
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    passwordHash: { type: String, default: '' },
+    firebaseUid: { type: String, default: '' },
+    name: { type: String, required: true, trim: true },
+    registrationNumber: { type: String, required: true, trim: true },
+    roomNumber: { type: String, required: true, trim: true },
+    mobileNumber: { type: String, required: true, trim: true },
+    hostel: { type: String, required: true, enum: LPU_HOSTELS },
+    isCardHolder: { type: Boolean, default: false },
+    isAdmin: { type: Boolean, default: false },
+    isBanned: { type: Boolean, default: false },
+    isVerified: { type: Boolean, default: false },
+    isAvailable: { type: Boolean, default: false },
+    depositDays: {
+      type: [String],
+      default: [],
+      validate: {
+        validator: (arr) => arr.every((d) => VALID_DAYS.includes(d)),
+        message: 'Invalid weekday in depositDays',
+      },
+    },
+    depositDaysLocked: { type: Boolean, default: false },
+    laundryCardNumber: { type: String, default: '', trim: true },
+    selfClothesToday: { type: Number, default: 0, min: 0, max: 9 },
+    selfClothesDate: { type: String, default: '' },
+    selfClothesLockedDate: { type: String, default: '' },
+    reportCount: { type: Number, default: 0 },
+    idCardPhoto: { type: String, default: '' },
+  },
+  { timestamps: true }
+);
+
+const bookingSchema = new mongoose.Schema(
+  {
+    requesterId: { type: String, required: true, index: true },
+    cardHolderId: { type: String, required: true, index: true },
+    hostel: { type: String, required: true, enum: LPU_HOSTELS },
+    clothCount: { type: Number, required: true, min: 1, max: 9 },
+    totalAmount: { type: Number, required: true },
+    cardHolderEarning: { type: Number, required: true },
+    platformFee: { type: Number, required: true },
+    status: {
+      type: String,
+      required: true,
+      enum: ['pending', 'accepted', 'deposited', 'returned', 'confirmed', 'cancelled', 'disputed'],
+      default: 'pending',
+    },
+    bookingDateIST: { type: String, required: true, index: true },
+    depositDate: { type: Date, default: null },
+    expectedReturnDate: { type: Date, default: null },
+    extendCount: { type: Number, default: 0, min: 0, max: 2 },
+    depositPhoto: { type: String, default: '' },
+    returnPhoto: { type: String, default: '' },
+    reportReason: { type: String, default: '' },
+    reportedBy: { type: String, default: '' },
+    paymentOrderId: { type: String, required: true, unique: true },
+    paymentStatus: { type: String, required: true, enum: ['PAID', 'REFUNDED'], default: 'PAID' },
+    paymentId: { type: String, default: '' },
+    refundId: { type: String, default: '' },
+  },
+  { timestamps: true }
+);
+
+export const UserModel = mongoose.models.User || mongoose.model('User', userSchema);
+export const BookingModel = mongoose.models.Booking || mongoose.model('Booking', bookingSchema);
