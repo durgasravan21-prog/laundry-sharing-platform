@@ -184,28 +184,36 @@ router.patch('/:id', requireAuth, requirePasswordSet, async (req, res) => {
       patch.cashfreeVendorId = ''; // reset cached vendor if UPI changes
     }
 
+    let preStats = null;
     if (body.selfClothesToday !== undefined || body.lockSelfClothesToday === true) {
       if (!target.isCardHolder) {
         return res.status(400).json({ error: 'Only Card Holders can set self clothes.' });
       }
 
-      const stats = await getCardHolderSlotStats(target);
-      if (stats.selfClothesLocked) {
+      const todayWeekdayIST = getWeekdayIST();
+      if (!Array.isArray(target.depositDays) || !target.depositDays.includes(todayWeekdayIST)) {
         return res.status(400).json({
-          error: `Today's cloth count is already fixed at ${stats.selfClothesToday} and cannot be edited today.`,
+          error: `Locked today (${todayWeekdayIST} IST). Unlocks on your deposit days: ${(target.depositDays || []).join(', ')}.`,
         });
       }
 
-      let nextCount = stats.selfClothesToday;
+      preStats = await getCardHolderSlotStats(target);
+      if (preStats.selfClothesLocked) {
+        return res.status(400).json({
+          error: `Today's cloth count is already fixed at ${preStats.selfClothesToday} and cannot be edited today.`,
+        });
+      }
+
+      let nextCount = preStats.selfClothesToday;
       if (body.selfClothesToday !== undefined) {
         const parsed = Number(body.selfClothesToday);
         if (!Number.isInteger(parsed) || parsed < 0 || parsed > 9) {
           return res.status(400).json({ error: 'selfClothesToday must be an integer between 0 and 9.' });
         }
-        const maxSelf = Math.max(0, 9 - stats.bookedByOthersToday);
+        const maxSelf = Math.max(0, 9 - preStats.bookedByOthersToday);
         if (parsed > maxSelf) {
           return res.status(400).json({
-            error: `Cannot exceed ${maxSelf} own clothes (${stats.bookedByOthersToday} already booked today).`,
+            error: `Cannot exceed ${maxSelf} own clothes (${preStats.bookedByOthersToday} already booked today).`,
           });
         }
         nextCount = parsed;
@@ -223,7 +231,23 @@ router.patch('/:id', requireAuth, requirePasswordSet, async (req, res) => {
     }
 
     const updated = await db.updateUserById(target._id, patch);
-    const slotStats = updated.isCardHolder ? await getCardHolderSlotStats(updated) : {};
+    let slotStats = {};
+    if (updated.isCardHolder) {
+      if (preStats) {
+        const selfClothesToday =
+          updated.selfClothesDate === todayIST ? Number(updated.selfClothesToday || 0) : 0;
+        slotStats = {
+          todayIST: preStats.todayIST,
+          todayWeekdayIST: preStats.todayWeekdayIST,
+          selfClothesToday,
+          selfClothesLocked: updated.selfClothesLockedDate === todayIST,
+          bookedByOthersToday: preStats.bookedByOthersToday,
+          remainingSlots: Math.max(0, 9 - selfClothesToday - preStats.bookedByOthersToday),
+        };
+      } else {
+        slotStats = await getCardHolderSlotStats(updated);
+      }
+    }
 
     return res.json({
       user: {

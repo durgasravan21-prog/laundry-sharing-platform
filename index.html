@@ -1602,6 +1602,9 @@
         const maxSelfClothes = Math.max(0, 9 - bookedToday);
         const remainingToday = Math.max(0, 9 - selfClothesToday - bookedToday);
         const todayName = user.todayWeekdayIST || state.config.todayWeekdayIST || VALID_DAYS[new Date().getDay()];
+        const depositDays = Array.isArray(user.depositDays) ? user.depositDays : [];
+        const isDepositDayToday = depositDays.includes(todayName);
+        const depositDaysLabel = depositDays.join(' & ') || 'your deposit days';
         const rates = getFeeRates();
         const earnings = roundMoney(
           myRequests
@@ -1644,7 +1647,11 @@
               <div class="surface-card p-5">
                 <div class="text-xs font-medium text-zinc-500">Availability Status</div>
                 <div class="text-lg font-extrabold text-zinc-900 mt-1">${user.isAvailable ? 'Accepting Bookings' : 'Paused'}</div>
-                <div class="text-xs text-zinc-500 mt-0.5 mb-3.5 tabular-nums">${remainingToday}/9 shared slots left today (${esc(todayName)})</div>
+                <div class="text-xs text-zinc-500 mt-0.5 mb-3.5 tabular-nums">${
+                  isDepositDayToday
+                    ? `${remainingToday}/9 shared slots left today (${esc(todayName)})`
+                    : `Locked today (${esc(todayName)}) • Unlocks on ${esc(depositDaysLabel)}`
+                }</div>
                 <button data-action="toggle-availability" class="${user.isAvailable ? 'btn-secondary' : 'btn-primary'} px-3 py-1.5 text-xs cursor-pointer">
                   ${user.isAvailable ? 'Turn Availability OFF' : 'Turn Availability ON'}
                 </button>
@@ -1665,7 +1672,7 @@
                 </div>
                 <div class="flex flex-wrap gap-1.5">
                   ${VALID_DAYS.map((day) => {
-                    const sel = (user.depositDays || []).includes(day);
+                    const sel = depositDays.includes(day);
                     return `<span class="px-2.5 py-1 rounded-full text-xs font-semibold border ${
                       sel ? 'bg-[#d94e1f] text-white border-[#d94e1f]' : 'bg-[#f9f8f6] text-zinc-400 border-[#e6e4df]'
                     }">${day.slice(0, 3)}</span>`;
@@ -1679,11 +1686,19 @@
               <div class="flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <h3 class="text-sm font-bold text-zinc-900">My Own Clothes Today (9-Cloth Card Limit)</h3>
-                  <p class="text-xs text-zinc-500 mt-0.5">Set how many of your own clothes you are depositing today. Resets automatically at midnight IST.</p>
+                  <p class="text-xs text-zinc-500 mt-0.5">${
+                    isDepositDayToday
+                      ? 'Set how many of your own clothes you are depositing today. Resets automatically at midnight IST.'
+                      : `Today (${esc(todayName)}) is not a deposit day. This section unlocks automatically on ${esc(depositDaysLabel)}.`
+                  }</p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                   ${
-                    user.selfClothesLocked
+                    !isDepositDayToday
+                      ? `<span class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-100 border border-zinc-200 text-xs font-bold text-zinc-700">
+                          <i data-lucide="lock" class="w-3.5 h-3.5"></i> Locked Today (${esc(todayName)}) — Unlocks on ${esc(depositDaysLabel)}
+                        </span>`
+                      : user.selfClothesLocked
                       ? `<span class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-100 border border-zinc-200 text-xs font-bold text-zinc-700">
                           <i data-lucide="lock" class="w-3.5 h-3.5"></i> Fixed at ${selfClothesToday} clothes for ${esc(todayName)} (Cannot Edit)
                         </span>`
@@ -1713,7 +1728,9 @@
                     <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>Open: <strong class="text-emerald-700">${remainingToday}</strong></span>
                   </div>
                   ${
-                    remainingToday === 0
+                    !isDepositDayToday
+                      ? `<span class="text-zinc-500 font-medium">Locked today (${esc(todayName)}) — unlocks on ${esc(depositDaysLabel)}</span>`
+                      : remainingToday === 0
                       ? `<span class="text-amber-700 font-semibold">0 slots left — hidden from search</span>`
                       : `<span class="text-zinc-500">Up to ${remainingToday} clothes shown to ${esc(user.hostel)}</span>`
                   }
@@ -3127,37 +3144,72 @@
         }
 
         if (btn.dataset.selfDelta) {
+          const todayName = state.user.todayWeekdayIST || state.config.todayWeekdayIST || VALID_DAYS[new Date().getDay()];
+          const depositDays = Array.isArray(state.user.depositDays) ? state.user.depositDays : [];
+          if (!depositDays.includes(todayName)) {
+            showToast(`Locked today (${todayName}). Unlocks on ${depositDays.join(' & ') || 'your deposit days'}.`, 'info');
+            return;
+          }
           const delta = Number(btn.dataset.selfDelta);
           const booked = Number(state.user.bookedByOthersToday || 0);
           const maxSelf = Math.max(0, 9 - booked);
-          const next = Math.max(0, Math.min(maxSelf, Number(state.user.selfClothesToday || 0) + delta));
-          try {
-            const res = await api(`/api/users/${state.user._id}`, {
-              method: 'PATCH',
-              body: JSON.stringify({ selfClothesToday: next }),
-            });
-            state.user = res.user;
-            showToast(`Own clothes: ${res.user.selfClothesToday} • ${res.user.remainingSlots} open slots left today.`);
-            render();
-          } catch (err) {
-            showToast(err.message, 'error');
-          }
+          const prevCount = Number(state.user.selfClothesToday || 0);
+          const next = Math.max(0, Math.min(maxSelf, prevCount + delta));
+          if (next === prevCount) return;
+
+          state.user.selfClothesToday = next;
+          state.user.remainingSlots = Math.max(0, 9 - next - booked);
+          setCachedUser(state.user);
+          render();
+
+          clearTimeout(window.__lsSelfTimer);
+          const targetUserId = state.user._id;
+          window.__lsSelfTimer = setTimeout(async () => {
+            try {
+              const latestCount = Number(state.user?.selfClothesToday ?? next);
+              const res = await api(`/api/users/${targetUserId}`, {
+                method: 'PATCH',
+                body: JSON.stringify({ selfClothesToday: latestCount }),
+              });
+              if (state.user && String(state.user._id) === String(res.user._id)) {
+                state.user = res.user;
+                setCachedUser(res.user);
+                render();
+              }
+            } catch (err) {
+              showToast(err.message, 'error');
+              await refreshActiveViewData();
+            }
+          }, 280);
           return;
         }
 
         if (btn.dataset.action === 'lock-self-clothes') {
+          const todayName = state.user.todayWeekdayIST || state.config.todayWeekdayIST || VALID_DAYS[new Date().getDay()];
+          const depositDays = Array.isArray(state.user.depositDays) ? state.user.depositDays : [];
+          if (!depositDays.includes(todayName)) {
+            showToast(`Locked today (${todayName}). Unlocks on ${depositDays.join(' & ') || 'your deposit days'}.`, 'info');
+            return;
+          }
+          clearTimeout(window.__lsSelfTimer);
+          const fixedCount = Number(state.user.selfClothesToday || 0);
+          state.user.selfClothesLocked = true;
+          render();
           try {
             const res = await api(`/api/users/${state.user._id}`, {
               method: 'PATCH',
               body: JSON.stringify({
-                selfClothesToday: state.user.selfClothesToday,
+                selfClothesToday: fixedCount,
                 lockSelfClothesToday: true,
               }),
             });
             state.user = res.user;
+            setCachedUser(res.user);
             showToast(`Fixed at ${res.user.selfClothesToday} clothes for today. Cannot be edited today.`);
             render();
           } catch (err) {
+            state.user.selfClothesLocked = false;
+            render();
             showToast(err.message, 'error');
           }
           return;
