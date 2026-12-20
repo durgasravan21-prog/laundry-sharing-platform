@@ -94,6 +94,12 @@ router.post('/create-order', requireAuth, requireServiceActive, async (req, res)
       customerPhone: req.user.mobileNumber,
       orderNote: `LaundryShare ${check.count} clothes + fee/GST (${req.user.hostel})`,
       orderSplits,
+      orderTags: {
+        requester_id: String(req.user._id),
+        card_holder_id: String(check.holder._id),
+        cloth_count: String(check.count),
+        hostel: String(req.user.hostel),
+      },
       returnOrigin,
     });
 
@@ -140,6 +146,25 @@ router.post('/verify', requireAuth, requireServiceActive, async (req, res) => {
         error: `Payment not completed (Cashfree status: ${cfOrder.order_status || 'UNKNOWN'}).`,
       });
     }
+    if (cfOrder.order_currency && String(cfOrder.order_currency).toUpperCase() !== 'INR') {
+      return res.status(400).json({ error: 'Invalid payment currency.' });
+    }
+
+    // Security invariant: bind Cashfree order strictly to authenticated requester and selected holder/count
+    const expectedCustomerId = String(req.user._id).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+    if (cfOrder.customer_details?.customer_id && cfOrder.customer_details.customer_id !== expectedCustomerId) {
+      return res.status(403).json({ error: 'Payment order does not belong to your account.' });
+    }
+    const tags = cfOrder.order_tags || {};
+    if (tags.requester_id && String(tags.requester_id) !== String(req.user._id)) {
+      return res.status(403).json({ error: 'Payment order requester mismatch.' });
+    }
+    if (tags.card_holder_id && String(tags.card_holder_id) !== String(check.holder._id)) {
+      return res.status(400).json({ error: 'Payment order card holder mismatch.' });
+    }
+    if (tags.cloth_count && Number(tags.cloth_count) !== check.count) {
+      return res.status(400).json({ error: 'Payment order cloth count mismatch.' });
+    }
 
     const settings = await db.getSettings();
     const pricing = calculateOrderPricing(check.count, settings);
@@ -150,38 +175,53 @@ router.post('/verify', requireAuth, requireServiceActive, async (req, res) => {
 
     const payments = await getCashfreeOrderPayments(cleanOrderId);
     const paidPayment = payments.find((p) => p.payment_status === 'SUCCESS') || payments[0];
+    if (payments.length > 0 && paidPayment?.payment_status !== 'SUCCESS') {
+      return res.status(400).json({ error: 'Cashfree payment transaction is not marked SUCCESS.' });
+    }
 
     const splitActive = Boolean(env.cashfreeEnableSplit && check.holder.cashfreeVendorId);
-    const booking = await db.createBooking({
-      requesterId: String(req.user._id),
-      cardHolderId: String(check.holder._id),
-      hostel: req.user.hostel,
-      clothCount: check.count,
-      baseAmount: pricing.baseAmount,
-      customerFee: pricing.customerGatewayFee,
-      customerGst: pricing.customerGstAmount,
-      totalAmount: paidOrderAmount || pricing.totalAmount,
-      grossCardHolderEarning: pricing.grossCardHolderEarning,
-      cardHolderFee: pricing.cardHolderOrderFee,
-      cardHolderGst: pricing.cardHolderGstAmount,
-      cardHolderEarning: pricing.cardHolderEarning,
-      platformFee: pricing.platformFee,
-      status: 'pending',
-      bookingDateIST: getTodayIST(),
-      depositDate: null,
-      expectedReturnDate: null,
-      extendCount: 0,
-      depositPhoto: '',
-      returnPhoto: '',
-      reportReason: '',
-      reportedBy: '',
-      paymentOrderId: cleanOrderId,
-      paymentStatus: 'PAID',
-      paymentId: paidPayment?.cf_payment_id ? String(paidPayment.cf_payment_id) : String(cfOrder.cf_order_id || ''),
-      payoutStatus: splitActive ? 'PAID_OUT' : 'PENDING',
-      payoutReference: splitActive ? 'CASHFREE_EASY_SPLIT' : '',
-      payoutPaidAt: splitActive ? new Date().toISOString() : null,
-    });
+    let booking;
+    try {
+      booking = await db.createBooking({
+        requesterId: String(req.user._id),
+        cardHolderId: String(check.holder._id),
+        hostel: req.user.hostel,
+        clothCount: check.count,
+        baseAmount: pricing.baseAmount,
+        customerFee: pricing.customerGatewayFee,
+        customerGst: pricing.customerGstAmount,
+        totalAmount: paidOrderAmount || pricing.totalAmount,
+        grossCardHolderEarning: pricing.grossCardHolderEarning,
+        cardHolderFee: pricing.cardHolderOrderFee,
+        cardHolderGst: pricing.cardHolderGstAmount,
+        cardHolderEarning: pricing.cardHolderEarning,
+        platformFee: pricing.platformFee,
+        // Paid orders immediately confirm & unlock details for both Card Holder and Requester
+        status: 'accepted',
+        bookingDateIST: getTodayIST(),
+        depositDate: null,
+        expectedReturnDate: null,
+        extendCount: 0,
+        depositPhoto: '',
+        returnPhoto: '',
+        reportReason: '',
+        reportedBy: '',
+        paymentOrderId: cleanOrderId,
+        paymentStatus: 'PAID',
+        paymentId: paidPayment?.cf_payment_id ? String(paidPayment.cf_payment_id) : String(cfOrder.cf_order_id || ''),
+        payoutStatus: splitActive ? 'PAID_OUT' : 'PENDING',
+        payoutReference: splitActive ? 'CASHFREE_EASY_SPLIT' : '',
+        payoutPaidAt: splitActive ? new Date().toISOString() : null,
+      });
+    } catch (createErr) {
+      if (createErr?.code === 11000 || createErr?.status === 409) {
+        const dup = await db.findBookingByOrderId(cleanOrderId);
+        if (dup && String(dup.requesterId) === String(req.user._id)) {
+          return res.json({ booking: await formatBookingForViewer(dup, req.user) });
+        }
+      }
+      throw createErr;
+    }
 
     return res.status(201).json({
       booking: await formatBookingForViewer(booking, req.user),

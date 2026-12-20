@@ -8,7 +8,7 @@ import {
   isCashfreeConfigured,
   refundCashfreeOrder,
 } from '../services/cashfree.js';
-import { formatBookingForViewer, getCardHolderSlotStats } from '../services/slots.js';
+import { formatBookingForViewer, formatBookingsForViewer, getCardHolderSlotStats } from '../services/slots.js';
 
 const router = express.Router();
 
@@ -39,6 +39,9 @@ router.post('/', requireAuth, requireServiceActive, async (req, res) => {
 
     const existing = await db.findBookingByOrderId(cleanOrderId);
     if (existing) {
+      if (String(existing.requesterId) !== String(req.user._id) && !req.user.isAdmin) {
+        return res.status(403).json({ error: 'Order belongs to another user.' });
+      }
       return res.json({ booking: await formatBookingForViewer(existing, req.user) });
     }
 
@@ -64,6 +67,10 @@ router.post('/', requireAuth, requireServiceActive, async (req, res) => {
     if (cfOrder.order_status !== 'PAID' || paidOrderAmount + 0.01 < pricing.totalAmount) {
       return res.status(400).json({ error: 'Cashfree order is not PAID.' });
     }
+    const expectedCustomerId = String(req.user._id).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+    if (cfOrder.customer_details?.customer_id && cfOrder.customer_details.customer_id !== expectedCustomerId) {
+      return res.status(403).json({ error: 'Payment order does not belong to your account.' });
+    }
     const payments = await getCashfreeOrderPayments(cleanOrderId);
     const paidPayment = payments.find((p) => p.payment_status === 'SUCCESS') || payments[0];
 
@@ -81,7 +88,7 @@ router.post('/', requireAuth, requireServiceActive, async (req, res) => {
       cardHolderGst: pricing.cardHolderGstAmount,
       cardHolderEarning: pricing.cardHolderEarning,
       platformFee: pricing.platformFee,
-      status: 'pending',
+      status: 'accepted',
       bookingDateIST: getTodayIST(),
       paymentOrderId: cleanOrderId,
       paymentStatus: 'PAID',
@@ -105,9 +112,7 @@ router.get('/:userId', requireAuth, async (req, res) => {
       $or: [{ requesterId: userId }, { cardHolderId: userId }],
     });
 
-    const formatted = await Promise.all(
-      bookings.map((b) => formatBookingForViewer(b, req.user))
-    );
+    const formatted = await formatBookingsForViewer(bookings, req.user);
     return res.json({ bookings: formatted });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to load bookings.' });

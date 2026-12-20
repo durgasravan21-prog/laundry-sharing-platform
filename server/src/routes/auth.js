@@ -11,7 +11,7 @@ import {
   isValidUpiId,
 } from '../config/env.js';
 import { db } from '../db/store.js';
-import { sanitizeUser, signAuthToken, verifyFirebaseIdToken } from '../middleware/auth.js';
+import { requireAuth, sanitizeUser, signAuthToken, verifyFirebaseIdToken } from '../middleware/auth.js';
 import { isCashfreeConfigured } from '../services/cashfree.js';
 
 const router = express.Router();
@@ -245,8 +245,13 @@ router.post('/login', async (req, res) => {
     }
 
     let user = await db.findUserByEmail(cleanEmail);
-    if (!user || !user.passwordHash) {
+    if (!user) {
       return res.status(401).json({ error: 'Invalid email or password.' });
+    }
+    if (!user.passwordHash) {
+      return res.status(401).json({
+        error: 'This account has no password set yet. Sign in with Google or click "Reset Password via Google" to set one.',
+      });
     }
 
     const matches = await bcrypt.compare(rawPassword, user.passwordHash);
@@ -267,6 +272,72 @@ router.post('/login', async (req, res) => {
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Login failed.' });
+  }
+});
+
+router.post('/set-password', requireAuth, async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    const cleanNew = String(newPassword || '');
+    if (cleanNew.length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+    }
+
+    if (req.user.passwordHash) {
+      const cleanCurr = String(currentPassword || '');
+      if (!cleanCurr) {
+        return res.status(400).json({ error: 'Current password is required to change password.' });
+      }
+      const matches = await bcrypt.compare(cleanCurr, req.user.passwordHash);
+      if (!matches) {
+        return res.status(401).json({ error: 'Current password is incorrect.' });
+      }
+    }
+
+    const passwordHash = await bcrypt.hash(cleanNew, 10);
+    const updated = await db.updateUserById(req.user._id, { passwordHash });
+    return res.json({
+      user: sanitizeUser(updated, { includeMobile: true, includeUpi: true }),
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to update password.' });
+  }
+});
+
+router.post('/reset-password-google', async (req, res) => {
+  try {
+    const { firebaseIdToken, newPassword } = req.body || {};
+    const cleanNew = String(newPassword || '');
+    if (!firebaseIdToken) {
+      return res.status(400).json({ error: 'Google verification token is required.' });
+    }
+    if (cleanNew.length < 6) {
+      return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+    }
+
+    const claims = await verifyFirebaseIdToken(firebaseIdToken);
+    if (!claims?.email) {
+      return res.status(401).json({ error: 'Google verification failed.' });
+    }
+
+    const cleanEmail = String(claims.email).trim().toLowerCase();
+    const user = await db.findUserByEmail(cleanEmail);
+    if (!user) {
+      return res.status(404).json({ error: 'No account found for this Google email. Please register first.' });
+    }
+    if (user.isBanned) {
+      return res.status(403).json({ error: 'Your account has been suspended by the admin.' });
+    }
+
+    const passwordHash = await bcrypt.hash(cleanNew, 10);
+    const updated = await db.updateUserById(user._id, { passwordHash });
+    const token = signAuthToken(updated);
+    return res.json({
+      token,
+      user: sanitizeUser(updated, { includeMobile: true, includeUpi: true }),
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Password reset failed.' });
   }
 });
 

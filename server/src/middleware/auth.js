@@ -169,6 +169,7 @@ export function sanitizeUser(
     selfClothesDate: todayIST,
     selfClothesLocked,
     needsAnnualUpdate: Boolean(user.needsAnnualUpdate),
+    hasPassword: Boolean(user.passwordHash),
     reportCount: Number(user.reportCount || 0),
     ...(includeIdPhoto ? { idCardPhoto: user.idCardPhoto || '' } : {}),
   };

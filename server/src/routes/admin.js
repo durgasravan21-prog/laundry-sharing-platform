@@ -1,4 +1,5 @@
 import express from 'express';
+import bcrypt from 'bcryptjs';
 import {
   LPU_HOSTELS,
   VALID_DAYS,
@@ -10,7 +11,7 @@ import {
 import { db } from '../db/store.js';
 import { requireAdmin, requireAuth, sanitizeUser } from '../middleware/auth.js';
 import { isCashfreeConfigured, refundCashfreeOrder } from '../services/cashfree.js';
-import { formatBookingForViewer } from '../services/slots.js';
+import { formatBookingForViewer, formatBookingsForViewer } from '../services/slots.js';
 
 const router = express.Router();
 
@@ -112,14 +113,24 @@ router.get('/pending-users', async (_req, res) => {
 
 router.get('/users', async (_req, res) => {
   try {
-    const users = await db.listUsers();
+    const users = await db.listUsers({}, '-idCardPhoto -passwordHash');
     return res.json({
       users: users.map((u) =>
-        sanitizeUser(u, { includeIdPhoto: true, includeMobile: true, includeUpi: true })
+        sanitizeUser(u, { includeIdPhoto: false, includeMobile: true, includeUpi: true })
       ),
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to load users.' });
+  }
+});
+
+router.get('/users/:id/photo', async (req, res) => {
+  try {
+    const user = await db.findUserById(req.params.id);
+    if (!user) return res.status(404).json({ error: 'User not found.' });
+    return res.json({ idCardPhoto: user.idCardPhoto || '' });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to load student ID photo.' });
   }
 });
 
@@ -332,9 +343,7 @@ router.delete('/users/:id', async (req, res) => {
 router.get('/bookings', async (req, res) => {
   try {
     const bookings = await db.listBookings();
-    const formatted = await Promise.all(
-      bookings.map((b) => formatBookingForViewer(b, req.user))
-    );
+    const formatted = await formatBookingsForViewer(bookings, req.user);
 
     const paid = bookings.filter((b) => b.paymentStatus === 'PAID');
     const totalClothes = paid.reduce((s, b) => s + Number(b.clothCount || 0), 0);
@@ -449,6 +458,56 @@ router.patch('/bookings/:id/resolve', async (req, res) => {
     return res.json({ booking: await formatBookingForViewer(updated, req.user) });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to resolve dispute.' });
+  }
+});
+
+router.patch('/users/:id/reset-password', async (req, res) => {
+  try {
+    const user = await db.findUserById(req.params.id);
+    if (!user) return res.status(404).json({ error: 'User not found.' });
+    const newPassword = String(req.body?.newPassword || '');
+    if (newPassword.length < 6) {
+      return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+    }
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    await db.updateUserById(user._id, { passwordHash });
+    return res.json({ reset: true });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to reset user password.' });
+  }
+});
+
+router.get('/tickets', async (_req, res) => {
+  try {
+    const tickets = await db.listTickets();
+    const openCount = tickets.filter((t) => t.status === 'open' || t.status === 'in_progress').length;
+    return res.json({ tickets, openCount });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to load tickets.' });
+  }
+});
+
+router.patch('/tickets/:id/resolve', async (req, res) => {
+  try {
+    const ticket = await db.findTicketById(req.params.id);
+    if (!ticket) return res.status(404).json({ error: 'Ticket not found.' });
+    const nextStatus = String(req.body?.status || 'resolved').trim();
+    if (!['open', 'in_progress', 'resolved', 'closed'].includes(nextStatus)) {
+      return res.status(400).json({ error: 'Invalid ticket status.' });
+    }
+    const adminReply = String(req.body?.adminReply || '').trim();
+    const patch = {
+      status: nextStatus,
+      adminReply,
+      resolvedBy: req.user.email,
+    };
+    if (nextStatus === 'resolved' || nextStatus === 'closed') {
+      patch.resolvedAt = new Date().toISOString();
+    }
+    const updated = await db.updateTicketById(ticket._id, patch);
+    return res.json({ ticket: updated });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to update ticket.' });
   }
 });
 

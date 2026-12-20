@@ -70,6 +70,7 @@ export async function createCashfreeOrder({
   customerPhone,
   orderNote,
   orderSplits,
+  orderTags,
   returnOrigin,
 }) {
   if (!isCashfreeConfigured()) {
@@ -93,6 +94,10 @@ export async function createCashfreeOrder({
     },
     order_note: orderNote || 'LaundryShare LPU cloth booking',
   };
+
+  if (orderTags && typeof orderTags === 'object') {
+    payload.order_tags = orderTags;
+  }
 
   if (Array.isArray(orderSplits) && orderSplits.length > 0) {
     payload.order_splits = orderSplits;

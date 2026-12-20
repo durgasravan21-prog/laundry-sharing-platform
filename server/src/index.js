@@ -1,21 +1,66 @@
+import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import express from 'express';
 import cors from 'cors';
 import { env, getTodayIST, getWeekdayIST } from './config/env.js';
 import { db, initDatabase } from './db/store.js';
 import { isCashfreeConfigured } from './services/cashfree.js';
+import { createRateLimiter } from './middleware/rateLimit.js';
 import authRoutes from './routes/auth.js';
 import userRoutes from './routes/users.js';
 import bookingRoutes from './routes/bookings.js';
 import paymentRoutes from './routes/payment.js';
 import adminRoutes from './routes/admin.js';
+import ticketRoutes from './routes/tickets.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootIndexHtml = path.resolve(__dirname, '..', '..', 'index.html');
+const rawIndexHtml = fs.readFileSync(rootIndexHtml);
+const gzippedIndexHtml = zlib.gzipSync(rawIndexHtml);
 
 const app = express();
+app.set('trust proxy', 1);
+
+// Built-in lightweight gzip compression for fast HTML & JSON delivery
+app.use((req, res, next) => {
+  const accept = String(req.headers['accept-encoding'] || '');
+  if (!accept.includes('gzip') || req.method === 'HEAD') return next();
+  const origSend = res.send.bind(res);
+  res.send = (body) => {
+    if (res.headersSent) return origSend(body);
+    const type = String(res.getHeader('Content-Type') || '');
+    const isCompressible =
+      typeof body === 'string' ||
+      Buffer.isBuffer(body) ||
+      type.includes('json') ||
+      type.includes('text') ||
+      type.includes('xml');
+    if (!isCompressible) return origSend(body);
+    const raw = Buffer.isBuffer(body) ? body : Buffer.from(String(body));
+    if (raw.length < 1024) return origSend(body);
+    try {
+      const zipped = zlib.gzipSync(raw);
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Content-Length', zipped.length);
+      return res.end(zipped);
+    } catch {
+      return origSend(body);
+    }
+  };
+  next();
+});
+
+// Basic security headers (without CSP so Cashfree JS v3 SDK iframe works cleanly)
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
 
 const allowedOrigins = new Set([
   'http://localhost:5000',
@@ -50,6 +95,9 @@ app.use(
   })
 );
 
+const authLimiter = createRateLimiter({ windowMs: 60000, max: 40, keyPrefix: 'auth' });
+const paymentLimiter = createRateLimiter({ windowMs: 60000, max: 30, keyPrefix: 'pay' });
+
 app.get('/health', (_req, res) => {
   res.json({
     ok: true,
@@ -61,10 +109,16 @@ app.get('/health', (_req, res) => {
   });
 });
 
+app.use('/api/auth/login', authLimiter);
+app.use('/api/auth/register', authLimiter);
+app.use('/api/auth/reset-password-google', authLimiter);
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/bookings', bookingRoutes);
+app.use('/api/payment/cashfree/create-order', paymentLimiter);
+app.use('/api/payment/cashfree/verify', paymentLimiter);
 app.use('/api/payment/cashfree', paymentRoutes);
+app.use('/api/tickets', ticketRoutes);
 app.use('/api/admin', adminRoutes);
 
 app.use('/api', (_req, res) => {
@@ -98,8 +152,18 @@ app.get('/sitemap.xml', (req, res) => {
   res.type('application/xml').send(xml);
 });
 
-app.get('*', (_req, res) => {
-  res.sendFile(rootIndexHtml);
+app.get('*', (req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  const accept = String(req.headers['accept-encoding'] || '');
+  if (accept.includes('gzip')) {
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.setHeader('Content-Length', gzippedIndexHtml.length);
+    return res.end(gzippedIndexHtml);
+  }
+  res.setHeader('Content-Length', rawIndexHtml.length);
+  return res.end(rawIndexHtml);
 });
 
 app.use((err, _req, res, _next) => {

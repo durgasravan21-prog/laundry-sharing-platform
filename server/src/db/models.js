@@ -39,6 +39,8 @@ const userSchema = new mongoose.Schema(
   { timestamps: true, strict: false }
 );
 
+userSchema.index({ hostel: 1, isCardHolder: 1, isVerified: 1, isBanned: 1, isAvailable: 1 });
+
 const bookingSchema = new mongoose.Schema(
   {
     requesterId: { type: String, required: true, index: true },
@@ -58,7 +60,7 @@ const bookingSchema = new mongoose.Schema(
       type: String,
       required: true,
       enum: ['pending', 'accepted', 'deposited', 'returned', 'confirmed', 'cancelled', 'disputed'],
-      default: 'pending',
+      default: 'accepted',
     },
     bookingDateIST: { type: String, required: true, index: true },
     depositDate: { type: Date, default: null },
@@ -83,6 +85,10 @@ const bookingSchema = new mongoose.Schema(
   { timestamps: true, strict: false }
 );
 
+bookingSchema.index({ cardHolderId: 1, bookingDateIST: 1 });
+bookingSchema.index({ requesterId: 1, createdAt: -1 });
+bookingSchema.index({ cardHolderId: 1, createdAt: -1 });
+
 const settingsSchema = new mongoose.Schema(
   {
     key: { type: String, required: true, unique: true, default: 'platform' },
@@ -99,6 +105,41 @@ const settingsSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+const ticketSchema = new mongoose.Schema(
+  {
+    userId: { type: String, required: true, index: true },
+    userRole: { type: String, enum: ['requester', 'cardHolder', 'admin'], default: 'requester' },
+    userName: { type: String, required: true, trim: true },
+    userEmail: { type: String, required: true, lowercase: true, trim: true },
+    hostel: { type: String, default: '', trim: true },
+    bookingId: { type: String, default: '', trim: true },
+    category: {
+      type: String,
+      required: true,
+      enum: ['Payment / Refund', 'Laundry Quality / Damage', 'Slot / Delay Issue', 'Account / Role / Hostel', 'Other'],
+      default: 'Other',
+    },
+    subject: { type: String, required: true, trim: true },
+    description: { type: String, required: true, trim: true },
+    status: {
+      type: String,
+      required: true,
+      enum: ['open', 'in_progress', 'resolved', 'closed'],
+      default: 'open',
+      index: true,
+    },
+    adminReply: { type: String, default: '', trim: true },
+    resolvedBy: { type: String, default: '' },
+    resolvedAt: { type: Date, default: null },
+  },
+  { timestamps: true }
+);
+
+ticketSchema.index({ userId: 1, createdAt: -1 });
+ticketSchema.index({ status: 1, createdAt: -1 });
+
 export const UserModel = mongoose.models.User || mongoose.model('User', userSchema);
 export const BookingModel = mongoose.models.Booking || mongoose.model('Booking', bookingSchema);
 export const SettingsModel = mongoose.models.Settings || mongoose.model('Settings', settingsSchema);
+export const TicketModel = mongoose.models.Ticket || mongoose.model('Ticket', ticketSchema);
+

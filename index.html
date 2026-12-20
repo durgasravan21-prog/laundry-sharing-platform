@@ -44,9 +44,15 @@
       }
     }
   </script>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23d94e1f'/%3E%3Ctext x='16' y='21' text-anchor='middle' fill='%23fff' font-family='sans-serif' font-size='14' font-weight='800'%3ELS%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://cdn.tailwindcss.com" crossorigin />
+  <link rel="preconnect" href="https://unpkg.com" crossorigin />
+  <link rel="preconnect" href="https://sdk.cashfree.com" crossorigin />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
-  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
-  <script src="https://sdk.cashfree.com/js/v3/cashfree.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
+  <script src="https://sdk.cashfree.com/js/v3/cashfree.js" defer></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
 
@@ -151,19 +157,27 @@
   <script>
     (function () {
       const TOKEN_KEY = 'laundryshare_token_v2';
+      const USER_CACHE_KEY = 'laundryshare_user_cache_v1';
       const API_OVERRIDE_KEY = 'laundryshare_api_base';
       const VALID_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
       const LPU_HOSTELS = ['BH-1', 'BH-2', 'BH-3', 'BH-4', 'BH-5', 'BH-6', 'BH-7', 'BH-8', 'GH-1', 'GH-2', 'GH-3', 'GH-4', 'GH-5', 'GH-6', 'Apartments'];
-      const STEPS = ['pending', 'accepted', 'deposited', 'returned', 'confirmed'];
+      const STEPS = ['accepted', 'deposited', 'returned', 'confirmed'];
 
       const STATUS_META = {
-        pending:   { bg: 'bg-amber-50',   border: 'border-amber-200',   text: 'text-amber-800',   label: 'Pending Acceptance' },
-        accepted:  { bg: 'bg-sky-50',     border: 'border-sky-200',     text: 'text-sky-800',     label: 'Accepted' },
+        pending:   { bg: 'bg-sky-50',     border: 'border-sky-200',     text: 'text-sky-800',     label: 'Paid & Confirmed' },
+        accepted:  { bg: 'bg-sky-50',     border: 'border-sky-200',     text: 'text-sky-800',     label: 'Paid & Confirmed' },
         deposited: { bg: 'bg-zinc-100',   border: 'border-zinc-300',    text: 'text-zinc-800',    label: 'Deposited at Counter' },
         returned:  { bg: 'bg-emerald-50', border: 'border-emerald-200', text: 'text-emerald-800', label: 'Ready for Pickup' },
         confirmed: { bg: 'bg-green-50',   border: 'border-green-200',   text: 'text-green-900',   label: 'Confirmed & Complete' },
         cancelled: { bg: 'bg-zinc-100',   border: 'border-zinc-200',    text: 'text-zinc-600',    label: 'Cancelled' },
         disputed:  { bg: 'bg-red-50',     border: 'border-red-200',     text: 'text-red-800',     label: 'Disputed (Admin Review)' },
+      };
+
+      const TICKET_STATUS_META = {
+        open:        { bg: 'bg-amber-50',   border: 'border-amber-200',   text: 'text-amber-800',   label: 'Open' },
+        in_progress: { bg: 'bg-sky-50',     border: 'border-sky-200',     text: 'text-sky-800',     label: 'In Progress' },
+        resolved:    { bg: 'bg-emerald-50', border: 'border-emerald-200', text: 'text-emerald-800', label: 'Resolved' },
+        closed:      { bg: 'bg-zinc-100',   border: 'border-zinc-200',    text: 'text-zinc-600',    label: 'Closed' },
       };
 
       function resolveApiBase() {
@@ -228,13 +242,16 @@
         loading: true,
         cardHolders: [],
         bookings: [],
+        tickets: [],
         selectedClothes: {},
         paymentError: '',
         payingHolderId: '',
+        passwordPromptDismissed: false,
         adminTab: 'pending',
         adminPendingUsers: [],
         adminUsers: [],
         adminBookings: [],
+        adminTickets: [],
         adminRoleDays: [],
         adminLedger: { totalClothes: 0, platformFees: 0, holderPayouts: 0, pendingPayoutsAmount: 0, paidOutAmount: 0, gatewayFeesCollected: 0 },
         annualForm: {
@@ -432,7 +449,30 @@
       function setToken(token) {
         state.token = token || '';
         if (token) localStorage.setItem(TOKEN_KEY, token);
-        else localStorage.removeItem(TOKEN_KEY);
+        else {
+          localStorage.removeItem(TOKEN_KEY);
+          localStorage.removeItem(USER_CACHE_KEY);
+        }
+      }
+
+      function setCachedUser(user) {
+        if (!user) {
+          localStorage.removeItem(USER_CACHE_KEY);
+          return;
+        }
+        try {
+          const { idCardPhoto, ...light } = user;
+          localStorage.setItem(USER_CACHE_KEY, JSON.stringify(light));
+        } catch {}
+      }
+
+      function getCachedUser() {
+        try {
+          const raw = localStorage.getItem(USER_CACHE_KEY);
+          return raw ? JSON.parse(raw) : null;
+        } catch {
+          return null;
+        }
       }
 
       function defaultViewForUser(user) {
@@ -467,16 +507,28 @@
         state.bookings = res.bookings || [];
       }
 
+      async function loadMyTickets() {
+        if (!state.user) return;
+        try {
+          const res = await api('/api/tickets/mine');
+          state.tickets = res.tickets || [];
+        } catch {
+          state.tickets = [];
+        }
+      }
+
       async function loadAdminData() {
-        const [pendingRes, usersRes, bookingsRes, settingsRes] = await Promise.all([
-          api('/api/admin/pending-users'),
+        const [usersRes, bookingsRes, settingsRes, ticketsRes] = await Promise.all([
           api('/api/admin/users'),
           api('/api/admin/bookings'),
           api('/api/admin/settings'),
+          api('/api/admin/tickets'),
         ]);
-        state.adminPendingUsers = pendingRes.users || [];
-        state.adminUsers = usersRes.users || [];
+        const allUsers = usersRes.users || [];
+        state.adminUsers = allUsers;
+        state.adminPendingUsers = allUsers.filter((u) => !u.isVerified && !u.isAdmin);
         state.adminBookings = bookingsRes.bookings || [];
+        state.adminTickets = ticketsRes?.tickets || [];
         state.adminLedger = bookingsRes.ledger || { totalClothes: 0, platformFees: 0, holderPayouts: 0, pendingPayoutsAmount: 0, paidOutAmount: 0, gatewayFeesCollected: 0 };
         if (settingsRes?.settings) {
           state.config.serviceActive = settingsRes.settings.serviceActive !== false;
@@ -504,6 +556,7 @@
       async function refreshActiveViewData({ clearPaymentError = true } = {}) {
         if (!state.token) {
           state.user = null;
+          setCachedUser(null);
           state.loading = false;
           render();
           return;
@@ -511,6 +564,7 @@
         try {
           const meRes = await api('/api/users/me');
           state.user = meRes.user;
+          setCachedUser(state.user);
           if (state.activeView === 'home' || state.activeView === 'login' || state.activeView === 'register') {
             state.activeView = defaultViewForUser(state.user);
           }
@@ -522,7 +576,7 @@
             } else if (state.activeView === 'admin' && state.user.isAdmin) {
               await loadAdminData();
             } else if (state.activeView === 'requester' || state.activeView === 'cardHolder') {
-              await loadBookings();
+              await Promise.all([loadBookings(), loadMyTickets()]);
             }
           }
         } catch (err) {
@@ -586,10 +640,19 @@
         if (initialPathView) {
           state.activeView = initialPathView;
         }
-        state.loading = true;
+        const cachedUser = state.token ? getCachedUser() : null;
+        if (cachedUser) {
+          state.user = cachedUser;
+          if (!initialPathView || initialPathView === 'home' || initialPathView === 'login' || initialPathView === 'register') {
+            state.activeView = defaultViewForUser(cachedUser);
+          }
+          state.loading = false;
+        } else {
+          state.loading = !initialPathView;
+        }
         render();
-        await loadConfig();
-        await refreshActiveViewData();
+
+        await Promise.all([loadConfig(), refreshActiveViewData()]);
 
         const params = new URLSearchParams(window.location.search);
         const returnedOrderId = params.get('order_id');
@@ -605,7 +668,7 @@
               sessionStorage.removeItem('ls_pending_cf');
               window.history.replaceState({}, document.title, window.location.pathname);
               const paidTotal = verifyRes.booking?.totalAmount || calculateOrderPricing(pending.clothCount).totalAmount;
-              showToast(`Paid ₹${fmtInr(paidTotal)} via Cashfree! Order placed.`);
+              showToast(`Paid ₹${fmtInr(paidTotal)} via Cashfree! Order confirmed.`);
               state.activeView = 'requester';
               await refreshActiveViewData();
             }
@@ -641,9 +704,13 @@
             });
             setToken(loginRes.token);
             state.user = loginRes.user;
+            setCachedUser(loginRes.user);
             state.activeView = defaultViewForUser(loginRes.user);
             showToast(`Welcome back, ${loginRes.user.name}!`);
             await refreshActiveViewData();
+            if (!loginRes.user.hasPassword) {
+              openSetPasswordModal({ afterGoogleLogin: true });
+            }
           } catch (loginErr) {
             if (loginErr.status === 404 && loginErr.data?.needsRegistration) {
               state.registerForm.email = loginErr.data.email || cred.user.email || '';
@@ -769,11 +836,12 @@
               </button>
               <nav class="flex items-center gap-1">${navHtml}</nav>
             </div>
-            <div class="flex items-center gap-3">
+            <div class="flex items-center gap-2.5">
               <div class="text-right leading-tight">
                 <div class="text-sm font-semibold text-zinc-900">${esc(user.name)}</div>
                 <div class="text-xs text-zinc-500">${esc(user.hostel)} • ${user.isAdmin ? 'Admin' : user.isCardHolder ? 'Card Holder' : 'Requester'}</div>
               </div>
+              <button data-action="open-password-modal" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">${user.hasPassword ? 'Password' : 'Set Password'}</button>
               <button data-action="logout" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Sign Out</button>
             </div>
           </div>
@@ -1040,7 +1108,13 @@
               <button type="submit" class="btn-primary w-full py-2.5 text-sm cursor-pointer">Sign In</button>
             </form>
 
-            <p class="text-center text-xs text-zinc-500 mt-5">
+            <div class="mt-3 text-center">
+              <button type="button" data-action="open-forgot-password" class="text-xs font-semibold text-zinc-600 hover:text-[#d94e1f] hover:underline cursor-pointer">
+                Forgot or Reset Password via Google?
+              </button>
+            </div>
+
+            <p class="text-center text-xs text-zinc-500 mt-4">
               First time here?
               <button data-nav="register" class="text-[#d94e1f] font-semibold hover:underline cursor-pointer">Register with LPU ID</button>
             </p>
@@ -1257,18 +1331,82 @@
         `;
       }
 
+      function renderPasswordSetupBanner() {
+        if (!state.user || state.user.hasPassword || state.passwordPromptDismissed) return '';
+        return `
+          <div class="mb-5 p-4 rounded-2xl bg-[#fdf2ee] border border-[#f5d5c8] flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="text-xs font-bold text-[#be4016]">Tip for Faster Sign-In</div>
+              <div class="text-xs text-zinc-700 mt-0.5">Set a quick email password so you can sign in instantly without waiting for Google authentication.</div>
+            </div>
+            <div class="flex items-center gap-2">
+              <button data-action="open-password-modal" class="btn-primary px-3 py-1.5 text-xs cursor-pointer">Set Password Now</button>
+              <button data-action="dismiss-password-banner" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Later</button>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderSupportTicketsSection() {
+        const tickets = state.tickets || [];
+        return `
+          <div class="mt-8 pt-6 border-t border-[#e6e4df] space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-base font-bold text-zinc-900">Help &amp; Support Tickets</h3>
+                <p class="text-xs text-zinc-500 mt-0.5">Need help with a payment, refund, laundry order, or account change? Raise a ticket directly to the admin.</p>
+              </div>
+              <button data-action="open-ticket-modal" class="btn-secondary px-3.5 py-2 text-xs font-semibold cursor-pointer">+ Raise a Ticket</button>
+            </div>
+            ${
+              tickets.length === 0
+                ? `<div class="surface-card p-6 text-center text-xs text-zinc-500">No support tickets raised yet.</div>`
+                : `<div class="space-y-2.5">
+                    ${tickets
+                      .map((t) => {
+                        const tMeta = TICKET_STATUS_META[t.status] || TICKET_STATUS_META.open;
+                        return `
+                          <div class="surface-card p-4 space-y-2">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                              <div class="flex flex-wrap items-center gap-2">
+                                <span class="font-bold text-sm text-zinc-900">${esc(t.subject)}</span>
+                                <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${tMeta.bg} ${tMeta.border} ${tMeta.text}">${tMeta.label}</span>
+                                <span class="text-[11px] text-zinc-500">${esc(t.category)}</span>
+                              </div>
+                              <span class="text-[11px] text-zinc-400 tabular-nums">${new Date(t.createdAt).toLocaleDateString()}</span>
+                            </div>
+                            <p class="text-xs text-zinc-600">${esc(t.description)}</p>
+                            ${
+                              t.adminReply
+                                ? `<div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900"><strong>Admin Reply:</strong> ${esc(t.adminReply)}</div>`
+                                : ''
+                            }
+                          </div>
+                        `;
+                      })
+                      .join('')}
+                  </div>`
+            }
+          </div>
+        `;
+      }
+
       function renderRequesterDashboard() {
         const user = state.user;
         const myBookings = state.bookings.filter((b) => String(b.requesterId) === String(user._id));
 
         return `
           <div class="fade-in">
+            ${renderPasswordSetupBanner()}
             <div class="flex flex-wrap items-end justify-between gap-3 mb-6">
               <div>
                 <h2 class="text-2xl font-extrabold text-zinc-900">My Laundry Bookings</h2>
-                <p class="text-sm text-zinc-500 mt-0.5">Track every stage from deposit proof to pickup confirmation.</p>
+                <p class="text-sm text-zinc-500 mt-0.5">Track every stage from payment to deposit proof and pickup confirmation.</p>
               </div>
-              <button data-nav="search" class="btn-primary px-4 py-2.5 text-sm cursor-pointer">+ Find ${esc(user.hostel)} Card Holders</button>
+              <div class="flex flex-wrap gap-2">
+                <button data-action="open-ticket-modal" class="btn-secondary px-3.5 py-2.5 text-sm cursor-pointer">Raise a Ticket</button>
+                <button data-nav="search" class="btn-primary px-4 py-2.5 text-sm cursor-pointer">+ Find ${esc(user.hostel)} Card Holders</button>
+              </div>
             </div>
 
             ${
@@ -1282,8 +1420,9 @@
                     ${myBookings
                       .map((b) => {
                         const ch = b.cardHolder || {};
-                        const meta = STATUS_META[b.status] || STATUS_META.pending;
-                        const stepIdx = STEPS.indexOf(b.status);
+                        const meta = STATUS_META[b.status] || STATUS_META.accepted;
+                        const rawStep = b.status === 'pending' ? 0 : STEPS.indexOf(b.status);
+                        const stepIdx = rawStep;
 
                         return `
                           <div class="surface-card p-5">
@@ -1299,7 +1438,7 @@
                                   Card Holder: <strong class="text-zinc-900">${esc(ch.name)}</strong> (${esc(ch.hostel)}${ch.roomNumber ? `, Room ${esc(ch.roomNumber)}` : ''})
                                 </div>
                                 <div class="text-xs text-zinc-600 mt-0.5">
-                                  Phone: ${ch.mobileNumber ? `<strong class="text-zinc-900 tabular-nums">${esc(ch.mobileNumber)}</strong>` : `<em class="text-zinc-400">Hidden until accepted</em>`}
+                                  Phone: ${ch.mobileNumber ? `<strong class="text-zinc-900 tabular-nums">${esc(ch.mobileNumber)}</strong>` : `<em class="text-zinc-400">Hidden until paid</em>`}
                                 </div>
                               </div>
 
@@ -1312,11 +1451,11 @@
 
                             ${
                               stepIdx >= 0
-                                ? `<div class="grid grid-cols-5 gap-1.5 mt-4">
+                                ? `<div class="grid grid-cols-4 gap-1.5 mt-4">
                                     ${STEPS.map((s, idx) => `
                                       <div class="text-center py-1.5 px-1 rounded-lg text-[11px] font-semibold capitalize border ${
                                         idx <= stepIdx ? 'bg-[#fdf2ee] text-[#be4016] border-[#f5d5c8]' : 'bg-[#f9f8f6] text-zinc-400 border-[#e6e4df]'
-                                      }">${s}</div>
+                                      }">${s === 'accepted' ? 'paid & confirmed' : s}</div>
                                     `).join('')}
                                   </div>`
                                 : ''
@@ -1345,6 +1484,7 @@
                       .join('')}
                   </div>`
             }
+            ${renderSupportTicketsSection()}
           </div>
         `;
       }
@@ -1370,16 +1510,18 @@
 
         return `
           <div class="fade-in space-y-5">
+            ${renderPasswordSetupBanner()}
             <div class="flex flex-wrap items-end justify-between gap-2">
               <div>
                 <h2 class="text-2xl font-extrabold text-zinc-900">Card Holder Dashboard</h2>
                 <p class="text-sm text-zinc-500 mt-0.5">Serving <strong>${esc(user.hostel)}</strong> students • Card <span class="font-mono text-zinc-700">${esc(user.laundryCardNumber)}</span></p>
               </div>
-              <div class="flex items-center gap-2 text-xs">
+              <div class="flex flex-wrap items-center gap-2 text-xs">
                 <span class="px-2.5 py-1 rounded-lg bg-white border border-[#e6e4df] text-zinc-700">
                   Payout UPI: <strong class="font-mono text-zinc-900">${esc(user.upiId || 'Not set')}</strong>
                 </span>
                 <button data-action="edit-upi" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">${user.upiId ? 'Change UPI' : 'Add UPI ID'}</button>
+                <button data-action="open-ticket-modal" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Raise a Ticket</button>
               </div>
             </div>
 
@@ -1472,7 +1614,7 @@
                   : myRequests
                       .map((b) => {
                         const req = b.requester || {};
-                        const meta = STATUS_META[b.status] || STATUS_META.pending;
+                        const meta = STATUS_META[b.status] || STATUS_META.accepted;
                         const netEarn = b.cardHolderEarning !== undefined ? b.cardHolderEarning : b.clothCount * 8;
                         const chFeeSum = roundMoney((b.cardHolderFee || 0) + (b.cardHolderGst || 0));
                         return `
@@ -1486,7 +1628,7 @@
                                   ${b.isOverdue ? `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800">OVERDUE</span>` : ''}
                                 </div>
                                 <div class="text-xs text-zinc-600 mt-1">Requester: <strong>${esc(req.name)}</strong> (${esc(req.hostel)}${req.roomNumber ? `, Room ${esc(req.roomNumber)}` : ''})</div>
-                                <div class="text-xs text-zinc-600 mt-0.5">Contact: ${req.mobileNumber ? `<strong class="text-zinc-900 tabular-nums">${esc(req.mobileNumber)}</strong>` : `<em class="text-zinc-400">Hidden until you accept</em>`}</div>
+                                <div class="text-xs text-zinc-600 mt-0.5">Contact: ${req.mobileNumber ? `<strong class="text-zinc-900 tabular-nums">${esc(req.mobileNumber)}</strong>` : `<em class="text-zinc-400">Hidden until paid</em>`}</div>
                               </div>
                               <div class="text-right text-xs text-zinc-500 tabular-nums">
                                 <div>Cashfree: <strong class="text-emerald-700">${esc(b.paymentStatus)}</strong></div>
@@ -1496,8 +1638,7 @@
                             </div>
 
                             <div class="flex flex-wrap gap-2 mt-4">
-                              ${b.status === 'pending' ? `<button data-accept-booking="${b._id}" class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer">Accept Order</button><button data-cancel-booking="${b._id}" class="btn-secondary px-3 py-2 text-xs cursor-pointer">Reject &amp; Refund</button>` : ''}
-                              ${b.status === 'accepted' ? `<button data-open-proof="deposited" data-booking-id="${b._id}" class="btn-primary px-3.5 py-2 text-xs cursor-pointer">Upload Deposit Photo &amp; Mark Deposited</button><button data-cancel-booking="${b._id}" class="btn-secondary px-3 py-2 text-xs cursor-pointer">Cancel Before Deposit</button>` : ''}
+                              ${(b.status === 'pending' || b.status === 'accepted') ? `<button data-open-proof="deposited" data-booking-id="${b._id}" class="btn-primary px-3.5 py-2 text-xs cursor-pointer">Upload Deposit Photo &amp; Mark Deposited</button><button data-cancel-booking="${b._id}" class="btn-secondary px-3 py-2 text-xs cursor-pointer">Cancel Before Deposit &amp; Refund</button>` : ''}
                               ${b.status === 'deposited' ? `<button data-open-proof="returned" data-booking-id="${b._id}" class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer">Upload Return Photo &amp; Mark Ready</button>` : ''}
                               ${b.status !== 'disputed' && b.status !== 'cancelled' ? `<button data-report-booking="${b._id}" class="px-3 py-2 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs font-semibold cursor-pointer">Report Issue</button>` : ''}
                             </div>
@@ -1507,6 +1648,7 @@
                       .join('')
               }
             </div>
+            ${renderSupportTicketsSection()}
           </div>
         `;
       }
@@ -1514,6 +1656,7 @@
       function renderAdminDashboard() {
         const pendingUsers = state.adminPendingUsers;
         const disputedCount = state.adminBookings.filter((b) => b.status === 'disputed').length;
+        const openTicketsCount = state.adminTickets.filter((t) => t.status === 'open' || t.status === 'in_progress').length;
         const payoutQueue = state.adminBookings.filter(
           (b) => b.paymentStatus === 'PAID' && b.status === 'confirmed'
         );
@@ -1719,6 +1862,41 @@
               </div>
             </div>
           `;
+        } else if (state.adminTab === 'tickets') {
+          bodyHtml =
+            state.adminTickets.length === 0
+              ? `<div class="surface-card p-8 text-center text-sm text-zinc-500">No support tickets submitted yet.</div>`
+              : `<div class="space-y-3">
+                  ${state.adminTickets
+                    .map((t) => {
+                      const tMeta = TICKET_STATUS_META[t.status] || TICKET_STATUS_META.open;
+                      return `
+                        <div class="surface-card p-4 flex flex-wrap items-start justify-between gap-3">
+                          <div class="space-y-1 flex-1 min-w-[240px]">
+                            <div class="flex flex-wrap items-center gap-2">
+                              <span class="font-bold text-sm text-zinc-900">${esc(t.subject)}</span>
+                              <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${tMeta.bg} ${tMeta.border} ${tMeta.text}">${tMeta.label}</span>
+                              <span class="px-2 py-0.5 rounded bg-zinc-100 text-zinc-700 text-[10px] font-semibold">${esc(t.category)}</span>
+                            </div>
+                            <div class="text-xs text-zinc-500">
+                              From: <strong class="text-zinc-800">${esc(t.userName)}</strong> (${esc(t.userEmail)} • ${t.userRole === 'cardHolder' ? 'Card Holder' : 'Requester'} • ${esc(t.hostel || 'LPU')})
+                              ${t.bookingId ? ` • Booking: <span class="font-mono">${esc(t.bookingId)}</span>` : ''}
+                            </div>
+                            <p class="text-xs text-zinc-700 pt-1">${esc(t.description)}</p>
+                            ${
+                              t.adminReply
+                                ? `<div class="mt-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900"><strong>Your Reply:</strong> ${esc(t.adminReply)}</div>`
+                                : ''
+                            }
+                          </div>
+                          <div class="flex flex-wrap gap-1.5">
+                            <button data-open-ticket-resolve="${t._id}" class="btn-primary px-3 py-1.5 text-xs cursor-pointer">${t.status === 'resolved' || t.status === 'closed' ? 'Update Reply' : 'Solve / Reply'}</button>
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join('')}
+                </div>`;
         } else {
           bodyHtml = `<div class="space-y-2.5">
             ${state.adminUsers
@@ -1747,6 +1925,7 @@
                       ? `<div class="flex flex-wrap gap-1.5">
                           <button data-open-role-modal="${u._id}" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">${u.isCardHolder ? 'Switch to Requester' : 'Make Card Holder'}</button>
                           <button data-open-user-reset="${u._id}" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Year Reset / Edit</button>
+                          <button data-open-reset-pwd="${u._id}" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Reset Pass</button>
                           ${
                             u.isVerified
                               ? `<button data-revoke-user="${u._id}" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Revoke</button>`
@@ -1795,14 +1974,15 @@
                 <div class="text-2xl font-extrabold text-zinc-900 mt-1">${pendingUsers.length}</div>
               </div>
               <div class="surface-card p-4">
-                <div class="text-xs text-zinc-500">Disputed Bookings</div>
-                <div class="text-2xl font-extrabold text-red-700 mt-1">${disputedCount}</div>
+                <div class="text-xs text-zinc-500">Open Tickets / Disputes</div>
+                <div class="text-2xl font-extrabold text-red-700 mt-1">${openTicketsCount} / ${disputedCount}</div>
               </div>
             </div>
 
             <div class="flex flex-wrap gap-2">
               ${tabBtn('pending', `Pending Users (${pendingUsers.length})`)}
               ${tabBtn('payouts', `UPI Payouts (${pendingPayoutCount})`)}
+              ${tabBtn('tickets', `Tickets (${openTicketsCount})`)}
               ${tabBtn('bookings', `All Bookings (${state.adminBookings.length})`)}
               ${tabBtn('users', `All Users (${state.adminUsers.length})`)}
               ${tabBtn('settings', `Service, Hostels & Year Reset`)}
@@ -2016,6 +2196,177 @@
           </div>
         `);
         if (targetCardHolder) renderAdminRoleDaysPills();
+      }
+
+      function openSetPasswordModal({ afterGoogleLogin = false } = {}) {
+        const hasPwd = Boolean(state.user?.hasPassword);
+        openModal(`
+          <div class="surface-card max-w-md w-full p-6 shadow-2xl fade-in">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-lg font-extrabold text-zinc-900">${hasPwd ? 'Change / Reset Password' : 'Set Quick-Login Password'}</h3>
+              <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
+            </div>
+            <p class="text-xs text-zinc-500 mb-4">${
+              afterGoogleLogin
+                ? 'Save a password now so next time you can sign in instantly using Email & Password without waiting for Google authentication.'
+                : hasPwd
+                ? 'Update your email login password.'
+                : 'Set an email password for instant login.'
+            }</p>
+            <form id="setPasswordForm" class="space-y-3">
+              ${
+                hasPwd
+                  ? `<div>
+                      <label class="block text-xs font-semibold text-zinc-700 mb-1">Current Password</label>
+                      <input name="currentPassword" type="password" required placeholder="Current password" class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+                    </div>`
+                  : ''
+              }
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">New Password (min 6 chars)</label>
+                <input name="newPassword" type="password" minlength="6" required placeholder="Enter new password" class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">Confirm New Password</label>
+                <input name="confirmPassword" type="password" minlength="6" required placeholder="Re-enter new password" class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+              </div>
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">${afterGoogleLogin ? 'Skip for Now' : 'Cancel'}</button>
+                <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">Save Password</button>
+              </div>
+            </form>
+          </div>
+        `);
+      }
+
+      function openForgotPasswordModal() {
+        openModal(`
+          <div class="surface-card max-w-md w-full p-6 shadow-2xl fade-in">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-lg font-extrabold text-zinc-900">Reset Password via Google</h3>
+              <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
+            </div>
+            <p class="text-xs text-zinc-500 mb-4">Enter your new password below and click <strong>Verify Google &amp; Reset</strong> to securely reset your password and sign in immediately.</p>
+            <form id="forgotPasswordForm" class="space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">New Password (min 6 chars)</label>
+                <input name="newPassword" type="password" minlength="6" required placeholder="Choose a new password" class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">Confirm Password</label>
+                <input name="confirmPassword" type="password" minlength="6" required placeholder="Re-enter new password" class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+              </div>
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">Cancel</button>
+                <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">Verify Google &amp; Reset</button>
+              </div>
+            </form>
+          </div>
+        `);
+      }
+
+      function openRaiseTicketModal() {
+        const myBookings = state.bookings || [];
+        openModal(`
+          <div class="surface-card max-w-lg w-full p-6 shadow-2xl fade-in">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-lg font-extrabold text-zinc-900">Raise a Support Ticket</h3>
+              <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
+            </div>
+            <p class="text-xs text-zinc-500 mb-4">Your ticket goes straight to the LaundryShare Admin (<span class="font-mono">durgasravan21@gmail.com</span>) for resolution.</p>
+            <form id="raiseTicketForm" class="space-y-3">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-zinc-700 mb-1">Category</label>
+                  <select name="category" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white">
+                    <option value="Payment / Refund">Payment / Refund</option>
+                    <option value="Laundry Quality / Damage">Laundry Quality / Damage</option>
+                    <option value="Slot / Delay Issue">Slot / Delay Issue</option>
+                    <option value="Account / Role / Hostel">Account / Role / Hostel</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-zinc-700 mb-1">Related Booking (optional)</label>
+                  <select name="bookingId" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white">
+                    <option value="">None / General</option>
+                    ${myBookings
+                      .map(
+                        (b) =>
+                          `<option value="${b._id}">${b.clothCount} clothes • ₹${fmtInr(b.totalAmount)} (${esc(b.status)})</option>`
+                      )
+                      .join('')}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">Subject *</label>
+                <input name="subject" required minlength="3" maxlength="140" placeholder="Short summary of your issue" class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">Description *</label>
+                <textarea name="description" rows="3" required minlength="5" maxlength="2000" placeholder="Describe what happened, including order ID or hostel details..." class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"></textarea>
+              </div>
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">Cancel</button>
+                <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">Submit Ticket</button>
+              </div>
+            </form>
+          </div>
+        `);
+      }
+
+      function openResolveTicketModal(t) {
+        openModal(`
+          <div class="surface-card max-w-lg w-full p-6 shadow-2xl fade-in">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-lg font-extrabold text-zinc-900">Solve Ticket — ${esc(t.userName)}</h3>
+              <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
+            </div>
+            <div class="p-3 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] text-xs space-y-1 mb-3">
+              <div><strong>Subject:</strong> ${esc(t.subject)} (${esc(t.category)})</div>
+              <div class="text-zinc-600">${esc(t.description)}</div>
+            </div>
+            <form id="resolveTicketForm" data-ticket-id="${t._id}" class="space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">Ticket Status</label>
+                <select name="status" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white">
+                  <option value="resolved" ${t.status === 'resolved' ? 'selected' : ''}>Resolved</option>
+                  <option value="in_progress" ${t.status === 'in_progress' ? 'selected' : ''}>In Progress</option>
+                  <option value="closed" ${t.status === 'closed' ? 'selected' : ''}>Closed</option>
+                  <option value="open" ${t.status === 'open' ? 'selected' : ''}>Open</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">Resolution Reply (visible to user)</label>
+                <textarea name="adminReply" rows="3" required placeholder="Explain how the ticket was solved..." class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm">${esc(t.adminReply || '')}</textarea>
+              </div>
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">Cancel</button>
+                <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">Save &amp; Update Ticket</button>
+              </div>
+            </form>
+          </div>
+        `);
+      }
+
+      function openAdminResetPasswordModal(u) {
+        openModal(`
+          <div class="surface-card max-w-md w-full p-6 shadow-2xl fade-in">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-lg font-extrabold text-zinc-900">Reset Student Password — ${esc(u.name)}</h3>
+              <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
+            </div>
+            <p class="text-xs text-zinc-500 mb-3">Set a temporary login password for <span class="font-mono">${esc(u.email)}</span>.</p>
+            <form id="adminResetPwdForm" data-user-id="${u._id}" class="space-y-3">
+              <input name="newPassword" type="password" minlength="6" required placeholder="New password (min 6 chars)" class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+              <div class="flex justify-end gap-2 pt-1">
+                <button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">Cancel</button>
+                <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">Reset Password</button>
+              </div>
+            </form>
+          </div>
+        `);
       }
 
       function openProofUploadModal(bookingId, stage) {
@@ -2345,7 +2696,9 @@
           setToken('');
           state.user = null;
           state.bookings = [];
+          state.tickets = [];
           state.cardHolders = [];
+          state.passwordPromptDismissed = false;
           state.activeView = 'home';
           render();
           showToast('Signed out', 'info');
@@ -2354,6 +2707,27 @@
 
         if (btn.dataset.action === 'google-login') {
           await handleGoogleSignIn();
+          return;
+        }
+
+        if (btn.dataset.action === 'open-password-modal') {
+          openSetPasswordModal({ afterGoogleLogin: false });
+          return;
+        }
+
+        if (btn.dataset.action === 'dismiss-password-banner') {
+          state.passwordPromptDismissed = true;
+          render();
+          return;
+        }
+
+        if (btn.dataset.action === 'open-forgot-password') {
+          openForgotPasswordModal();
+          return;
+        }
+
+        if (btn.dataset.action === 'open-ticket-modal') {
+          openRaiseTicketModal();
           return;
         }
 
@@ -2518,14 +2892,37 @@
         if (btn.dataset.viewId) {
           const u = state.adminPendingUsers.find((x) => x._id === btn.dataset.viewId) || state.adminUsers.find((x) => x._id === btn.dataset.viewId);
           if (u) {
+            let photo = u.idCardPhoto || '';
+            if (!photo) {
+              try {
+                const photoRes = await api(`/api/admin/users/${u._id}/photo`);
+                photo = photoRes.idCardPhoto || '';
+                u.idCardPhoto = photo;
+              } catch (err) {
+                showToast(err.message, 'error');
+                return;
+              }
+            }
             openModal(`
               <div class="surface-card max-w-md w-full p-5 shadow-2xl fade-in text-center">
                 <h3 class="font-bold text-zinc-900 mb-3">LPU ID Verification — ${esc(u.name)}</h3>
-                ${u.idCardPhoto ? `<img src="${u.idCardPhoto}" alt="Student ID" class="w-full rounded-xl border border-[#e6e4df]"/>` : `<div class="p-6 text-xs text-zinc-500">No ID photo uploaded.</div>`}
+                ${photo ? `<img src="${photo}" alt="Student ID" class="w-full rounded-xl border border-[#e6e4df]"/>` : `<div class="p-6 text-xs text-zinc-500">No ID photo uploaded.</div>`}
                 <button data-close-modal class="btn-secondary mt-4 px-4 py-2 text-xs cursor-pointer">Close</button>
               </div>
             `);
           }
+          return;
+        }
+
+        if (btn.dataset.openTicketResolve) {
+          const t = state.adminTickets.find((x) => x._id === btn.dataset.openTicketResolve);
+          if (t) openResolveTicketModal(t);
+          return;
+        }
+
+        if (btn.dataset.openResetPwd) {
+          const u = state.adminUsers.find((x) => x._id === btn.dataset.openResetPwd);
+          if (u) openAdminResetPasswordModal(u);
           return;
         }
 
@@ -2785,6 +3182,7 @@
             });
             setToken(res.token);
             state.user = res.user;
+            setCachedUser(res.user);
             state.activeView = defaultViewForUser(res.user);
             showToast(`Welcome back, ${res.user.name}!`);
             await refreshActiveViewData();
@@ -2823,9 +3221,147 @@
             });
             setToken(res.token);
             state.user = res.user;
+            setCachedUser(res.user);
             state.activeView = defaultViewForUser(res.user);
             showToast(res.user.isAdmin ? 'Admin auto-verified!' : 'Registered! Awaiting admin approval.', 'info');
             await refreshActiveViewData();
+            if (!res.user.hasPassword) {
+              openSetPasswordModal({ afterGoogleLogin: true });
+            }
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (e.target.id === 'setPasswordForm') {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const currentPassword = String(fd.get('currentPassword') || '');
+          const newPassword = String(fd.get('newPassword') || '');
+          const confirmPassword = String(fd.get('confirmPassword') || '');
+          if (newPassword.length < 6) {
+            showToast('Password must be at least 6 characters.', 'error');
+            return;
+          }
+          if (newPassword !== confirmPassword) {
+            showToast('Passwords do not match.', 'error');
+            return;
+          }
+          try {
+            const res = await api('/api/auth/set-password', {
+              method: 'POST',
+              body: JSON.stringify({ currentPassword, newPassword }),
+            });
+            state.user = res.user;
+            setCachedUser(res.user);
+            closeModal();
+            showToast('Password saved! You can now sign in with Email & Password.');
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (e.target.id === 'forgotPasswordForm') {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const newPassword = String(fd.get('newPassword') || '');
+          const confirmPassword = String(fd.get('confirmPassword') || '');
+          if (newPassword.length < 6) {
+            showToast('New password must be at least 6 characters.', 'error');
+            return;
+          }
+          if (newPassword !== confirmPassword) {
+            showToast('Passwords do not match.', 'error');
+            return;
+          }
+          if (!state.config.firebase || !state.config.firebase.apiKey) {
+            showToast('Google verification is unavailable right now.', 'error');
+            return;
+          }
+          try {
+            const [{ initializeApp, getApps }, { getAuth, GoogleAuthProvider, signInWithPopup }] = await Promise.all([
+              import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js'),
+              import('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js'),
+            ]);
+            const app = getApps().length ? getApps()[0] : initializeApp(state.config.firebase);
+            const auth = getAuth(app);
+            const cred = await signInWithPopup(auth, new GoogleAuthProvider());
+            const firebaseIdToken = await cred.user.getIdToken();
+            const res = await api('/api/auth/reset-password-google', {
+              method: 'POST',
+              body: JSON.stringify({ firebaseIdToken, newPassword }),
+            });
+            setToken(res.token);
+            state.user = res.user;
+            setCachedUser(res.user);
+            state.activeView = defaultViewForUser(res.user);
+            closeModal();
+            showToast('Password reset successfully! Signed in.');
+            await refreshActiveViewData();
+          } catch (err) {
+            showToast(err.message || 'Password reset failed.', 'error');
+          }
+          return;
+        }
+
+        if (e.target.id === 'raiseTicketForm') {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          try {
+            const res = await api('/api/tickets', {
+              method: 'POST',
+              body: JSON.stringify({
+                category: String(fd.get('category') || 'Other'),
+                bookingId: String(fd.get('bookingId') || ''),
+                subject: String(fd.get('subject') || '').trim(),
+                description: String(fd.get('description') || '').trim(),
+              }),
+            });
+            state.tickets = [res.ticket, ...(state.tickets || [])];
+            closeModal();
+            showToast('Support ticket submitted to Admin!');
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (e.target.id === 'resolveTicketForm') {
+          e.preventDefault();
+          const ticketId = e.target.dataset.ticketId;
+          const fd = new FormData(e.target);
+          try {
+            await api(`/api/admin/tickets/${ticketId}/resolve`, {
+              method: 'PATCH',
+              body: JSON.stringify({
+                status: String(fd.get('status') || 'resolved'),
+                adminReply: String(fd.get('adminReply') || '').trim(),
+              }),
+            });
+            closeModal();
+            showToast('Ticket updated and reply sent!');
+            await refreshActiveViewData();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (e.target.id === 'adminResetPwdForm') {
+          e.preventDefault();
+          const userId = e.target.dataset.userId;
+          const newPassword = e.target.newPassword.value;
+          try {
+            await api(`/api/admin/users/${userId}/reset-password`, {
+              method: 'PATCH',
+              body: JSON.stringify({ newPassword }),
+            });
+            closeModal();
+            showToast('Student password reset successfully!');
           } catch (err) {
             showToast(err.message, 'error');
           }

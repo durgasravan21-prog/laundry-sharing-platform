@@ -2,12 +2,16 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import { DEFAULT_FEE_SETTINGS, LPU_HOSTELS, env, getTodayIST } from '../config/env.js';
-import { BookingModel, SettingsModel, UserModel } from './models.js';
+import { BookingModel, SettingsModel, TicketModel, UserModel } from './models.js';
 
 let usingMongo = false;
 
 const memUsers = [];
 const memBookings = [];
+const memTickets = [];
+let cachedSettings = null;
+let settingsCachedAt = 0;
+const SETTINGS_CACHE_TTL_MS = 5000;
 let memSettings = {
   key: 'platform',
   serviceActive: true,
@@ -80,8 +84,11 @@ export const db = {
   },
 
   async getSettings() {
+    if (cachedSettings && Date.now() - settingsCachedAt < SETTINGS_CACHE_TTL_MS) {
+      return { ...cachedSettings, hostels: [...(cachedSettings.hostels || [])] };
+    }
     if (usingMongo) {
-      let doc = await SettingsModel.findOne({ key: 'platform' });
+      let doc = await SettingsModel.findOne({ key: 'platform' }).lean();
       if (!doc) {
         doc = await SettingsModel.create({
           key: 'platform',
@@ -91,12 +98,18 @@ export const db = {
           ...DEFAULT_FEE_SETTINGS,
         });
       }
-      return withFeeDefaults(clonePlain(doc));
+      cachedSettings = withFeeDefaults(clonePlain(doc));
+      settingsCachedAt = Date.now();
+      return { ...cachedSettings, hostels: [...(cachedSettings.hostels || [])] };
     }
-    return withFeeDefaults({ ...memSettings, hostels: [...memSettings.hostels] });
+    cachedSettings = withFeeDefaults({ ...memSettings, hostels: [...memSettings.hostels] });
+    settingsCachedAt = Date.now();
+    return { ...cachedSettings, hostels: [...cachedSettings.hostels] };
   },
 
   async updateSettings(patch) {
+    cachedSettings = null;
+    settingsCachedAt = 0;
     if (usingMongo) {
       let doc = await SettingsModel.findOne({ key: 'platform' });
       if (!doc) {
@@ -113,19 +126,23 @@ export const db = {
           { key: 'platform' },
           { $set: patch },
           { new: true }
-        );
+        ).lean();
       }
-      return withFeeDefaults(clonePlain(doc));
+      cachedSettings = withFeeDefaults(clonePlain(doc));
+      settingsCachedAt = Date.now();
+      return { ...cachedSettings, hostels: [...(cachedSettings.hostels || [])] };
     }
     memSettings = { ...memSettings, ...patch };
-    return withFeeDefaults({ ...memSettings, hostels: [...memSettings.hostels] });
+    cachedSettings = withFeeDefaults({ ...memSettings, hostels: [...memSettings.hostels] });
+    settingsCachedAt = Date.now();
+    return { ...cachedSettings, hostels: [...cachedSettings.hostels] };
   },
 
   async findUserByEmail(email) {
     const normalized = String(email || '').trim().toLowerCase();
     if (!normalized) return null;
     if (usingMongo) {
-      const doc = await UserModel.findOne({ email: normalized });
+      const doc = await UserModel.findOne({ email: normalized }).lean();
       return clonePlain(doc);
     }
     return clonePlain(memUsers.find((u) => u.email === normalized) || null);
@@ -136,15 +153,32 @@ export const db = {
     if (!sid) return null;
     if (usingMongo) {
       if (!mongoose.Types.ObjectId.isValid(sid)) return null;
-      const doc = await UserModel.findById(sid);
+      const doc = await UserModel.findById(sid).lean();
       return clonePlain(doc);
     }
     return clonePlain(memUsers.find((u) => u._id === sid) || null);
   },
 
-  async listUsers(filter = {}) {
+  async findUsersByIds(ids, projection = null) {
+    const uniqueIds = Array.from(new Set((ids || []).map((x) => String(x || '')).filter(Boolean)));
+    if (uniqueIds.length === 0) return [];
     if (usingMongo) {
-      const docs = await UserModel.find(filter).sort({ createdAt: -1 });
+      const validIds = uniqueIds.filter((id) => mongoose.Types.ObjectId.isValid(id));
+      if (validIds.length === 0) return [];
+      const query = UserModel.find({ _id: { $in: validIds } });
+      if (projection) query.select(projection);
+      const docs = await query.lean();
+      return docs.map(clonePlain);
+    }
+    const idSet = new Set(uniqueIds);
+    return memUsers.filter((u) => idSet.has(u._id)).map(clonePlain);
+  },
+
+  async listUsers(filter = {}, projection = null) {
+    if (usingMongo) {
+      const query = UserModel.find(filter).sort({ createdAt: -1 });
+      if (projection) query.select(projection);
+      const docs = await query.lean();
       return docs.map(clonePlain);
     }
     return memUsers
@@ -282,7 +316,7 @@ export const db = {
     if (!sid) return null;
     if (usingMongo) {
       if (!mongoose.Types.ObjectId.isValid(sid)) return null;
-      const doc = await BookingModel.findById(sid);
+      const doc = await BookingModel.findById(sid).lean();
       return clonePlain(doc);
     }
     return clonePlain(memBookings.find((b) => b._id === sid) || null);
@@ -292,15 +326,34 @@ export const db = {
     const oid = String(orderId || '').trim();
     if (!oid) return null;
     if (usingMongo) {
-      const doc = await BookingModel.findOne({ paymentOrderId: oid });
+      const doc = await BookingModel.findOne({ paymentOrderId: oid }).lean();
       return clonePlain(doc);
     }
     return clonePlain(memBookings.find((b) => b.paymentOrderId === oid) || null);
   },
 
+  async listBookingsForHoldersOnDate(holderIds, bookingDateIST) {
+    const ids = Array.from(new Set((holderIds || []).map((x) => String(x || '')).filter(Boolean)));
+    if (ids.length === 0) return [];
+    if (usingMongo) {
+      const docs = await BookingModel.find({
+        cardHolderId: { $in: ids },
+        bookingDateIST,
+        status: { $ne: 'cancelled' },
+      })
+        .select('cardHolderId clothCount status')
+        .lean();
+      return docs.map(clonePlain);
+    }
+    const idSet = new Set(ids);
+    return memBookings
+      .filter((b) => idSet.has(String(b.cardHolderId)) && b.bookingDateIST === bookingDateIST && b.status !== 'cancelled')
+      .map(clonePlain);
+  },
+
   async listBookings(filter = {}) {
     if (usingMongo) {
-      const docs = await BookingModel.find(filter).sort({ createdAt: -1 });
+      const docs = await BookingModel.find(filter).sort({ createdAt: -1 }).lean();
       return docs.map(clonePlain);
     }
     return memBookings
@@ -321,7 +374,7 @@ export const db = {
     const sid = String(id || '');
     if (usingMongo) {
       if (!mongoose.Types.ObjectId.isValid(sid)) return null;
-      const doc = await BookingModel.findByIdAndUpdate(sid, { $set: patch }, { new: true, runValidators: true });
+      const doc = await BookingModel.findByIdAndUpdate(sid, { $set: patch }, { new: true, runValidators: true }).lean();
       return clonePlain(doc);
     }
     const idx = memBookings.findIndex((b) => b._id === sid);
@@ -335,6 +388,61 @@ export const db = {
       return BookingModel.countDocuments();
     }
     return memBookings.length;
+  },
+
+  async createTicket(data) {
+    if (usingMongo) {
+      const doc = await TicketModel.create(data);
+      return clonePlain(doc);
+    }
+    const now = new Date().toISOString();
+    const record = {
+      _id: newId('tkt'),
+      adminReply: '',
+      resolvedBy: '',
+      resolvedAt: null,
+      status: 'open',
+      ...data,
+      createdAt: now,
+      updatedAt: now,
+    };
+    memTickets.unshift(record);
+    return clonePlain(record);
+  },
+
+  async findTicketById(id) {
+    const sid = String(id || '');
+    if (!sid) return null;
+    if (usingMongo) {
+      if (!mongoose.Types.ObjectId.isValid(sid)) return null;
+      const doc = await TicketModel.findById(sid).lean();
+      return clonePlain(doc);
+    }
+    return clonePlain(memTickets.find((t) => t._id === sid) || null);
+  },
+
+  async listTickets(filter = {}) {
+    if (usingMongo) {
+      const docs = await TicketModel.find(filter).sort({ createdAt: -1 }).lean();
+      return docs.map(clonePlain);
+    }
+    return memTickets
+      .filter((t) => Object.entries(filter).every(([k, v]) => t[k] === v))
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      .map(clonePlain);
+  },
+
+  async updateTicketById(id, patch) {
+    const sid = String(id || '');
+    if (usingMongo) {
+      if (!mongoose.Types.ObjectId.isValid(sid)) return null;
+      const doc = await TicketModel.findByIdAndUpdate(sid, { $set: patch }, { new: true, runValidators: true }).lean();
+      return clonePlain(doc);
+    }
+    const idx = memTickets.findIndex((t) => t._id === sid);
+    if (idx === -1) return null;
+    memTickets[idx] = { ...memTickets[idx], ...patch, updatedAt: new Date().toISOString() };
+    return clonePlain(memTickets[idx]);
   },
 };
 

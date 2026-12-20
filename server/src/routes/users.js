@@ -2,7 +2,7 @@ import express from 'express';
 import { LPU_HOSTELS, VALID_DAYS, getTodayIST, getWeekdayIST, isValidUpiId } from '../config/env.js';
 import { db } from '../db/store.js';
 import { requireAuth, requireServiceActive, sanitizeUser } from '../middleware/auth.js';
-import { getCardHolderSlotStats } from '../services/slots.js';
+import { getCardHolderSlotStats, getCardHolderSlotStatsMap } from '../services/slots.js';
 
 const router = express.Router();
 
@@ -234,22 +234,29 @@ router.get('/card-holders', requireAuth, requireServiceActive, async (req, res) 
     const todayWeekdayIST = getWeekdayIST();
     const todayIST = getTodayIST();
 
-    const users = await db.listUsers({
-      isCardHolder: true,
-      isVerified: true,
-      isBanned: false,
-      isAvailable: true,
-      hostel: req.user.hostel,
-    });
+    const users = await db.listUsers(
+      {
+        isCardHolder: true,
+        isVerified: true,
+        isBanned: false,
+        isAvailable: true,
+        hostel: req.user.hostel,
+      },
+      '-idCardPhoto -passwordHash'
+    );
+
+    const scheduledHolders = users.filter(
+      (holder) =>
+        String(holder._id) !== String(req.user._id) &&
+        Array.isArray(holder.depositDays) &&
+        holder.depositDays.includes(todayWeekdayIST)
+    );
+    const statsMap = await getCardHolderSlotStatsMap(scheduledHolders);
 
     const eligible = [];
-    for (const holder of users) {
-      if (String(holder._id) === String(req.user._id)) continue;
-      if (!Array.isArray(holder.depositDays) || !holder.depositDays.includes(todayWeekdayIST)) {
-        continue;
-      }
-      const stats = await getCardHolderSlotStats(holder);
-      if (stats.remainingSlots <= 0) continue;
+    for (const holder of scheduledHolders) {
+      const stats = statsMap.get(String(holder._id));
+      if (!stats || stats.remainingSlots <= 0) continue;
 
       // Privacy invariant: hide personal identity, room, card number & phone before payment is done
       eligible.push({
