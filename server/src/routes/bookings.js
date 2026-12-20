@@ -237,6 +237,7 @@ router.patch('/:id/cancel', requireAuth, async (req, res) => {
     const updated = await db.updateBookingById(booking._id, {
       status: 'cancelled',
       paymentStatus: booking.paymentStatus === 'PAID' ? 'REFUNDED' : booking.paymentStatus,
+      payoutStatus: booking.paymentStatus === 'PAID' ? 'REFUNDED' : booking.payoutStatus,
       refundId,
     });
     return res.json({ booking: await formatBookingForViewer(updated, req.user) });

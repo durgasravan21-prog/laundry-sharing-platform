@@ -52,11 +52,13 @@ export async function formatBookingForViewer(booking, viewer) {
     requester: requester
       ? sanitizeUser(requester, {
           includeMobile: canSeeContact || isViewerRequester,
+          includeUpi: isAdmin,
         })
       : null,
     cardHolder: cardHolder
       ? sanitizeUser(cardHolder, {
           includeMobile: canSeeContact || isViewerCardHolder,
+          includeUpi: isAdmin || isViewerCardHolder,
         })
       : null,
   };

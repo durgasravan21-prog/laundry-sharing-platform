@@ -181,7 +181,7 @@
         adminPendingUsers: [],
         adminUsers: [],
         adminBookings: [],
-        adminLedger: { totalClothes: 0, platformFees: 0, holderPayouts: 0 },
+        adminLedger: { totalClothes: 0, platformFees: 0, holderPayouts: 0, pendingPayoutsAmount: 0, paidOutAmount: 0 },
         registerForm: {
           role: 'requester',
           name: '',
@@ -192,6 +192,7 @@
           hostel: 'BH-1',
           roomNumber: '',
           laundryCardNumber: '',
+          upiId: '',
           depositDays: [],
           idCardPhoto: '',
           firebaseIdToken: '',
@@ -799,9 +800,15 @@
                 f.role === 'cardHolder'
                   ? `
                 <div class="p-4 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] space-y-3">
-                  <div>
-                    <label class="block text-xs font-semibold text-zinc-700 mb-1">Laundry Card Number</label>
-                    <input name="laundryCardNumber" required value="${esc(f.laundryCardNumber)}" placeholder="LPU-LC-12345" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white"/>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label class="block text-xs font-semibold text-zinc-700 mb-1">Laundry Card Number</label>
+                      <input name="laundryCardNumber" required value="${esc(f.laundryCardNumber)}" placeholder="LPU-LC-12345" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white"/>
+                    </div>
+                    <div>
+                      <label class="block text-xs font-semibold text-zinc-700 mb-1">Payout UPI ID (₹8/cloth earnings)</label>
+                      <input name="upiId" required value="${esc(f.upiId)}" placeholder="student@okicici" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white"/>
+                    </div>
                   </div>
                   <div>
                     <label class="block text-xs font-semibold text-zinc-700 mb-1.5">Pick Exactly 2 Deposit Days (${f.depositDays.length}/2 — permanently locked once registered)</label>
@@ -845,7 +852,7 @@
                   <span>${esc(currentUser.hostel)} Hostel Only • ${esc(todayName)} (IST)</span>
                 </div>
                 <h2 class="text-2xl font-extrabold text-zinc-900">Available Card Holders</h2>
-                <p class="text-sm text-zinc-500 mt-0.5">Only verified card holders from <strong>${esc(currentUser.hostel)}</strong> with open slots today are shown. Pay via Cashfree first to place your order.</p>
+                <p class="text-sm text-zinc-500 mt-0.5">Only verified card holders from <strong>${esc(currentUser.hostel)}</strong> with open slots today are shown. Personal details remain hidden until Cashfree payment &amp; acceptance.</p>
               </div>
               <button data-nav="requester" class="btn-secondary px-3.5 py-2 text-sm cursor-pointer">← My Bookings</button>
             </div>
@@ -867,7 +874,7 @@
                   </div>`
                 : `<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     ${available
-                      .map((h) => {
+                      .map((h, idx) => {
                         const count = Math.min(state.selectedClothes[h._id] || Math.min(3, h.remainingSlots), h.remainingSlots);
                         const isPaying = state.payingHolderId === h._id;
                         return `
@@ -875,8 +882,8 @@
                             <div>
                               <div class="flex items-start justify-between gap-3">
                                 <div>
-                                  <h3 class="font-bold text-base text-zinc-900">${esc(h.name)}</h3>
-                                  <p class="text-xs text-zinc-500 mt-0.5">${esc(h.hostel)} • Room ${esc(h.roomNumber)}</p>
+                                  <h3 class="font-bold text-base text-zinc-900">Verified Card Holder #${idx + 1}</h3>
+                                  <p class="text-xs text-zinc-500 mt-0.5">${esc(h.hostel)} • ID-Verified Student</p>
                                 </div>
                                 <span class="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold tabular-nums">${h.remainingSlots}/9 open</span>
                               </div>
@@ -893,7 +900,7 @@
 
                               <div class="mt-2.5 flex items-center gap-1.5 text-xs text-zinc-400">
                                 <i data-lucide="lock" class="w-3.5 h-3.5"></i>
-                                <span>Phone number revealed once card holder accepts</span>
+                                <span>Name, room &amp; phone unlock only after payment &amp; acceptance</span>
                               </div>
                             </div>
 
@@ -965,7 +972,7 @@
                                   ${b.isOverdue ? `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800">OVERDUE</span>` : ''}
                                 </div>
                                 <div class="text-xs text-zinc-600 mt-1.5">
-                                  Card Holder: <strong class="text-zinc-900">${esc(ch.name)}</strong> (${esc(ch.hostel)}, Room ${esc(ch.roomNumber)})
+                                  Card Holder: <strong class="text-zinc-900">${esc(ch.name)}</strong> (${esc(ch.hostel)}${ch.roomNumber ? `, Room ${esc(ch.roomNumber)}` : ''})
                                 </div>
                                 <div class="text-xs text-zinc-600 mt-0.5">
                                   Phone: ${ch.mobileNumber ? `<strong class="text-zinc-900 tabular-nums">${esc(ch.mobileNumber)}</strong>` : `<em class="text-zinc-400">Hidden until accepted</em>`}
@@ -1037,6 +1044,12 @@
                 <h2 class="text-2xl font-extrabold text-zinc-900">Card Holder Dashboard</h2>
                 <p class="text-sm text-zinc-500 mt-0.5">Serving <strong>${esc(user.hostel)}</strong> students • Card <span class="font-mono text-zinc-700">${esc(user.laundryCardNumber)}</span></p>
               </div>
+              <div class="flex items-center gap-2 text-xs">
+                <span class="px-2.5 py-1 rounded-lg bg-white border border-[#e6e4df] text-zinc-700">
+                  Payout UPI: <strong class="font-mono text-zinc-900">${esc(user.upiId || 'Not set')}</strong>
+                </span>
+                <button data-action="edit-upi" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">${user.upiId ? 'Change UPI' : 'Add UPI ID'}</button>
+              </div>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1052,7 +1065,7 @@
               <div class="surface-card p-5">
                 <div class="text-xs font-medium text-zinc-500">Earnings (₹8 / cloth)</div>
                 <div class="text-3xl font-extrabold text-emerald-700 mt-1 tabular-nums">₹${earnings}</div>
-                <div class="text-xs text-zinc-500 mt-1">Tracked via Cashfree</div>
+                <div class="text-xs text-zinc-500 mt-1">Paid to <span class="font-mono text-zinc-700">${esc(user.upiId || 'your UPI ID')}</span></div>
               </div>
 
               <div class="surface-card p-5">
@@ -1138,11 +1151,12 @@
                                   <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold border ${meta.bg} ${meta.border} ${meta.text}">${meta.label}</span>
                                   ${b.isOverdue ? `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800">OVERDUE</span>` : ''}
                                 </div>
-                                <div class="text-xs text-zinc-600 mt-1">Requester: <strong>${esc(req.name)}</strong> (${esc(req.hostel)}, Room ${esc(req.roomNumber)})</div>
+                                <div class="text-xs text-zinc-600 mt-1">Requester: <strong>${esc(req.name)}</strong> (${esc(req.hostel)}${req.roomNumber ? `, Room ${esc(req.roomNumber)}` : ''})</div>
                                 <div class="text-xs text-zinc-600 mt-0.5">Contact: ${req.mobileNumber ? `<strong class="text-zinc-900 tabular-nums">${esc(req.mobileNumber)}</strong>` : `<em class="text-zinc-400">Hidden until you accept</em>`}</div>
                               </div>
                               <div class="text-right text-xs text-zinc-500 tabular-nums">
                                 <div>Cashfree: <strong class="text-emerald-700">${esc(b.paymentStatus)}</strong></div>
+                                <div>Payout: <strong class="${b.payoutStatus === 'PAID_OUT' ? 'text-emerald-700' : 'text-amber-700'}">${b.payoutStatus === 'PAID_OUT' ? 'Paid to UPI' : b.payoutStatus === 'REFUNDED' ? 'Refunded' : 'After confirmation'}</strong></div>
                                 ${b.expectedReturnDate ? `<div>Return by: ${new Date(b.expectedReturnDate).toLocaleDateString()}</div>` : ''}
                               </div>
                             </div>
@@ -1166,6 +1180,10 @@
       function renderAdminDashboard() {
         const pendingUsers = state.adminPendingUsers;
         const disputedCount = state.adminBookings.filter((b) => b.status === 'disputed').length;
+        const payoutQueue = state.adminBookings.filter(
+          (b) => b.paymentStatus === 'PAID' && b.status === 'confirmed'
+        );
+        const pendingPayoutCount = payoutQueue.filter((b) => b.payoutStatus !== 'PAID_OUT').length;
 
         const tabBtn = (id, label) => `
           <button data-admin-tab="${id}" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
@@ -1186,7 +1204,7 @@
                         <div>
                           <div class="font-bold text-zinc-900">${esc(u.name)} <span class="text-xs font-semibold text-[#be4016]">(${u.isCardHolder ? 'Card Holder' : 'Requester'})</span></div>
                           <div class="text-xs text-zinc-500 mt-0.5">${esc(u.email)} • Reg: ${esc(u.registrationNumber)} • ${esc(u.hostel)} Room ${esc(u.roomNumber)} • ${esc(u.mobileNumber)}</div>
-                          ${u.isCardHolder ? `<div class="text-xs text-zinc-500 mt-0.5">Card: ${esc(u.laundryCardNumber)} • Days: ${(u.depositDays || []).join(', ')}</div>` : ''}
+                          ${u.isCardHolder ? `<div class="text-xs text-zinc-500 mt-0.5">Card: ${esc(u.laundryCardNumber)} • UPI: <span class="font-mono text-zinc-800">${esc(u.upiId || 'N/A')}</span> • Days: ${(u.depositDays || []).join(', ')}</div>` : ''}
                         </div>
                         <div class="flex flex-wrap gap-2">
                           <button data-view-id="${u._id}" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">View ID Photo</button>
@@ -1196,6 +1214,46 @@
                       </div>
                     `
                     )
+                    .join('')}
+                </div>`;
+        } else if (state.adminTab === 'payouts') {
+          bodyHtml =
+            payoutQueue.length === 0
+              ? `<div class="surface-card p-8 text-center text-sm text-zinc-500">No confirmed bookings awaiting Card Holder UPI payout yet.</div>`
+              : `<div class="space-y-3">
+                  ${payoutQueue
+                    .map((b) => {
+                      const ch = b.cardHolder || {};
+                      const upi = ch.upiId || '';
+                      const amt = b.cardHolderEarning || b.clothCount * 8;
+                      const upiLink = upi
+                        ? `upi://pay?pa=${encodeURIComponent(upi)}&pn=${encodeURIComponent(ch.name || 'Card Holder')}&am=${amt}&cu=INR&tn=${encodeURIComponent('LaundryShare Payout ' + b.paymentOrderId)}`
+                        : '';
+                      const isPaidOut = b.payoutStatus === 'PAID_OUT';
+                      return `
+                        <div class="surface-card p-4 flex flex-wrap items-center justify-between gap-3">
+                          <div>
+                            <div class="flex flex-wrap items-center gap-2 tabular-nums">
+                              <span class="font-bold text-sm text-zinc-900">Pay ₹${amt} to ${esc(ch.name)}</span>
+                              <span class="px-2 py-0.5 rounded-full text-xs font-semibold border ${
+                                isPaidOut
+                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                  : 'bg-amber-50 border-amber-200 text-amber-800'
+                              }">${isPaidOut ? 'Paid Out' : 'Pending UPI'}</span>
+                            </div>
+                            <div class="text-xs text-zinc-600 mt-1">
+                              UPI ID: <strong class="font-mono text-zinc-900">${esc(upi || 'Missing UPI ID')}</strong> • ${esc(ch.hostel)} • ${b.clothCount} clothes (Your commission: ₹${b.clothCount * 2})
+                            </div>
+                            ${b.payoutReference ? `<div class="text-[11px] text-zinc-500 mt-0.5 font-mono">Ref: ${esc(b.payoutReference)}</div>` : ''}
+                          </div>
+                          <div class="flex flex-wrap gap-2">
+                            ${upi ? `<button data-copy-upi="${esc(upi)}" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Copy UPI</button>` : ''}
+                            ${!isPaidOut && upiLink ? `<a href="${upiLink}" class="btn-primary px-3 py-1.5 text-xs inline-flex items-center">Pay ₹${amt} via UPI</a>` : ''}
+                            ${!isPaidOut ? `<button data-open-payout="${b._id}" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer">Mark Paid</button>` : ''}
+                          </div>
+                        </div>
+                      `;
+                    })
                     .join('')}
                 </div>`;
         } else if (state.adminTab === 'bookings') {
@@ -1214,7 +1272,7 @@
                             <span class="font-bold text-sm text-zinc-900">${b.clothCount} clothes • ₹${b.totalAmount} (Fee: ₹${b.clothCount * 2})</span>
                             <span class="px-2 py-0.5 rounded-full text-xs font-semibold border ${meta.bg} ${meta.border} ${meta.text}">${meta.label}</span>
                           </div>
-                          <div class="text-xs text-zinc-500 mt-1">${esc(req.name)} (${esc(req.hostel)}, ${esc(req.mobileNumber)}) → ${esc(ch.name)} (${esc(ch.hostel)}, ${esc(ch.mobileNumber)})</div>
+                          <div class="text-xs text-zinc-500 mt-1">${esc(req.name)} (${esc(req.hostel)}, ${esc(req.mobileNumber)}) → ${esc(ch.name)} (${esc(ch.hostel)}, ${esc(ch.mobileNumber)}, UPI: <span class="font-mono">${esc(ch.upiId || 'N/A')}</span>)</div>
                           ${b.reportReason ? `<div class="text-xs text-red-700 font-medium mt-1">Dispute: ${esc(b.reportReason)}</div>` : ''}
                         </div>
                         ${
@@ -1239,7 +1297,7 @@
                 <div class="surface-card p-4 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span class="font-bold text-sm text-zinc-900">${esc(u.name)}</span>
-                    <span class="text-xs text-zinc-500 ml-1">${esc(u.email)} • ${esc(u.hostel)} • ${u.isAdmin ? 'Admin' : u.isCardHolder ? 'Card Holder' : 'Requester'} • Reports: ${u.reportCount}</span>
+                    <span class="text-xs text-zinc-500 ml-1">${esc(u.email)} • ${esc(u.hostel)} • ${u.isAdmin ? 'Admin' : u.isCardHolder ? `Card Holder (${esc(u.upiId || 'No UPI')})` : 'Requester'} • Reports: ${u.reportCount}</span>
                     ${u.isBanned ? `<span class="ml-2 px-2 py-0.5 rounded bg-red-100 text-red-800 text-[10px] font-bold">BANNED</span>` : ''}
                   </div>
                   ${
@@ -1260,17 +1318,17 @@
           <div class="fade-in space-y-5">
             <div>
               <h2 class="text-2xl font-extrabold text-zinc-900">Admin Control Center</h2>
-              <p class="text-sm text-zinc-500 mt-0.5">Auto-verified administrator: <span class="font-mono text-zinc-700">durgasravan21@gmail.com</span></p>
+              <p class="text-sm text-zinc-500 mt-0.5">Auto-verified administrator: <span class="font-mono text-zinc-700">durgasravan21@gmail.com</span> • ₹2/cloth commission settles directly in your Cashfree merchant account.</p>
             </div>
 
             <div class="grid grid-cols-2 md:grid-cols-4 gap-3 tabular-nums">
               <div class="surface-card p-4">
-                <div class="text-xs text-zinc-500">Platform Fees (₹2/cloth)</div>
+                <div class="text-xs text-zinc-500">Your Commission (₹2/cloth)</div>
                 <div class="text-2xl font-extrabold text-[#d94e1f] mt-1">₹${state.adminLedger.platformFees}</div>
               </div>
               <div class="surface-card p-4">
-                <div class="text-xs text-zinc-500">Holder Payouts (₹8/cloth)</div>
-                <div class="text-2xl font-extrabold text-emerald-700 mt-1">₹${state.adminLedger.holderPayouts}</div>
+                <div class="text-xs text-zinc-500">Pending Holder UPI Payouts</div>
+                <div class="text-2xl font-extrabold text-emerald-700 mt-1">₹${state.adminLedger.pendingPayoutsAmount || 0}</div>
               </div>
               <div class="surface-card p-4">
                 <div class="text-xs text-zinc-500">Pending Approvals</div>
@@ -1284,6 +1342,7 @@
 
             <div class="flex flex-wrap gap-2">
               ${tabBtn('pending', `Pending Users (${pendingUsers.length})`)}
+              ${tabBtn('payouts', `UPI Payouts (${pendingPayoutCount})`)}
               ${tabBtn('bookings', `All Bookings (${state.adminBookings.length})`)}
               ${tabBtn('users', `All Users (${state.adminUsers.length})`)}
             </div>
@@ -1610,6 +1669,57 @@
           return;
         }
 
+        if (btn.dataset.action === 'edit-upi') {
+          openModal(`
+            <div class="surface-card max-w-md w-full p-6 shadow-2xl fade-in">
+              <h3 class="text-lg font-extrabold text-zinc-900">Card Holder Payout UPI ID</h3>
+              <p class="text-xs text-zinc-500 mt-1">Your ₹8/cloth earnings will be sent to this UPI ID after receipt confirmation.</p>
+              <form id="upiForm" class="mt-4 space-y-3">
+                <input name="upiId" required value="${esc(state.user?.upiId || '')}" placeholder="student@okicici" class="w-full px-3.5 py-2.5 rounded-xl border border-[#e6e4df] text-sm font-mono focus:outline-none focus:border-[#d94e1f]"/>
+                <div class="flex justify-end gap-2">
+                  <button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">Cancel</button>
+                  <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">Save UPI ID</button>
+                </div>
+              </form>
+            </div>
+          `);
+          return;
+        }
+
+        if (btn.dataset.copyUpi) {
+          try {
+            await navigator.clipboard.writeText(btn.dataset.copyUpi);
+            showToast(`Copied UPI ID: ${btn.dataset.copyUpi}`, 'info');
+          } catch {
+            showToast(`UPI ID: ${btn.dataset.copyUpi}`, 'info');
+          }
+          return;
+        }
+
+        if (btn.dataset.openPayout) {
+          const b = state.adminBookings.find((x) => x._id === btn.dataset.openPayout);
+          if (!b) return;
+          const ch = b.cardHolder || {};
+          const amt = b.cardHolderEarning || b.clothCount * 8;
+          openModal(`
+            <div class="surface-card max-w-md w-full p-6 shadow-2xl fade-in">
+              <h3 class="text-lg font-extrabold text-zinc-900">Confirm Card Holder UPI Payout</h3>
+              <p class="text-xs text-zinc-500 mt-1">Paying <strong>₹${amt}</strong> to <strong>${esc(ch.name)}</strong> (<span class="font-mono">${esc(ch.upiId || 'N/A')}</span>)</p>
+              <form id="payoutForm" data-booking-id="${b._id}" class="mt-4 space-y-3">
+                <div>
+                  <label class="block text-xs font-semibold text-zinc-700 mb-1">UPI Transaction / UTR Reference (optional)</label>
+                  <input name="payoutReference" placeholder="e.g. 435190882134" class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm font-mono"/>
+                </div>
+                <div class="flex justify-end gap-2">
+                  <button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">Cancel</button>
+                  <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer">Mark ₹${amt} Paid Out</button>
+                </div>
+              </form>
+            </div>
+          `);
+          return;
+        }
+
         if (btn.dataset.resolveBooking) {
           try {
             await api(`/api/admin/bookings/${btn.dataset.resolveBooking}/resolve`, {
@@ -1701,6 +1811,7 @@
                 roomNumber: String(fd.get('roomNumber') || '').trim(),
                 isCardHolder: f.role === 'cardHolder',
                 laundryCardNumber: f.role === 'cardHolder' ? String(fd.get('laundryCardNumber') || '').trim() : '',
+                upiId: f.role === 'cardHolder' ? String(fd.get('upiId') || '').trim() : '',
                 depositDays: f.role === 'cardHolder' ? f.depositDays : [],
                 idCardPhoto: f.idCardPhoto,
                 firebaseIdToken: f.firebaseIdToken || undefined,
@@ -1710,6 +1821,42 @@
             state.user = res.user;
             state.activeView = defaultViewForUser(res.user);
             showToast(res.user.isAdmin ? 'Admin auto-verified!' : 'Registered! Awaiting admin approval.', 'info');
+            await refreshActiveViewData();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (e.target.id === 'upiForm') {
+          e.preventDefault();
+          const upiId = e.target.upiId.value.trim();
+          try {
+            const res = await api(`/api/users/${state.user._id}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ upiId }),
+            });
+            state.user = res.user;
+            closeModal();
+            showToast(`Saved Payout UPI ID: ${res.user.upiId}`);
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (e.target.id === 'payoutForm') {
+          e.preventDefault();
+          const bookingId = e.target.dataset.bookingId;
+          const payoutReference = e.target.payoutReference.value.trim();
+          try {
+            await api(`/api/admin/bookings/${bookingId}/payout`, {
+              method: 'PATCH',
+              body: JSON.stringify({ payoutReference }),
+            });
+            closeModal();
+            showToast('Card Holder UPI payout marked complete!');
             await refreshActiveViewData();
           } catch (err) {
             showToast(err.message, 'error');

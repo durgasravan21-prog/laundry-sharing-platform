@@ -26,6 +26,8 @@ const userSchema = new mongoose.Schema(
     },
     depositDaysLocked: { type: Boolean, default: false },
     laundryCardNumber: { type: String, default: '', trim: true },
+    upiId: { type: String, default: '', trim: true },
+    cashfreeVendorId: { type: String, default: '', trim: true },
     selfClothesToday: { type: Number, default: 0, min: 0, max: 9 },
     selfClothesDate: { type: String, default: '' },
     selfClothesLockedDate: { type: String, default: '' },
@@ -62,6 +64,13 @@ const bookingSchema = new mongoose.Schema(
     paymentStatus: { type: String, required: true, enum: ['PAID', 'REFUNDED'], default: 'PAID' },
     paymentId: { type: String, default: '' },
     refundId: { type: String, default: '' },
+    payoutStatus: {
+      type: String,
+      enum: ['PENDING', 'PAID_OUT', 'REFUNDED'],
+      default: 'PENDING',
+    },
+    payoutReference: { type: String, default: '' },
+    payoutPaidAt: { type: Date, default: null },
   },
   { timestamps: true }
 );

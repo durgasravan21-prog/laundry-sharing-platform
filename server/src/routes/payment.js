@@ -4,6 +4,7 @@ import { db } from '../db/store.js';
 import { requireAuth } from '../middleware/auth.js';
 import {
   createCashfreeOrder,
+  ensureCashfreeVendor,
   getCashfreeOrder,
   getCashfreeOrderPayments,
   verifyCashfreeWebhookSignature,
@@ -42,7 +43,7 @@ async function validateBookingEligibility(requester, cardHolderId, clothCount) {
   if (!Array.isArray(holder.depositDays) || !holder.depositDays.includes(todayWeekdayIST)) {
     return {
       status: 400,
-      error: `${holder.name} only deposits on ${holder.depositDays.join(', ')} (today is ${todayWeekdayIST} IST).`,
+      error: `This card holder only deposits on ${holder.depositDays.join(', ')} (today is ${todayWeekdayIST} IST).`,
     };
   }
 
@@ -50,7 +51,7 @@ async function validateBookingEligibility(requester, cardHolderId, clothCount) {
   if (count > stats.remainingSlots) {
     return {
       status: 400,
-      error: `Only ${stats.remainingSlots} slot(s) remaining for ${holder.name} today.`,
+      error: `Only ${stats.remainingSlots} slot(s) remaining for this card holder today.`,
     };
   }
 
@@ -68,6 +69,17 @@ router.post('/create-order', requireAuth, async (req, res) => {
     const amount = check.count * 10;
     const orderId = `ls_${String(check.holder._id).slice(-6)}_${Date.now()}`;
 
+    let orderSplits;
+    if (env.cashfreeEnableSplit && check.holder.upiId) {
+      const vendorId = await ensureCashfreeVendor(check.holder);
+      if (vendorId) {
+        if (!check.holder.cashfreeVendorId) {
+          await db.updateUserById(check.holder._id, { cashfreeVendorId: vendorId });
+        }
+        orderSplits = [{ vendor_id: vendorId, amount: check.count * 8 }];
+      }
+    }
+
     const cfOrder = await createCashfreeOrder({
       orderId,
       amount,
@@ -76,6 +88,7 @@ router.post('/create-order', requireAuth, async (req, res) => {
       customerEmail: req.user.email,
       customerPhone: req.user.mobileNumber,
       orderNote: `LaundryShare ${check.count} clothes (${req.user.hostel})`,
+      orderSplits,
     });
 
     return res.json({
@@ -129,6 +142,7 @@ router.post('/verify', requireAuth, async (req, res) => {
     const payments = await getCashfreeOrderPayments(cleanOrderId);
     const paidPayment = payments.find((p) => p.payment_status === 'SUCCESS') || payments[0];
 
+    const splitActive = Boolean(env.cashfreeEnableSplit && check.holder.cashfreeVendorId);
     const booking = await db.createBooking({
       requesterId: String(req.user._id),
       cardHolderId: String(check.holder._id),
@@ -149,6 +163,9 @@ router.post('/verify', requireAuth, async (req, res) => {
       paymentOrderId: cleanOrderId,
       paymentStatus: 'PAID',
       paymentId: paidPayment?.cf_payment_id ? String(paidPayment.cf_payment_id) : String(cfOrder.cf_order_id || ''),
+      payoutStatus: splitActive ? 'PAID_OUT' : 'PENDING',
+      payoutReference: splitActive ? 'CASHFREE_EASY_SPLIT' : '',
+      payoutPaidAt: splitActive ? new Date().toISOString() : null,
     });
 
     return res.status(201).json({

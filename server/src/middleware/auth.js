@@ -114,19 +114,46 @@ export async function verifyFirebaseIdToken(idToken) {
   return payload;
 }
 
-export function sanitizeUser(user, { includeIdPhoto = false, includeMobile = false } = {}) {
+export function sanitizeUser(
+  user,
+  { includeIdPhoto = false, includeMobile = false, includeIdentity = true, includeUpi = false } = {}
+) {
   if (!user) return null;
   const todayIST = getTodayIST();
   const sameDay = user.selfClothesDate === todayIST;
   const selfClothesToday = sameDay ? Number(user.selfClothesToday || 0) : 0;
   const selfClothesLocked = user.selfClothesLockedDate === todayIST;
 
+  if (!includeIdentity) {
+    return {
+      _id: String(user._id),
+      email: null,
+      name: 'Verified Card Holder',
+      registrationNumber: null,
+      roomNumber: null,
+      mobileNumber: null,
+      hostel: user.hostel,
+      isCardHolder: Boolean(user.isCardHolder),
+      isAdmin: false,
+      isBanned: false,
+      isVerified: Boolean(user.isVerified),
+      isAvailable: Boolean(user.isAvailable),
+      depositDays: Array.isArray(user.depositDays) ? user.depositDays : [],
+      depositDaysLocked: Boolean(user.depositDaysLocked),
+      laundryCardNumber: null,
+      selfClothesToday,
+      selfClothesDate: todayIST,
+      selfClothesLocked,
+      reportCount: Number(user.reportCount || 0),
+    };
+  }
+
   return {
     _id: String(user._id),
     email: user.email,
     name: user.name,
     registrationNumber: user.registrationNumber,
-    roomNumber: user.roomNumber,
+    roomNumber: includeMobile ? user.roomNumber : null,
     mobileNumber: includeMobile ? user.mobileNumber : null,
     hostel: user.hostel,
     isCardHolder: Boolean(user.isCardHolder),
@@ -136,7 +163,8 @@ export function sanitizeUser(user, { includeIdPhoto = false, includeMobile = fal
     isAvailable: Boolean(user.isAvailable),
     depositDays: Array.isArray(user.depositDays) ? user.depositDays : [],
     depositDaysLocked: Boolean(user.depositDaysLocked),
-    laundryCardNumber: user.laundryCardNumber || '',
+    laundryCardNumber: includeUpi ? user.laundryCardNumber || '' : '',
+    ...(includeUpi ? { upiId: user.upiId || '' } : {}),
     selfClothesToday,
     selfClothesDate: todayIST,
     selfClothesLocked,

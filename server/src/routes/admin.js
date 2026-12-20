@@ -12,7 +12,9 @@ router.get('/pending-users', async (_req, res) => {
   try {
     const users = await db.listUsers({ isVerified: false, isAdmin: false });
     return res.json({
-      users: users.map((u) => sanitizeUser(u, { includeIdPhoto: true, includeMobile: true })),
+      users: users.map((u) =>
+        sanitizeUser(u, { includeIdPhoto: true, includeMobile: true, includeUpi: true })
+      ),
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to load pending users.' });
@@ -23,7 +25,9 @@ router.get('/users', async (_req, res) => {
   try {
     const users = await db.listUsers();
     return res.json({
-      users: users.map((u) => sanitizeUser(u, { includeIdPhoto: true, includeMobile: true })),
+      users: users.map((u) =>
+        sanitizeUser(u, { includeIdPhoto: true, includeMobile: true, includeUpi: true })
+      ),
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to load users.' });
@@ -37,7 +41,7 @@ router.patch('/users/:id/verify', async (req, res) => {
 
     const updated = await db.updateUserById(user._id, { isVerified: true });
     return res.json({
-      user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true }),
+      user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeUpi: true }),
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to verify user.' });
@@ -55,7 +59,7 @@ router.patch('/users/:id/ban', async (req, res) => {
     const nextBan = typeof req.body?.isBanned === 'boolean' ? req.body.isBanned : !user.isBanned;
     const updated = await db.updateUserById(user._id, { isBanned: nextBan });
     return res.json({
-      user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true }),
+      user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeUpi: true }),
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to update ban status.' });
@@ -86,6 +90,12 @@ router.get('/bookings', async (req, res) => {
 
     const paid = bookings.filter((b) => b.paymentStatus === 'PAID');
     const totalClothes = paid.reduce((s, b) => s + Number(b.clothCount || 0), 0);
+    const pendingPayoutsAmount = paid
+      .filter((b) => b.status === 'confirmed' && b.payoutStatus !== 'PAID_OUT')
+      .reduce((s, b) => s + Number(b.cardHolderEarning || b.clothCount * 8), 0);
+    const paidOutAmount = paid
+      .filter((b) => b.payoutStatus === 'PAID_OUT')
+      .reduce((s, b) => s + Number(b.cardHolderEarning || b.clothCount * 8), 0);
 
     return res.json({
       bookings: formatted,
@@ -93,10 +103,35 @@ router.get('/bookings', async (req, res) => {
         totalClothes,
         platformFees: totalClothes * 2,
         holderPayouts: totalClothes * 8,
+        pendingPayoutsAmount,
+        paidOutAmount,
       },
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to load admin bookings.' });
+  }
+});
+
+router.patch('/bookings/:id/payout', async (req, res) => {
+  try {
+    const booking = await db.findBookingById(req.params.id);
+    if (!booking) return res.status(404).json({ error: 'Booking not found.' });
+    if (booking.paymentStatus !== 'PAID') {
+      return res.status(400).json({ error: 'Cannot settle payout for a refunded or unpaid booking.' });
+    }
+    if (booking.status !== 'confirmed') {
+      return res.status(400).json({ error: 'Payout can be settled after requester confirms receipt.' });
+    }
+
+    const payoutReference = String(req.body?.payoutReference || '').trim() || `UPI_${Date.now()}`;
+    const updated = await db.updateBookingById(booking._id, {
+      payoutStatus: 'PAID_OUT',
+      payoutReference,
+      payoutPaidAt: new Date().toISOString(),
+    });
+    return res.json({ booking: await formatBookingForViewer(updated, req.user) });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to mark payout sent.' });
   }
 });
 
@@ -128,6 +163,7 @@ router.patch('/bookings/:id/resolve', async (req, res) => {
         }
       }
       patch.paymentStatus = 'REFUNDED';
+      patch.payoutStatus = 'REFUNDED';
     }
 
     const updated = await db.updateBookingById(booking._id, patch);

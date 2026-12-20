@@ -1,5 +1,5 @@
 import express from 'express';
-import { getTodayIST, getWeekdayIST } from '../config/env.js';
+import { getTodayIST, getWeekdayIST, isValidUpiId } from '../config/env.js';
 import { db } from '../db/store.js';
 import { requireAuth, sanitizeUser } from '../middleware/auth.js';
 import { getCardHolderSlotStats } from '../services/slots.js';
@@ -21,7 +21,7 @@ router.get('/me', requireAuth, async (req, res) => {
 
     return res.json({
       user: {
-        ...sanitizeUser(req.user, { includeMobile: true }),
+        ...sanitizeUser(req.user, { includeMobile: true, includeUpi: true }),
         ...slotStats,
       },
     });
@@ -64,6 +64,18 @@ router.patch('/:id', requireAuth, async (req, res) => {
         return res.status(400).json({ error: 'Only Card Holders can toggle availability.' });
       }
       patch.isAvailable = body.isAvailable;
+    }
+
+    if (body.upiId !== undefined) {
+      if (!target.isCardHolder && !target.isAdmin) {
+        return res.status(400).json({ error: 'Only Card Holders or Admin can save a payout UPI ID.' });
+      }
+      const cleanUpi = String(body.upiId || '').trim();
+      if (!isValidUpiId(cleanUpi)) {
+        return res.status(400).json({ error: 'Enter a valid UPI ID (e.g. name@okicici).' });
+      }
+      patch.upiId = cleanUpi;
+      patch.cashfreeVendorId = ''; // reset cached vendor if UPI changes
     }
 
     if (body.selfClothesToday !== undefined || body.lockSelfClothesToday === true) {
@@ -109,7 +121,7 @@ router.patch('/:id', requireAuth, async (req, res) => {
 
     return res.json({
       user: {
-        ...sanitizeUser(updated, { includeMobile: true }),
+        ...sanitizeUser(updated, { includeMobile: true, includeUpi: true }),
         ...slotStats,
       },
     });
@@ -151,8 +163,14 @@ router.get('/card-holders', requireAuth, async (req, res) => {
       const stats = await getCardHolderSlotStats(holder);
       if (stats.remainingSlots <= 0) continue;
 
+      // Privacy invariant: hide personal identity, room, card number & phone before payment is done
       eligible.push({
-        ...sanitizeUser(holder, { includeMobile: false, includeIdPhoto: false }),
+        ...sanitizeUser(holder, {
+          includeIdentity: false,
+          includeMobile: false,
+          includeIdPhoto: false,
+          includeUpi: false,
+        }),
         ...stats,
       });
     }

@@ -57,12 +57,17 @@ export const env = {
     if (appId.startsWith('TEST')) return 'sandbox';
     return process.env.NODE_ENV === 'production' ? 'production' : 'sandbox';
   })(),
+  cashfreeEnableSplit: process.env.CASHFREE_ENABLE_SPLIT === 'true',
   authSecret: (process.env.AUTH_SECRET || '').trim() || ephemeralSecret,
   firebaseProjectId: (process.env.FIREBASE_PROJECT_ID || '').trim(),
   firebaseApiKey: (process.env.FIREBASE_API_KEY || '').trim(),
   firebaseAuthDomain: (process.env.FIREBASE_AUTH_DOMAIN || '').trim(),
   firebaseAppId: (process.env.FIREBASE_APP_ID || '').trim(),
 };
+
+export function isValidUpiId(upi) {
+  return /^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9.-]{2,}$/.test(String(upi || '').trim());
+}
 
 export function getTodayIST(date = new Date()) {
   return new Intl.DateTimeFormat('en-CA', {

@@ -7,6 +7,7 @@ import {
   env,
   getTodayIST,
   getWeekdayIST,
+  isValidUpiId,
 } from '../config/env.js';
 import { db } from '../db/store.js';
 import { sanitizeUser, signAuthToken, verifyFirebaseIdToken } from '../middleware/auth.js';
@@ -18,6 +19,7 @@ router.get('/config', (_req, res) => {
   res.json({
     cashfreeMode: env.cashfreeEnv,
     cashfreeConfigured: isCashfreeConfigured(),
+    cashfreeSplitEnabled: env.cashfreeEnableSplit,
     todayIST: getTodayIST(),
     todayWeekdayIST: getWeekdayIST(),
     firebase: env.firebaseProjectId
@@ -43,6 +45,7 @@ router.post('/register', async (req, res) => {
       roomNumber,
       isCardHolder,
       laundryCardNumber,
+      upiId,
       depositDays,
       idCardPhoto,
       firebaseIdToken,
@@ -61,7 +64,7 @@ router.post('/register', async (req, res) => {
     const cleanReg = String(registrationNumber || '').trim();
     const cleanMobile = String(mobileNumber || '').trim();
     const cleanRoom = String(roomNumber || '').trim();
-    const wantCardHolder = Boolean(isCardHolder);
+    const wantCardHolder = Boolean(isCardHolder) && cleanEmail !== ADMIN_EMAIL;
 
     if (!cleanEmail || !cleanName || !cleanReg || !cleanMobile || !cleanRoom) {
       return res.status(400).json({ error: 'All student registration fields are required.' });
@@ -80,10 +83,17 @@ router.post('/register', async (req, res) => {
 
     let cleanDepositDays = [];
     let cleanCardNumber = '';
+    let cleanUpiId = '';
     if (wantCardHolder) {
       cleanCardNumber = String(laundryCardNumber || '').trim();
       if (!cleanCardNumber) {
         return res.status(400).json({ error: 'Laundry card number is required for Card Holders.' });
+      }
+      cleanUpiId = String(upiId || '').trim();
+      if (!isValidUpiId(cleanUpiId)) {
+        return res.status(400).json({
+          error: 'A valid UPI ID (e.g. name@okicici) is required for Card Holder payouts.',
+        });
       }
       const uniqueDays = Array.from(new Set(Array.isArray(depositDays) ? depositDays : [])).filter(
         (d) => VALID_DAYS.includes(d)
@@ -101,7 +111,7 @@ router.post('/register', async (req, res) => {
 
     const passwordHash = password ? await bcrypt.hash(String(password), 10) : '';
 
-    // Never trust client-sent isAdmin/isVerified flags
+    // Never trust client-sent isAdmin/isVerified flags; derive strictly from ADMIN_EMAIL
     const user = await db.createUser({
       email: cleanEmail,
       passwordHash,
@@ -119,6 +129,7 @@ router.post('/register', async (req, res) => {
       depositDays: cleanDepositDays,
       depositDaysLocked: wantCardHolder,
       laundryCardNumber: cleanCardNumber,
+      upiId: cleanUpiId,
       selfClothesToday: 0,
       selfClothesDate: getTodayIST(),
       selfClothesLockedDate: '',
@@ -129,7 +140,7 @@ router.post('/register', async (req, res) => {
     const token = signAuthToken(user);
     return res.status(201).json({
       token,
-      user: sanitizeUser(user, { includeMobile: true }),
+      user: sanitizeUser(user, { includeMobile: true, includeUpi: true }),
     });
   } catch (err) {
     return res.status(err.status || 500).json({ error: err.message || 'Registration failed.' });
@@ -145,20 +156,59 @@ router.post('/login', async (req, res) => {
       if (!claims?.email) {
         return res.status(401).json({ error: 'Invalid Firebase ID token.' });
       }
-      const user = await db.findUserByEmail(claims.email);
-      if (!user) {
+      const cleanEmail = String(claims.email).trim().toLowerCase();
+      let user = await db.findUserByEmail(cleanEmail);
+
+      if (!user && cleanEmail === ADMIN_EMAIL) {
+        // Auto-provision admin account on first Google Sign-In
+        user = await db.createUser({
+          email: ADMIN_EMAIL,
+          passwordHash: '',
+          firebaseUid: claims.sub || '',
+          name: String(claims.name || 'Durga Sravan (Admin)').trim(),
+          registrationNumber: 'ADMIN-LPU',
+          mobileNumber: '9000000001',
+          hostel: 'BH-1',
+          roomNumber: 'HQ-01',
+          isCardHolder: false,
+          isAdmin: true,
+          isVerified: true,
+          isBanned: false,
+          isAvailable: false,
+          depositDays: [],
+          depositDaysLocked: false,
+          laundryCardNumber: '',
+          upiId: '',
+          selfClothesToday: 0,
+          selfClothesDate: getTodayIST(),
+          selfClothesLockedDate: '',
+          reportCount: 0,
+          idCardPhoto: '',
+        });
+      } else if (!user) {
         return res.status(404).json({
           needsRegistration: true,
-          email: claims.email,
+          email: cleanEmail,
           name: claims.name || '',
           error: 'New Google account detected — complete LPU registration.',
         });
+      } else if (cleanEmail === ADMIN_EMAIL && (!user.isAdmin || !user.isVerified || user.isCardHolder)) {
+        user = await db.updateUserById(user._id, {
+          isAdmin: true,
+          isVerified: true,
+          isCardHolder: false,
+          isBanned: false,
+        });
       }
+
       if (user.isBanned) {
         return res.status(403).json({ error: 'Your account has been suspended by the admin.' });
       }
       const token = signAuthToken(user);
-      return res.json({ token, user: sanitizeUser(user, { includeMobile: true }) });
+      return res.json({
+        token,
+        user: sanitizeUser(user, { includeMobile: true, includeUpi: true }),
+      });
     }
 
     const cleanEmail = String(email || '').trim().toLowerCase();
@@ -167,7 +217,7 @@ router.post('/login', async (req, res) => {
       return res.status(400).json({ error: 'Email and password are required.' });
     }
 
-    const user = await db.findUserByEmail(cleanEmail);
+    let user = await db.findUserByEmail(cleanEmail);
     if (!user || !user.passwordHash) {
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
@@ -176,6 +226,9 @@ router.post('/login', async (req, res) => {
     if (!matches) {
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
+    if (cleanEmail === ADMIN_EMAIL && (!user.isAdmin || !user.isVerified)) {
+      user = await db.updateUserById(user._id, { isAdmin: true, isVerified: true });
+    }
     if (user.isBanned) {
       return res.status(403).json({ error: 'Your account has been suspended by the admin.' });
     }
@@ -183,7 +236,7 @@ router.post('/login', async (req, res) => {
     const token = signAuthToken(user);
     return res.json({
       token,
-      user: sanitizeUser(user, { includeMobile: true }),
+      user: sanitizeUser(user, { includeMobile: true, includeUpi: true }),
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Login failed.' });

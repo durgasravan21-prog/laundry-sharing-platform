@@ -22,6 +22,45 @@ function buildHeaders() {
   };
 }
 
+export async function ensureCashfreeVendor(holder) {
+  if (!isCashfreeConfigured() || !holder?.upiId) return null;
+  if (holder.cashfreeVendorId) return holder.cashfreeVendorId;
+
+  const vendorId = `ls_v_${String(holder._id).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32)}`;
+  const phone = String(holder.mobileNumber || '9999999999').replace(/\D/g, '').slice(-10) || '9999999999';
+
+  const resp = await fetch(`${getCashfreeBaseUrl()}/easy-split/vendors`, {
+    method: 'POST',
+    headers: buildHeaders(),
+    body: JSON.stringify({
+      vendor_id: vendorId,
+      status: 'ACTIVE',
+      name: String(holder.name || 'Card Holder').slice(0, 100),
+      email: holder.email,
+      phone,
+      verify_account: false,
+      dashboard_access: false,
+      schedule_option: 1,
+      upi: {
+        vpa: holder.upiId,
+        account_holder: String(holder.name || 'Card Holder').slice(0, 100),
+      },
+      kyc_details: {
+        account_type: 'INDIVIDUAL',
+        business_type: 'Education',
+      },
+    }),
+  });
+
+  if (resp.ok || resp.status === 409) {
+    return vendorId;
+  }
+  const errData = await resp.json().catch(() => ({}));
+  const err = new Error(errData.message || `Cashfree Easy Split vendor setup failed (HTTP ${resp.status}).`);
+  err.status = 502;
+  throw err;
+}
+
 export async function createCashfreeOrder({
   orderId,
   amount,
@@ -30,6 +69,7 @@ export async function createCashfreeOrder({
   customerEmail,
   customerPhone,
   orderNote,
+  orderSplits,
 }) {
   if (!isCashfreeConfigured()) {
     const err = new Error(
@@ -52,6 +92,10 @@ export async function createCashfreeOrder({
     },
     order_note: orderNote || 'LaundryShare LPU cloth booking',
   };
+
+  if (Array.isArray(orderSplits) && orderSplits.length > 0) {
+    payload.order_splits = orderSplits;
+  }
 
   // Guardrail: Cashfree rejects http://localhost return_url; _modal checkout works without it.
   if (env.clientUrl && env.clientUrl.startsWith('https://')) {
