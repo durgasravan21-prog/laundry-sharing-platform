@@ -161,6 +161,9 @@
       const state = {
         token: localStorage.getItem(TOKEN_KEY) || '',
         config: {
+          serviceActive: true,
+          serviceMessage: 'Service has stopped. Will come back soon.',
+          hostels: [...LPU_HOSTELS],
           cashfreeMode: 'sandbox',
           cashfreeConfigured: false,
           todayIST: '',
@@ -182,6 +185,10 @@
         adminUsers: [],
         adminBookings: [],
         adminLedger: { totalClothes: 0, platformFees: 0, holderPayouts: 0, pendingPayoutsAmount: 0, paidOutAmount: 0 },
+        annualForm: {
+          depositDays: [],
+          idCardPhoto: '',
+        },
         registerForm: {
           role: 'requester',
           name: '',
@@ -198,6 +205,12 @@
           firebaseIdToken: '',
         },
       };
+
+      function getHostels() {
+        return Array.isArray(state.config.hostels) && state.config.hostels.length
+          ? state.config.hostels
+          : LPU_HOSTELS;
+      }
 
       function esc(str) {
         return String(str ?? '')
@@ -313,15 +326,23 @@
       }
 
       async function loadAdminData() {
-        const [pendingRes, usersRes, bookingsRes] = await Promise.all([
+        const [pendingRes, usersRes, bookingsRes, settingsRes] = await Promise.all([
           api('/api/admin/pending-users'),
           api('/api/admin/users'),
           api('/api/admin/bookings'),
+          api('/api/admin/settings'),
         ]);
         state.adminPendingUsers = pendingRes.users || [];
         state.adminUsers = usersRes.users || [];
         state.adminBookings = bookingsRes.bookings || [];
         state.adminLedger = bookingsRes.ledger || { totalClothes: 0, platformFees: 0, holderPayouts: 0 };
+        if (settingsRes?.settings) {
+          state.config.serviceActive = settingsRes.settings.serviceActive !== false;
+          state.config.serviceMessage = settingsRes.settings.serviceMessage || state.config.serviceMessage;
+          if (Array.isArray(settingsRes.settings.hostels) && settingsRes.settings.hostels.length) {
+            state.config.hostels = settingsRes.settings.hostels;
+          }
+        }
       }
 
       async function refreshActiveViewData({ clearPaymentError = true } = {}) {
@@ -787,7 +808,7 @@
                 <div>
                   <label class="block text-xs font-semibold text-zinc-700 mb-1">Hostel</label>
                   <select name="hostel" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white">
-                    ${LPU_HOSTELS.map((h) => `<option value="${h}" ${f.hostel === h ? 'selected' : ''}>${h}</option>`).join('')}
+                    ${getHostels().map((h) => `<option value="${h}" ${f.hostel === h ? 'selected' : ''}>${esc(h)}</option>`).join('')}
                   </select>
                 </div>
                 <div>
@@ -1289,22 +1310,111 @@
                   })
                   .join('')}
               </div>`;
+        } else if (state.adminTab === 'settings') {
+          const hostels = getHostels();
+          const active = state.config.serviceActive !== false;
+          bodyHtml = `
+            <div class="space-y-4">
+              <!-- Service On/Off Toggle -->
+              <div class="surface-card p-5 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div class="flex items-center gap-2">
+                      <h3 class="text-base font-bold text-zinc-900">Platform Service Status</h3>
+                      <span class="px-2.5 py-0.5 rounded-full text-xs font-bold border ${
+                        active
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                          : 'bg-red-50 border-red-200 text-red-800'
+                      }">${active ? 'SERVICE ON (LIVE)' : 'SERVICE STOPPED'}</span>
+                    </div>
+                    <p class="text-xs text-zinc-500 mt-0.5">When turned OFF, students see a maintenance screen ("${esc(state.config.serviceMessage)}") while Admin still has full access.</p>
+                  </div>
+                  <button data-action="toggle-service" class="px-4 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                    active ? 'bg-red-700 hover:bg-red-800 text-white' : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                  }">${active ? 'Turn Service OFF' : 'Turn Service ON'}</button>
+                </div>
+
+                <form id="serviceMsgForm" class="flex flex-wrap gap-2 pt-2 border-t border-[#e6e4df]">
+                  <input name="serviceMessage" value="${esc(state.config.serviceMessage)}" placeholder="Service has stopped. Will come back soon." class="flex-1 min-w-[220px] px-3 py-2 rounded-xl border border-[#e6e4df] text-xs"/>
+                  <button type="submit" class="btn-secondary px-3.5 py-2 text-xs cursor-pointer">Save Message</button>
+                </form>
+              </div>
+
+              <!-- Add / Manage Hostels -->
+              <div class="surface-card p-5 space-y-3">
+                <div>
+                  <h3 class="text-base font-bold text-zinc-900">Hostels in Dropdown (${hostels.length})</h3>
+                  <p class="text-xs text-zinc-500 mt-0.5">Any hostel added here immediately appears in Registration, Yearly Update, and Admin Reset dropdowns.</p>
+                </div>
+                <form id="addHostelForm" class="flex flex-wrap gap-2">
+                  <input name="hostel" required placeholder="e.g. BH-9 or GH-7" class="flex-1 min-w-[200px] px-3 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+                  <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">+ Add Hostel</button>
+                </form>
+                <div class="flex flex-wrap gap-2 pt-1">
+                  ${hostels
+                    .map(
+                      (h) => `
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#f9f8f6] border border-[#e6e4df] text-xs font-semibold text-zinc-800">
+                      ${esc(h)}
+                      <button type="button" data-remove-hostel="${esc(h)}" title="Remove hostel" class="text-zinc-400 hover:text-red-700 font-bold cursor-pointer">&times;</button>
+                    </span>
+                  `
+                    )
+                    .join('')}
+                </div>
+              </div>
+
+              <!-- New Academic Year Bulk Reset -->
+              <div class="surface-card p-5 space-y-3">
+                <div>
+                  <h3 class="text-base font-bold text-zinc-900">New Academic Year Reset (All Students)</h3>
+                  <p class="text-xs text-zinc-500 mt-0.5">Prompts students on next login to update their Hostel, Room No, Laundry Card No, 2 Deposit Days, and new Student ID Photo. <strong>Lifetime approvals stay saved</strong> until you remove or revoke them.</p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                  <button data-action="annual-bulk-reset" class="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold cursor-pointer">
+                    Start New Year Update for All Students
+                  </button>
+                </div>
+              </div>
+            </div>
+          `;
         } else {
           bodyHtml = `<div class="space-y-2.5">
             ${state.adminUsers
               .map(
                 (u) => `
-                <div class="surface-card p-4 flex flex-wrap items-center justify-between gap-2">
+                <div class="surface-card p-4 flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <span class="font-bold text-sm text-zinc-900">${esc(u.name)}</span>
-                    <span class="text-xs text-zinc-500 ml-1">${esc(u.email)} • ${esc(u.hostel)} • ${u.isAdmin ? 'Admin' : u.isCardHolder ? `Card Holder (${esc(u.upiId || 'No UPI')})` : 'Requester'} • Reports: ${u.reportCount}</span>
-                    ${u.isBanned ? `<span class="ml-2 px-2 py-0.5 rounded bg-red-100 text-red-800 text-[10px] font-bold">BANNED</span>` : ''}
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="font-bold text-sm text-zinc-900">${esc(u.name)}</span>
+                      ${
+                        u.isAdmin
+                          ? `<span class="px-2 py-0.5 rounded bg-[#fdf2ee] text-[#be4016] text-[10px] font-bold">ADMIN</span>`
+                          : u.isVerified
+                          ? `<span class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">APPROVED (LIFETIME)</span>`
+                          : `<span class="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">PENDING</span>`
+                      }
+                      ${u.needsAnnualUpdate ? `<span class="px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-800 text-[10px] font-bold">NEEDS YEAR UPDATE</span>` : ''}
+                      ${u.isBanned ? `<span class="px-2 py-0.5 rounded bg-red-100 text-red-800 text-[10px] font-bold">BANNED</span>` : ''}
+                    </div>
+                    <div class="text-xs text-zinc-500 mt-0.5">
+                      ${esc(u.email)} • ${esc(u.hostel)} Room ${esc(u.roomNumber)} • ${u.isAdmin ? 'Admin' : u.isCardHolder ? `Card Holder (${esc(u.laundryCardNumber)}, UPI: ${esc(u.upiId || 'No UPI')}, Days: ${(u.depositDays || []).join(', ')})` : 'Requester'} • Reports: ${u.reportCount}
+                    </div>
                   </div>
                   ${
                     !u.isAdmin
-                      ? `<button data-ban-user="${u._id}" class="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                          u.isBanned ? 'bg-emerald-700 text-white' : 'bg-red-700 text-white'
-                        }">${u.isBanned ? 'Unban' : 'Ban User'}</button>`
+                      ? `<div class="flex flex-wrap gap-1.5">
+                          <button data-open-user-reset="${u._id}" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Year Reset / Edit</button>
+                          ${
+                            u.isVerified
+                              ? `<button data-revoke-user="${u._id}" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Revoke</button>`
+                              : `<button data-approve-user="${u._id}" class="px-2.5 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-semibold cursor-pointer">Approve</button>`
+                          }
+                          <button data-ban-user="${u._id}" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                            u.isBanned ? 'bg-emerald-700 text-white' : 'bg-amber-700 text-white'
+                          }">${u.isBanned ? 'Unban' : 'Ban'}</button>
+                          <button data-delete-user="${u._id}" class="px-2.5 py-1.5 rounded-lg bg-red-700 text-white text-xs font-semibold cursor-pointer">Remove</button>
+                        </div>`
                       : ''
                   }
                 </div>
@@ -1316,9 +1426,16 @@
 
         return `
           <div class="fade-in space-y-5">
-            <div>
-              <h2 class="text-2xl font-extrabold text-zinc-900">Admin Control Center</h2>
-              <p class="text-sm text-zinc-500 mt-0.5">Auto-verified administrator: <span class="font-mono text-zinc-700">durgasravan21@gmail.com</span> • ₹2/cloth commission settles directly in your Cashfree merchant account.</p>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 class="text-2xl font-extrabold text-zinc-900">Admin Control Center</h2>
+                <p class="text-sm text-zinc-500 mt-0.5">Auto-verified administrator: <span class="font-mono text-zinc-700">durgasravan21@gmail.com</span> • ₹2/cloth commission settles directly in your Cashfree merchant account.</p>
+              </div>
+              <button data-action="toggle-service" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                state.config.serviceActive !== false
+                  ? 'bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+                  : 'bg-red-700 text-white hover:bg-red-800'
+              }">${state.config.serviceActive !== false ? 'Service: ON (Click to Stop)' : 'Service: STOPPED (Click to Resume)'}</button>
             </div>
 
             <div class="grid grid-cols-2 md:grid-cols-4 gap-3 tabular-nums">
@@ -1345,11 +1462,153 @@
               ${tabBtn('payouts', `UPI Payouts (${pendingPayoutCount})`)}
               ${tabBtn('bookings', `All Bookings (${state.adminBookings.length})`)}
               ${tabBtn('users', `All Users (${state.adminUsers.length})`)}
+              ${tabBtn('settings', `Service, Hostels & Year Reset`)}
             </div>
 
             ${bodyHtml}
           </div>
         `;
+      }
+
+      function renderServiceStopped() {
+        return `
+          <div class="max-w-lg mx-auto mt-10 surface-card p-8 text-center space-y-4 fade-in">
+            <div class="w-12 h-12 rounded-2xl bg-red-50 border border-red-200 text-red-700 flex items-center justify-center mx-auto">
+              <i data-lucide="pause-circle" class="w-6 h-6"></i>
+            </div>
+            <div class="inline-flex items-center px-3 py-1 rounded-full bg-red-50 border border-red-200 text-red-800 text-xs font-bold">
+              Service Paused
+            </div>
+            <h1 class="text-2xl font-extrabold text-zinc-900">${esc(state.config.serviceMessage || 'Service has stopped. Will come back soon.')}</h1>
+            <p class="text-sm text-zinc-500">LaundryShare bookings and new registrations are temporarily paused by the administrator. Your approved account and history remain safely saved.</p>
+            ${
+              !state.user
+                ? `<div class="pt-2"><button data-nav="login" class="btn-secondary px-4 py-2 text-xs cursor-pointer">Admin Sign In</button></div>`
+                : ''
+            }
+          </div>
+        `;
+      }
+
+      function renderAnnualUpdate() {
+        const user = state.user;
+        const days = state.annualForm.depositDays.length
+          ? state.annualForm.depositDays
+          : (user.depositDays || []);
+        return `
+          <div class="max-w-xl mx-auto surface-card p-7 fade-in">
+            <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-sky-50 border border-sky-200 text-sky-800 text-xs font-bold mb-3">
+              New Academic Year Update • Lifetime Approval Kept
+            </div>
+            <h2 class="text-xl font-extrabold text-zinc-900">Update Your Hostel, Room &amp; Student ID</h2>
+            <p class="text-sm text-zinc-500 mt-1 mb-5">Your lifetime approval remains active. Update your current year details below to continue.</p>
+
+            <form id="annualUpdateForm" class="space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-zinc-700 mb-1">Current Hostel</label>
+                  <select name="hostel" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white">
+                    ${getHostels().map((h) => `<option value="${h}" ${user.hostel === h ? 'selected' : ''}>${esc(h)}</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-zinc-700 mb-1">Current Room Number</label>
+                  <input name="roomNumber" required value="${esc(user.roomNumber)}" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+                </div>
+              </div>
+
+              ${
+                user.isCardHolder
+                  ? `
+                <div class="p-4 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] space-y-3">
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label class="block text-xs font-semibold text-zinc-700 mb-1">New Laundry Card Number</label>
+                      <input name="laundryCardNumber" required value="${esc(user.laundryCardNumber)}" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white"/>
+                    </div>
+                    <div>
+                      <label class="block text-xs font-semibold text-zinc-700 mb-1">Payout UPI ID</label>
+                      <input name="upiId" required value="${esc(user.upiId || '')}" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white"/>
+                    </div>
+                  </div>
+                  ${
+                    !user.depositDaysLocked
+                      ? `<div>
+                          <label class="block text-xs font-semibold text-zinc-700 mb-1.5">Pick 2 Deposit Days for This Year (${days.length}/2)</label>
+                          <div class="flex flex-wrap gap-1.5">
+                            ${VALID_DAYS.map((day) => {
+                              const sel = days.includes(day);
+                              return `<button type="button" data-annual-day="${day}" class="px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer ${
+                                sel ? 'bg-[#d94e1f] text-white border-[#d94e1f]' : 'bg-white text-zinc-700 border-[#e6e4df]'
+                              }">${day.slice(0, 3)}</button>`;
+                            }).join('')}
+                          </div>
+                        </div>`
+                      : `<div class="text-xs text-zinc-500">Deposit Days: <strong>${(user.depositDays || []).join(', ')}</strong> (locked)</div>`
+                  }
+                </div>
+              `
+                  : ''
+              }
+
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">New LPU Student ID Card Photo (Compressed)</label>
+                <input id="annualPhotoInput" type="file" accept="image/*" class="text-xs text-zinc-600"/>
+                ${state.annualForm.idCardPhoto ? `<img src="${state.annualForm.idCardPhoto}" alt="New ID Preview" class="mt-2.5 max-h-36 rounded-xl border border-[#e6e4df]"/>` : ''}
+              </div>
+
+              <button type="submit" class="btn-primary w-full py-2.5 text-sm cursor-pointer">Save New Year Details</button>
+            </form>
+          </div>
+        `;
+      }
+
+      function openUserResetModal(u) {
+        openModal(`
+          <div class="surface-card max-w-lg w-full p-6 shadow-2xl fade-in">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-lg font-extrabold text-zinc-900">Year Reset / Edit — ${esc(u.name)}</h3>
+              <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
+            </div>
+            <p class="text-xs text-zinc-500 mb-4">Update hostel, room, laundry number, or unlock deposit days &amp; ID photo for a new academic year without removing lifetime approval.</p>
+            <form id="userResetForm" data-user-id="${u._id}" class="space-y-3">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-zinc-700 mb-1">Hostel</label>
+                  <select name="hostel" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white">
+                    ${getHostels().map((h) => `<option value="${h}" ${u.hostel === h ? 'selected' : ''}>${esc(h)}</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-zinc-700 mb-1">Room Number</label>
+                  <input name="roomNumber" required value="${esc(u.roomNumber)}" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+                </div>
+              </div>
+              ${
+                u.isCardHolder
+                  ? `<div class="space-y-2.5 p-3.5 rounded-xl bg-[#f9f8f6] border border-[#e6e4df]">
+                      <div>
+                        <label class="block text-xs font-semibold text-zinc-700 mb-1">Laundry Card Number</label>
+                        <input name="laundryCardNumber" value="${esc(u.laundryCardNumber)}" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white"/>
+                      </div>
+                      <label class="flex items-center gap-2 text-xs font-medium text-zinc-700 cursor-pointer">
+                        <input type="checkbox" name="unlockDepositDays" ${!u.depositDaysLocked ? 'checked' : ''}/>
+                        <span>Unlock 2 Deposit Days so Card Holder can choose new days</span>
+                      </label>
+                    </div>`
+                  : ''
+              }
+              <label class="flex items-center gap-2 text-xs font-medium text-zinc-700 cursor-pointer">
+                <input type="checkbox" name="requireAnnualUpdate" checked/>
+                <span>Prompt student to upload new ID photo &amp; confirm yearly details</span>
+              </label>
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">Cancel</button>
+                <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">Save &amp; Apply Reset</button>
+              </div>
+            </form>
+          </div>
+        `);
       }
 
       function openProofUploadModal(bookingId, stage) {
@@ -1402,6 +1661,12 @@
           return;
         }
 
+        if (state.config.serviceActive === false && (!user || !user.isAdmin) && state.activeView !== 'login') {
+          main.innerHTML = renderServiceStopped();
+          if (window.lucide) window.lucide.createIcons();
+          return;
+        }
+
         if (!user) {
           if (state.activeView === 'login') main.innerHTML = renderLogin();
           else if (state.activeView === 'register') main.innerHTML = renderRegister();
@@ -1416,6 +1681,8 @@
           main.innerHTML = `<div class="max-w-md mx-auto mt-10 surface-card p-7 text-center"><h2 class="text-lg font-bold text-red-700">Account Suspended</h2><p class="text-sm text-zinc-500 mt-2">Contact the LaundryShare admin for review.</p></div>`;
         } else if (!user.isVerified && !user.isAdmin) {
           main.innerHTML = `<div class="max-w-md mx-auto mt-10 surface-card p-7 text-center"><span class="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">Pending Admin Verification</span><h2 class="text-lg font-bold text-zinc-900 mt-3">Waiting for Approval</h2><p class="text-sm text-zinc-500 mt-1">An admin will verify your LPU student ID shortly before you can browse or accept orders.</p></div>`;
+        } else if (user.needsAnnualUpdate && !user.isAdmin) {
+          main.innerHTML = renderAnnualUpdate();
         } else if (state.activeView === 'search') {
           main.innerHTML = renderSearchCardHolders();
         } else if (state.activeView === 'cardHolder') {
@@ -1720,6 +1987,80 @@
           return;
         }
 
+        if (btn.dataset.action === 'toggle-service') {
+          try {
+            const next = state.config.serviceActive === false;
+            const res = await api('/api/admin/settings', {
+              method: 'PATCH',
+              body: JSON.stringify({ serviceActive: next }),
+            });
+            state.config.serviceActive = res.settings.serviceActive !== false;
+            state.config.serviceMessage = res.settings.serviceMessage || state.config.serviceMessage;
+            showToast(state.config.serviceActive ? 'Service is now ON (Live).' : 'Service stopped for students.', 'info');
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (btn.dataset.removeHostel) {
+          try {
+            const res = await api(`/api/admin/hostels/${encodeURIComponent(btn.dataset.removeHostel)}`, {
+              method: 'DELETE',
+            });
+            state.config.hostels = res.hostels;
+            showToast(`Removed hostel "${btn.dataset.removeHostel}".`, 'info');
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (btn.dataset.action === 'annual-bulk-reset') {
+          try {
+            const res = await api('/api/admin/annual-reset', {
+              method: 'POST',
+              body: JSON.stringify({ unlockDepositDays: true, requireAnnualUpdate: true }),
+            });
+            showToast(`Annual update enabled for ${res.updatedCount} student(s). Lifetime approvals kept!`);
+            await refreshActiveViewData();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (btn.dataset.openUserReset) {
+          const u = state.adminUsers.find((x) => x._id === btn.dataset.openUserReset);
+          if (u) openUserResetModal(u);
+          return;
+        }
+
+        if (btn.dataset.revokeUser) {
+          try {
+            await api(`/api/admin/users/${btn.dataset.revokeUser}/revoke`, { method: 'PATCH' });
+            showToast('User approval revoked.', 'info');
+            await refreshActiveViewData();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (btn.dataset.annualDay) {
+          const day = btn.dataset.annualDay;
+          const base = state.annualForm.depositDays.length
+            ? state.annualForm.depositDays
+            : [...(state.user?.depositDays || [])];
+          if (base.includes(day)) state.annualForm.depositDays = base.filter((d) => d !== day);
+          else if (base.length < 2) state.annualForm.depositDays = [...base, day];
+          else showToast('Pick exactly 2 deposit days per week.', 'error');
+          render();
+          return;
+        }
+
         if (btn.dataset.resolveBooking) {
           try {
             await api(`/api/admin/bookings/${btn.dataset.resolveBooking}/resolve`, {
@@ -1746,6 +2087,15 @@
         if (e.target.id === 'regPhotoInput' && e.target.files?.[0]) {
           try {
             state.registerForm.idCardPhoto = await compressImageFile(e.target.files[0]);
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+        if (e.target.id === 'annualPhotoInput' && e.target.files?.[0]) {
+          try {
+            state.annualForm.idCardPhoto = await compressImageFile(e.target.files[0]);
             render();
           } catch (err) {
             showToast(err.message, 'error');
@@ -1807,7 +2157,7 @@
                 password: String(fd.get('password') || ''),
                 registrationNumber: String(fd.get('registrationNumber') || '').trim(),
                 mobileNumber: String(fd.get('mobileNumber') || '').trim(),
-                hostel: String(fd.get('hostel') || 'BH-1'),
+                hostel: String(fd.get('hostel') || getHostels()[0]),
                 roomNumber: String(fd.get('roomNumber') || '').trim(),
                 isCardHolder: f.role === 'cardHolder',
                 laundryCardNumber: f.role === 'cardHolder' ? String(fd.get('laundryCardNumber') || '').trim() : '',
@@ -1821,6 +2171,104 @@
             state.user = res.user;
             state.activeView = defaultViewForUser(res.user);
             showToast(res.user.isAdmin ? 'Admin auto-verified!' : 'Registered! Awaiting admin approval.', 'info');
+            await refreshActiveViewData();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (e.target.id === 'serviceMsgForm') {
+          e.preventDefault();
+          const serviceMessage = e.target.serviceMessage.value.trim();
+          try {
+            const res = await api('/api/admin/settings', {
+              method: 'PATCH',
+              body: JSON.stringify({ serviceMessage }),
+            });
+            state.config.serviceMessage = res.settings.serviceMessage;
+            showToast('Service notice message saved.');
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (e.target.id === 'addHostelForm') {
+          e.preventDefault();
+          const hostel = e.target.hostel.value.trim();
+          try {
+            const res = await api('/api/admin/hostels', {
+              method: 'POST',
+              body: JSON.stringify({ hostel }),
+            });
+            state.config.hostels = res.hostels;
+            showToast(`Added "${hostel}" to hostel dropdowns!`);
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (e.target.id === 'userResetForm') {
+          e.preventDefault();
+          const userId = e.target.dataset.userId;
+          const fd = new FormData(e.target);
+          try {
+            await api(`/api/admin/users/${userId}/reset-details`, {
+              method: 'PATCH',
+              body: JSON.stringify({
+                hostel: String(fd.get('hostel') || ''),
+                roomNumber: String(fd.get('roomNumber') || ''),
+                laundryCardNumber: fd.get('laundryCardNumber') !== null ? String(fd.get('laundryCardNumber') || '') : undefined,
+                unlockDepositDays: fd.get('unlockDepositDays') === 'on',
+                requireAnnualUpdate: fd.get('requireAnnualUpdate') === 'on',
+              }),
+            });
+            closeModal();
+            showToast('Student academic details updated!');
+            await refreshActiveViewData();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (e.target.id === 'annualUpdateForm') {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const u = state.user;
+          const body = {
+            hostel: String(fd.get('hostel') || u.hostel),
+            roomNumber: String(fd.get('roomNumber') || '').trim(),
+          };
+          if (state.annualForm.idCardPhoto) {
+            body.idCardPhoto = state.annualForm.idCardPhoto;
+          }
+          if (u.isCardHolder) {
+            body.laundryCardNumber = String(fd.get('laundryCardNumber') || '').trim();
+            body.upiId = String(fd.get('upiId') || '').trim();
+            if (!u.depositDaysLocked) {
+              const days = state.annualForm.depositDays.length
+                ? state.annualForm.depositDays
+                : (u.depositDays || []);
+              if (days.length !== 2) {
+                showToast('Pick exactly 2 deposit days.', 'error');
+                return;
+              }
+              body.depositDays = days;
+            }
+          }
+          try {
+            const res = await api(`/api/users/${u._id}/annual-update`, {
+              method: 'PATCH',
+              body: JSON.stringify(body),
+            });
+            state.user = res.user;
+            state.annualForm = { depositDays: [], idCardPhoto: '' };
+            showToast('Academic year details updated!');
             await refreshActiveViewData();
           } catch (err) {
             showToast(err.message, 'error');

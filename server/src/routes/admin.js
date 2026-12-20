@@ -1,4 +1,5 @@
 import express from 'express';
+import { LPU_HOSTELS, VALID_DAYS } from '../config/env.js';
 import { db } from '../db/store.js';
 import { requireAdmin, requireAuth, sanitizeUser } from '../middleware/auth.js';
 import { isCashfreeConfigured, refundCashfreeOrder } from '../services/cashfree.js';
@@ -7,6 +8,66 @@ import { formatBookingForViewer } from '../services/slots.js';
 const router = express.Router();
 
 router.use(requireAuth, requireAdmin);
+
+router.get('/settings', async (_req, res) => {
+  try {
+    const settings = await db.getSettings();
+    return res.json({ settings });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to load settings.' });
+  }
+});
+
+router.patch('/settings', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const patch = {};
+    if (typeof body.serviceActive === 'boolean') {
+      patch.serviceActive = body.serviceActive;
+    }
+    if (typeof body.serviceMessage === 'string' && body.serviceMessage.trim()) {
+      patch.serviceMessage = body.serviceMessage.trim();
+    }
+    const settings = await db.updateSettings(patch);
+    return res.json({ settings });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to update service settings.' });
+  }
+});
+
+router.post('/hostels', async (req, res) => {
+  try {
+    const name = String(req.body?.hostel || '').trim();
+    if (!name || name.length < 2 || name.length > 40) {
+      return res.status(400).json({ error: 'Hostel name must be between 2 and 40 characters.' });
+    }
+    const settings = await db.getSettings();
+    const current = Array.isArray(settings.hostels) && settings.hostels.length ? settings.hostels : [...LPU_HOSTELS];
+    if (current.some((h) => h.toLowerCase() === name.toLowerCase())) {
+      return res.status(409).json({ error: `Hostel "${name}" already exists.` });
+    }
+    const updated = await db.updateSettings({ hostels: [...current, name] });
+    return res.status(201).json({ hostels: updated.hostels, settings: updated });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to add hostel.' });
+  }
+});
+
+router.delete('/hostels/:name', async (req, res) => {
+  try {
+    const name = decodeURIComponent(String(req.params.name || '')).trim();
+    const settings = await db.getSettings();
+    const current = Array.isArray(settings.hostels) && settings.hostels.length ? settings.hostels : [...LPU_HOSTELS];
+    const next = current.filter((h) => h !== name);
+    if (next.length === 0) {
+      return res.status(400).json({ error: 'At least one hostel must remain configured.' });
+    }
+    const updated = await db.updateSettings({ hostels: next });
+    return res.json({ hostels: updated.hostels, settings: updated });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to remove hostel.' });
+  }
+});
 
 router.get('/pending-users', async (_req, res) => {
   try {
@@ -39,12 +100,104 @@ router.patch('/users/:id/verify', async (req, res) => {
     const user = await db.findUserById(req.params.id);
     if (!user) return res.status(404).json({ error: 'User not found.' });
 
+    // Lifetime approval saved permanently in DB until removed/revoked by admin
     const updated = await db.updateUserById(user._id, { isVerified: true });
     return res.json({
       user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeUpi: true }),
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to verify user.' });
+  }
+});
+
+router.patch('/users/:id/revoke', async (req, res) => {
+  try {
+    const user = await db.findUserById(req.params.id);
+    if (!user) return res.status(404).json({ error: 'User not found.' });
+    if (user.isAdmin) {
+      return res.status(400).json({ error: 'Cannot revoke admin verification.' });
+    }
+
+    const updated = await db.updateUserById(user._id, { isVerified: false });
+    return res.json({
+      user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeUpi: true }),
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to revoke approval.' });
+  }
+});
+
+router.patch('/users/:id/reset-details', async (req, res) => {
+  try {
+    const user = await db.findUserById(req.params.id);
+    if (!user) return res.status(404).json({ error: 'User not found.' });
+
+    const settings = await db.getSettings();
+    const validHostels =
+      Array.isArray(settings.hostels) && settings.hostels.length ? settings.hostels : LPU_HOSTELS;
+
+    const {
+      hostel,
+      roomNumber,
+      laundryCardNumber,
+      depositDays,
+      unlockDepositDays,
+      requireAnnualUpdate,
+      clearIdPhoto,
+    } = req.body || {};
+
+    const patch = {};
+    if (hostel !== undefined && hostel !== '') {
+      if (!validHostels.includes(hostel)) {
+        return res.status(400).json({ error: 'Select a valid hostel from configured list.' });
+      }
+      patch.hostel = hostel;
+    }
+    if (roomNumber !== undefined && String(roomNumber).trim()) {
+      patch.roomNumber = String(roomNumber).trim();
+    }
+    if (user.isCardHolder && laundryCardNumber !== undefined && String(laundryCardNumber).trim()) {
+      patch.laundryCardNumber = String(laundryCardNumber).trim();
+    }
+    if (user.isCardHolder && unlockDepositDays === true) {
+      patch.depositDaysLocked = false;
+    }
+    if (user.isCardHolder && Array.isArray(depositDays) && depositDays.length > 0) {
+      const uniqueDays = Array.from(new Set(depositDays)).filter((d) => VALID_DAYS.includes(d));
+      if (uniqueDays.length !== 2) {
+        return res.status(400).json({ error: 'Deposit days must be exactly 2 distinct weekdays.' });
+      }
+      patch.depositDays = uniqueDays;
+      patch.depositDaysLocked = unlockDepositDays === true ? false : true;
+    }
+    if (typeof requireAnnualUpdate === 'boolean') {
+      patch.needsAnnualUpdate = requireAnnualUpdate;
+    }
+    if (clearIdPhoto === true) {
+      patch.idCardPhoto = '';
+    }
+
+    const updated = await db.updateUserById(user._id, patch);
+    return res.json({
+      user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeUpi: true }),
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to reset user academic details.' });
+  }
+});
+
+router.post('/annual-reset', async (req, res) => {
+  try {
+    const { unlockDepositDays = true, requireAnnualUpdate = true } = req.body || {};
+    const patch = {};
+    if (unlockDepositDays) patch.depositDaysLocked = false;
+    if (requireAnnualUpdate) patch.needsAnnualUpdate = true;
+
+    // Preserves lifetime isVerified approvals for all students
+    const updatedCount = await db.bulkUpdateNonAdminUsers(patch);
+    return res.json({ updatedCount, patch });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to run annual academic reset.' });
   }
 });
 

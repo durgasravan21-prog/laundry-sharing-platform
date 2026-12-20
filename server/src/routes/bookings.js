@@ -1,7 +1,7 @@
 import express from 'express';
 import { getTodayIST, getWeekdayIST } from '../config/env.js';
 import { db } from '../db/store.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireServiceActive } from '../middleware/auth.js';
 import {
   getCashfreeOrder,
   getCashfreeOrderPayments,
@@ -13,7 +13,7 @@ import { formatBookingForViewer, getCardHolderSlotStats } from '../services/slot
 const router = express.Router();
 
 // Pay-first invariant: bookings are never created unpaid.
-router.post('/', requireAuth, async (req, res) => {
+router.post('/', requireAuth, requireServiceActive, async (req, res) => {
   try {
     const { cardHolderId, clothCount, paymentOrderId } = req.body || {};
     if (!req.user.isVerified && !req.user.isAdmin) {

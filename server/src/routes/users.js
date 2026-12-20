@@ -1,7 +1,7 @@
 import express from 'express';
-import { getTodayIST, getWeekdayIST, isValidUpiId } from '../config/env.js';
+import { LPU_HOSTELS, VALID_DAYS, getTodayIST, getWeekdayIST, isValidUpiId } from '../config/env.js';
 import { db } from '../db/store.js';
-import { requireAuth, sanitizeUser } from '../middleware/auth.js';
+import { requireAuth, requireServiceActive, sanitizeUser } from '../middleware/auth.js';
 import { getCardHolderSlotStats } from '../services/slots.js';
 
 const router = express.Router();
@@ -30,6 +30,94 @@ router.get('/me', requireAuth, async (req, res) => {
   }
 });
 
+router.patch('/:id/annual-update', requireAuth, requireServiceActive, async (req, res) => {
+  try {
+    const targetId = String(req.params.id);
+    if (String(req.user._id) !== targetId && req.user.isAdmin !== true) {
+      return res.status(403).json({ error: 'You can only update your own academic year details.' });
+    }
+
+    const target = await db.findUserById(targetId);
+    if (!target) return res.status(404).json({ error: 'User not found.' });
+
+    if (!target.needsAnnualUpdate && req.user.isAdmin !== true) {
+      return res.status(400).json({
+        error: 'Annual profile update has not been unlocked by the admin.',
+      });
+    }
+
+    const settings = await db.getSettings();
+    const validHostels =
+      Array.isArray(settings.hostels) && settings.hostels.length ? settings.hostels : LPU_HOSTELS;
+
+    const { hostel, roomNumber, laundryCardNumber, upiId, depositDays, idCardPhoto } = req.body || {};
+    const patch = { needsAnnualUpdate: false };
+
+    if (hostel !== undefined) {
+      if (!validHostels.includes(hostel)) {
+        return res.status(400).json({ error: 'Select a valid LPU hostel.' });
+      }
+      patch.hostel = hostel;
+    }
+
+    if (roomNumber !== undefined) {
+      const cleanRoom = String(roomNumber || '').trim();
+      if (!cleanRoom) return res.status(400).json({ error: 'Room number is required.' });
+      patch.roomNumber = cleanRoom;
+    }
+
+    if (target.isCardHolder) {
+      if (laundryCardNumber !== undefined) {
+        const cleanCard = String(laundryCardNumber || '').trim();
+        if (!cleanCard) return res.status(400).json({ error: 'Laundry card number is required.' });
+        patch.laundryCardNumber = cleanCard;
+      }
+      if (upiId !== undefined) {
+        const cleanUpi = String(upiId || '').trim();
+        if (!isValidUpiId(cleanUpi)) {
+          return res.status(400).json({ error: 'Enter a valid UPI ID (e.g. name@okicici).' });
+        }
+        patch.upiId = cleanUpi;
+        patch.cashfreeVendorId = '';
+      }
+      if (depositDays !== undefined) {
+        if (target.depositDaysLocked) {
+          return res.status(400).json({
+            error: 'Deposit days are locked. Ask the admin to unlock them for the new year.',
+          });
+        }
+        const uniqueDays = Array.from(new Set(Array.isArray(depositDays) ? depositDays : [])).filter(
+          (d) => VALID_DAYS.includes(d)
+        );
+        if (uniqueDays.length !== 2) {
+          return res.status(400).json({ error: 'Pick exactly 2 distinct deposit days.' });
+        }
+        patch.depositDays = uniqueDays;
+        patch.depositDaysLocked = true;
+      }
+    }
+
+    if (idCardPhoto) {
+      patch.idCardPhoto = String(idCardPhoto);
+    } else if (target.needsAnnualUpdate && !target.idCardPhoto) {
+      return res.status(400).json({ error: 'Please upload your new LPU student ID card photo.' });
+    }
+
+    // Lifetime approval invariant: never alter isVerified here
+    const updated = await db.updateUserById(target._id, patch);
+    const slotStats = updated.isCardHolder ? await getCardHolderSlotStats(updated) : {};
+
+    return res.json({
+      user: {
+        ...sanitizeUser(updated, { includeMobile: true, includeUpi: true }),
+        ...slotStats,
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to save annual update.' });
+  }
+});
+
 router.patch('/:id', requireAuth, async (req, res) => {
   try {
     const targetId = String(req.params.id);
@@ -52,7 +140,7 @@ router.patch('/:id', requireAuth, async (req, res) => {
         });
       }
       return res.status(400).json({
-        error: 'Deposit days can only be set during registration.',
+        error: 'Deposit days can only be set during registration or admin-unlocked annual update.',
       });
     }
 
@@ -130,7 +218,7 @@ router.patch('/:id', requireAuth, async (req, res) => {
   }
 });
 
-router.get('/card-holders', requireAuth, async (req, res) => {
+router.get('/card-holders', requireAuth, requireServiceActive, async (req, res) => {
   try {
     if (!req.user.isVerified && !req.user.isAdmin) {
       return res.status(403).json({ error: 'Account pending admin verification.' });

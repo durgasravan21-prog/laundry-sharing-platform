@@ -168,9 +168,26 @@ export function sanitizeUser(
     selfClothesToday,
     selfClothesDate: todayIST,
     selfClothesLocked,
+    needsAnnualUpdate: Boolean(user.needsAnnualUpdate),
     reportCount: Number(user.reportCount || 0),
     ...(includeIdPhoto ? { idCardPhoto: user.idCardPhoto || '' } : {}),
   };
+}
+
+export async function requireServiceActive(req, res, next) {
+  try {
+    if (req.user?.isAdmin === true) return next();
+    const settings = await db.getSettings();
+    if (!settings.serviceActive) {
+      return res.status(503).json({
+        serviceStopped: true,
+        error: settings.serviceMessage || 'Service has stopped. Will come back soon.',
+      });
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
 }
 
 export async function requireAuth(req, res, next) {

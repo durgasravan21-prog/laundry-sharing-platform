@@ -15,8 +15,12 @@ import { isCashfreeConfigured } from '../services/cashfree.js';
 
 const router = express.Router();
 
-router.get('/config', (_req, res) => {
+router.get('/config', async (_req, res) => {
+  const settings = await db.getSettings();
   res.json({
+    serviceActive: settings.serviceActive !== false,
+    serviceMessage: settings.serviceMessage || 'Service has stopped. Will come back soon.',
+    hostels: Array.isArray(settings.hostels) && settings.hostels.length ? settings.hostels : LPU_HOSTELS,
     cashfreeMode: env.cashfreeEnv,
     cashfreeConfigured: isCashfreeConfigured(),
     cashfreeSplitEnabled: env.cashfreeEnableSplit,
@@ -60,23 +64,33 @@ router.post('/register', async (req, res) => {
     }
 
     const cleanEmail = String(verifiedFirebase?.email || email || '').trim().toLowerCase();
+    const isAdmin = cleanEmail === ADMIN_EMAIL;
+    const settings = await db.getSettings();
+
+    if (!settings.serviceActive && !isAdmin) {
+      return res.status(503).json({
+        serviceStopped: true,
+        error: settings.serviceMessage || 'Service has stopped. Will come back soon.',
+      });
+    }
+
     const cleanName = String(name || verifiedFirebase?.name || '').trim();
     const cleanReg = String(registrationNumber || '').trim();
     const cleanMobile = String(mobileNumber || '').trim();
     const cleanRoom = String(roomNumber || '').trim();
-    const wantCardHolder = Boolean(isCardHolder) && cleanEmail !== ADMIN_EMAIL;
+    const wantCardHolder = Boolean(isCardHolder) && !isAdmin;
+    const validHostels = Array.isArray(settings.hostels) && settings.hostels.length ? settings.hostels : LPU_HOSTELS;
 
     if (!cleanEmail || !cleanName || !cleanReg || !cleanMobile || !cleanRoom) {
       return res.status(400).json({ error: 'All student registration fields are required.' });
     }
-    if (!LPU_HOSTELS.includes(hostel)) {
+    if (!validHostels.includes(hostel)) {
       return res.status(400).json({ error: 'Select a valid LPU hostel.' });
     }
     if (!verifiedFirebase && (!password || String(password).length < 6)) {
       return res.status(400).json({ error: 'Password must be at least 6 characters.' });
     }
 
-    const isAdmin = cleanEmail === ADMIN_EMAIL;
     if (!isAdmin && !idCardPhoto) {
       return res.status(400).json({ error: 'LPU student ID card photo is required.' });
     }

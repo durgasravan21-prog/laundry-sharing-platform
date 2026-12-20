@@ -1,13 +1,19 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
-import { env, getTodayIST } from '../config/env.js';
-import { BookingModel, UserModel } from './models.js';
+import { LPU_HOSTELS, env, getTodayIST } from '../config/env.js';
+import { BookingModel, SettingsModel, UserModel } from './models.js';
 
 let usingMongo = false;
 
 const memUsers = [];
 const memBookings = [];
+let memSettings = {
+  key: 'platform',
+  serviceActive: true,
+  serviceMessage: 'Service has stopped. Will come back soon.',
+  hostels: [...LPU_HOSTELS],
+};
 
 function newId(prefix) {
   return `${prefix}_${crypto.randomBytes(8).toString('hex')}`;
@@ -51,6 +57,46 @@ function clonePlain(doc) {
 export const db = {
   isMongo() {
     return usingMongo;
+  },
+
+  async getSettings() {
+    if (usingMongo) {
+      let doc = await SettingsModel.findOne({ key: 'platform' });
+      if (!doc) {
+        doc = await SettingsModel.create({
+          key: 'platform',
+          serviceActive: true,
+          serviceMessage: 'Service has stopped. Will come back soon.',
+          hostels: [...LPU_HOSTELS],
+        });
+      }
+      return clonePlain(doc);
+    }
+    return { ...memSettings, hostels: [...memSettings.hostels] };
+  },
+
+  async updateSettings(patch) {
+    if (usingMongo) {
+      let doc = await SettingsModel.findOne({ key: 'platform' });
+      if (!doc) {
+        doc = await SettingsModel.create({
+          key: 'platform',
+          serviceActive: true,
+          serviceMessage: 'Service has stopped. Will come back soon.',
+          hostels: [...LPU_HOSTELS],
+          ...patch,
+        });
+      } else {
+        doc = await SettingsModel.findOneAndUpdate(
+          { key: 'platform' },
+          { $set: patch },
+          { new: true }
+        );
+      }
+      return clonePlain(doc);
+    }
+    memSettings = { ...memSettings, ...patch };
+    return { ...memSettings, hostels: [...memSettings.hostels] };
   },
 
   async findUserByEmail(email) {
@@ -122,6 +168,7 @@ export const db = {
       selfClothesToday: 0,
       selfClothesDate: '',
       selfClothesLockedDate: '',
+      needsAnnualUpdate: false,
       reportCount: 0,
       idCardPhoto: '',
       ...data,
@@ -144,6 +191,22 @@ export const db = {
     if (idx === -1) return null;
     memUsers[idx] = { ...memUsers[idx], ...patch, updatedAt: new Date().toISOString() };
     return clonePlain(memUsers[idx]);
+  },
+
+  async bulkUpdateNonAdminUsers(patch) {
+    if (usingMongo) {
+      const res = await UserModel.updateMany({ isAdmin: { $ne: true } }, { $set: patch });
+      return res.modifiedCount || 0;
+    }
+    let count = 0;
+    const now = new Date().toISOString();
+    for (let i = 0; i < memUsers.length; i++) {
+      if (!memUsers[i].isAdmin) {
+        memUsers[i] = { ...memUsers[i], ...patch, updatedAt: now };
+        count++;
+      }
+    }
+    return count;
   },
 
   async deleteUserById(id) {
@@ -254,11 +317,12 @@ export const db = {
 };
 
 export async function seedInitialUsers() {
+  // Never overwrite or reset existing DB settings or users! Check-first only.
+  await db.getSettings();
+
   const todayIST = getTodayIST();
   const demoPassHash = await bcrypt.hash('demo123', 10);
 
-  // Keep only the single requester test account for Cashfree checkout testing;
-  // all other users & admin (durgasravan21@gmail.com) authenticate via real Google/Email registration.
   const testRequester = {
     email: 'demo.requester@test.com',
     passwordHash: demoPassHash,
@@ -278,6 +342,7 @@ export async function seedInitialUsers() {
     selfClothesToday: 0,
     selfClothesDate: todayIST,
     selfClothesLockedDate: '',
+    needsAnnualUpdate: false,
     idCardPhoto: SAMPLE_ID_PHOTO,
   };
 
@@ -291,9 +356,9 @@ export async function seedInitialUsers() {
 export async function initDatabase() {
   if (env.mongodbUri) {
     try {
-      await mongoose.connect(env.mongodbUri);
+      await mongoose.connect(env.mongodbUri, { serverSelectionTimeoutMS: 8000 });
       usingMongo = true;
-      console.log('Connected to MongoDB Atlas.');
+      console.log('Connected to MongoDB Atlas (persistent mode — no data will be reset across app updates).');
     } catch (err) {
       console.warn('MongoDB connection failed; falling back to in-memory store:', err.message);
       usingMongo = false;

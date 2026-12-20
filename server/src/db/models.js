@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { LPU_HOSTELS, VALID_DAYS } from '../config/env.js';
+import { VALID_DAYS } from '../config/env.js';
 
 const userSchema = new mongoose.Schema(
   {
@@ -10,7 +10,8 @@ const userSchema = new mongoose.Schema(
     registrationNumber: { type: String, required: true, trim: true },
     roomNumber: { type: String, required: true, trim: true },
     mobileNumber: { type: String, required: true, trim: true },
-    hostel: { type: String, required: true, enum: LPU_HOSTELS },
+    // Dynamic hostel string (validated against Settings.hostels in routes so Admin-added hostels work)
+    hostel: { type: String, required: true, trim: true },
     isCardHolder: { type: Boolean, default: false },
     isAdmin: { type: Boolean, default: false },
     isBanned: { type: Boolean, default: false },
@@ -31,17 +32,18 @@ const userSchema = new mongoose.Schema(
     selfClothesToday: { type: Number, default: 0, min: 0, max: 9 },
     selfClothesDate: { type: String, default: '' },
     selfClothesLockedDate: { type: String, default: '' },
+    needsAnnualUpdate: { type: Boolean, default: false },
     reportCount: { type: Number, default: 0 },
     idCardPhoto: { type: String, default: '' },
   },
-  { timestamps: true }
+  { timestamps: true, strict: false }
 );
 
 const bookingSchema = new mongoose.Schema(
   {
     requesterId: { type: String, required: true, index: true },
     cardHolderId: { type: String, required: true, index: true },
-    hostel: { type: String, required: true, enum: LPU_HOSTELS },
+    hostel: { type: String, required: true, trim: true },
     clothCount: { type: Number, required: true, min: 1, max: 9 },
     totalAmount: { type: Number, required: true },
     cardHolderEarning: { type: Number, required: true },
@@ -72,8 +74,22 @@ const bookingSchema = new mongoose.Schema(
     payoutReference: { type: String, default: '' },
     payoutPaidAt: { type: Date, default: null },
   },
+  { timestamps: true, strict: false }
+);
+
+const settingsSchema = new mongoose.Schema(
+  {
+    key: { type: String, required: true, unique: true, default: 'platform' },
+    serviceActive: { type: Boolean, default: true },
+    serviceMessage: {
+      type: String,
+      default: 'Service has stopped. Will come back soon.',
+    },
+    hostels: { type: [String], default: [] },
+  },
   { timestamps: true }
 );
 
 export const UserModel = mongoose.models.User || mongoose.model('User', userSchema);
 export const BookingModel = mongoose.models.Booking || mongoose.model('Booking', bookingSchema);
+export const SettingsModel = mongoose.models.Settings || mongoose.model('Settings', settingsSchema);

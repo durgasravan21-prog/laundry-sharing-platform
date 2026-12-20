@@ -1,7 +1,7 @@
 import express from 'express';
 import { env, getTodayIST, getWeekdayIST } from '../config/env.js';
 import { db } from '../db/store.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireServiceActive } from '../middleware/auth.js';
 import {
   createCashfreeOrder,
   ensureCashfreeVendor,
@@ -58,7 +58,7 @@ async function validateBookingEligibility(requester, cardHolderId, clothCount) {
   return { ok: true, holder, count, stats };
 }
 
-router.post('/create-order', requireAuth, async (req, res) => {
+router.post('/create-order', requireAuth, requireServiceActive, async (req, res) => {
   try {
     const { cardHolderId, clothCount } = req.body || {};
     const check = await validateBookingEligibility(req.user, cardHolderId, clothCount);
@@ -105,7 +105,7 @@ router.post('/create-order', requireAuth, async (req, res) => {
   }
 });
 
-router.post('/verify', requireAuth, async (req, res) => {
+router.post('/verify', requireAuth, requireServiceActive, async (req, res) => {
   try {
     const { orderId, cardHolderId, clothCount } = req.body || {};
     const cleanOrderId = String(orderId || '').trim();
