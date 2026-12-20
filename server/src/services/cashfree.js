@@ -70,6 +70,7 @@ export async function createCashfreeOrder({
   customerPhone,
   orderNote,
   orderSplits,
+  returnOrigin,
 }) {
   if (!isCashfreeConfigured()) {
     const err = new Error(
@@ -98,9 +99,15 @@ export async function createCashfreeOrder({
   }
 
   // Guardrail: Cashfree rejects http://localhost return_url; _modal checkout works without it.
-  if (env.clientUrl && env.clientUrl.startsWith('https://')) {
+  const baseReturnUrl =
+    returnOrigin && returnOrigin.startsWith('https://')
+      ? returnOrigin
+      : env.clientUrl && env.clientUrl.startsWith('https://')
+      ? env.clientUrl
+      : '';
+  if (baseReturnUrl) {
     payload.order_meta = {
-      return_url: `${env.clientUrl.replace(/\/$/, '')}/?order_id={order_id}`,
+      return_url: `${baseReturnUrl.replace(/\/$/, '')}/?order_id={order_id}`,
     };
   }
 

@@ -186,6 +186,10 @@
         adminBookings: [],
         adminLedger: { totalClothes: 0, platformFees: 0, holderPayouts: 0, pendingPayoutsAmount: 0, paidOutAmount: 0 },
         annualForm: {
+          hostel: '',
+          roomNumber: '',
+          laundryCardNumber: '',
+          upiId: '',
           depositDays: [],
           idCardPhoto: '',
         },
@@ -210,6 +214,37 @@
         return Array.isArray(state.config.hostels) && state.config.hostels.length
           ? state.config.hostels
           : LPU_HOSTELS;
+      }
+
+      function syncFormsFromDom() {
+        const regForm = document.getElementById('registerForm');
+        if (regForm) {
+          for (const field of [
+            'name',
+            'email',
+            'password',
+            'registrationNumber',
+            'mobileNumber',
+            'hostel',
+            'roomNumber',
+            'laundryCardNumber',
+            'upiId',
+          ]) {
+            const el = regForm.elements.namedItem(field);
+            if (el && typeof el.value === 'string') {
+              state.registerForm[field] = el.value;
+            }
+          }
+        }
+        const annForm = document.getElementById('annualUpdateForm');
+        if (annForm) {
+          for (const field of ['hostel', 'roomNumber', 'laundryCardNumber', 'upiId']) {
+            const el = annForm.elements.namedItem(field);
+            if (el && typeof el.value === 'string') {
+              state.annualForm[field] = el.value;
+            }
+          }
+        }
       }
 
       function esc(str) {
@@ -388,6 +423,32 @@
         render();
         await loadConfig();
         await refreshActiveViewData();
+
+        const params = new URLSearchParams(window.location.search);
+        const returnedOrderId = params.get('order_id');
+        const pendingRaw = sessionStorage.getItem('ls_pending_cf');
+        if (returnedOrderId && pendingRaw && state.token) {
+          try {
+            const pending = JSON.parse(pendingRaw);
+            if (pending.orderId === returnedOrderId) {
+              await api('/api/payment/cashfree/verify', {
+                method: 'POST',
+                body: JSON.stringify(pending),
+              });
+              sessionStorage.removeItem('ls_pending_cf');
+              window.history.replaceState({}, document.title, window.location.pathname);
+              showToast(`Paid ₹${pending.clothCount * 10} via Cashfree! Order placed.`);
+              state.activeView = 'requester';
+              await refreshActiveViewData();
+            }
+          } catch (err) {
+            sessionStorage.removeItem('ls_pending_cf');
+            window.history.replaceState({}, document.title, window.location.pathname);
+            state.paymentError = err.message || 'Cashfree verification failed.';
+            showToast(state.paymentError, 'error');
+            render();
+          }
+        }
       }
 
       async function handleGoogleSignIn() {
@@ -447,6 +508,11 @@
             throw new Error('Cashfree JS v3 SDK failed to load. Check internet connectivity.');
           }
 
+          sessionStorage.setItem(
+            'ls_pending_cf',
+            JSON.stringify({ orderId: order.orderId, cardHolderId: holderId, clothCount })
+          );
+
           const cashfree = window.Cashfree({ mode: order.mode || state.config.cashfreeMode || 'sandbox' });
           const result = await cashfree.checkout({
             paymentSessionId: order.paymentSessionId,
@@ -454,7 +520,13 @@
           });
 
           if (result && result.error) {
-            throw new Error(result.error.message || 'Cashfree checkout was cancelled or failed.');
+            const rawMsg = result.error.message || 'Cashfree checkout was cancelled or failed.';
+            if (/whitelist|enabled|approved|domain/i.test(rawMsg)) {
+              throw new Error(
+                `${rawMsg} — Add ${window.location.origin} in Cashfree Merchant Dashboard > Developers > Whitelisting.`
+              );
+            }
+            throw new Error(rawMsg);
           }
 
           await api('/api/payment/cashfree/verify', {
@@ -466,6 +538,7 @@
             }),
           });
 
+          sessionStorage.removeItem('ls_pending_cf');
           state.paymentError = '';
           state.payingHolderId = '';
           showToast(`Paid ₹${clothCount * 10} via Cashfree! Order placed.`);
@@ -473,6 +546,7 @@
           await refreshActiveViewData();
         } catch (err) {
           // Guardrail: keep error visibly rendered; never call loadHolders() inside catch
+          sessionStorage.removeItem('ls_pending_cf');
           state.payingHolderId = '';
           state.paymentError = err.message || 'Payment could not be completed.';
           showToast(state.paymentError, 'error');
@@ -1492,9 +1566,12 @@
 
       function renderAnnualUpdate() {
         const user = state.user;
-        const days = state.annualForm.depositDays.length
-          ? state.annualForm.depositDays
-          : (user.depositDays || []);
+        const af = state.annualForm;
+        const hostelVal = af.hostel || user.hostel;
+        const roomVal = af.roomNumber || user.roomNumber;
+        const cardVal = af.laundryCardNumber || user.laundryCardNumber;
+        const upiVal = af.upiId || user.upiId || '';
+        const days = af.depositDays.length ? af.depositDays : (user.depositDays || []);
         return `
           <div class="max-w-xl mx-auto surface-card p-7 fade-in">
             <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-sky-50 border border-sky-200 text-sky-800 text-xs font-bold mb-3">
@@ -1508,12 +1585,12 @@
                 <div>
                   <label class="block text-xs font-semibold text-zinc-700 mb-1">Current Hostel</label>
                   <select name="hostel" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white">
-                    ${getHostels().map((h) => `<option value="${h}" ${user.hostel === h ? 'selected' : ''}>${esc(h)}</option>`).join('')}
+                    ${getHostels().map((h) => `<option value="${h}" ${hostelVal === h ? 'selected' : ''}>${esc(h)}</option>`).join('')}
                   </select>
                 </div>
                 <div>
                   <label class="block text-xs font-semibold text-zinc-700 mb-1">Current Room Number</label>
-                  <input name="roomNumber" required value="${esc(user.roomNumber)}" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+                  <input name="roomNumber" required value="${esc(roomVal)}" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
                 </div>
               </div>
 
@@ -1524,11 +1601,11 @@
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label class="block text-xs font-semibold text-zinc-700 mb-1">New Laundry Card Number</label>
-                      <input name="laundryCardNumber" required value="${esc(user.laundryCardNumber)}" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white"/>
+                      <input name="laundryCardNumber" required value="${esc(cardVal)}" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white"/>
                     </div>
                     <div>
                       <label class="block text-xs font-semibold text-zinc-700 mb-1">Payout UPI ID</label>
-                      <input name="upiId" required value="${esc(user.upiId || '')}" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white"/>
+                      <input name="upiId" required value="${esc(upiVal)}" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white"/>
                     </div>
                   </div>
                   ${
@@ -1740,12 +1817,14 @@
         }
 
         if (btn.dataset.regRole) {
+          syncFormsFromDom();
           state.registerForm.role = btn.dataset.regRole;
           render();
           return;
         }
 
         if (btn.dataset.regDay) {
+          syncFormsFromDom();
           const day = btn.dataset.regDay;
           const days = state.registerForm.depositDays;
           if (days.includes(day)) state.registerForm.depositDays = days.filter((d) => d !== day);
@@ -2050,6 +2129,7 @@
         }
 
         if (btn.dataset.annualDay) {
+          syncFormsFromDom();
           const day = btn.dataset.annualDay;
           const base = state.annualForm.depositDays.length
             ? state.annualForm.depositDays
@@ -2078,7 +2158,16 @@
         if (btn.hasAttribute('data-close-modal')) closeModal();
       });
 
+      document.addEventListener('input', (e) => {
+        if (e.target.closest('#registerForm') || e.target.closest('#annualUpdateForm')) {
+          syncFormsFromDom();
+        }
+      });
+
       document.addEventListener('change', async (e) => {
+        if (e.target.closest('#registerForm') || e.target.closest('#annualUpdateForm')) {
+          syncFormsFromDom();
+        }
         if (e.target.dataset.clothSelect) {
           state.selectedClothes[e.target.dataset.clothSelect] = Number(e.target.value);
           render();
@@ -2086,6 +2175,7 @@
         }
         if (e.target.id === 'regPhotoInput' && e.target.files?.[0]) {
           try {
+            syncFormsFromDom();
             state.registerForm.idCardPhoto = await compressImageFile(e.target.files[0]);
             render();
           } catch (err) {
@@ -2095,6 +2185,7 @@
         }
         if (e.target.id === 'annualPhotoInput' && e.target.files?.[0]) {
           try {
+            syncFormsFromDom();
             state.annualForm.idCardPhoto = await compressImageFile(e.target.files[0]);
             render();
           } catch (err) {

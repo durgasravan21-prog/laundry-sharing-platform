@@ -80,6 +80,9 @@ router.post('/create-order', requireAuth, requireServiceActive, async (req, res)
       }
     }
 
+    const reqOrigin = String(req.headers.origin || '').trim();
+    const returnOrigin = reqOrigin.startsWith('https://') ? reqOrigin : '';
+
     const cfOrder = await createCashfreeOrder({
       orderId,
       amount,
@@ -89,6 +92,7 @@ router.post('/create-order', requireAuth, requireServiceActive, async (req, res)
       customerPhone: req.user.mobileNumber,
       orderNote: `LaundryShare ${check.count} clothes (${req.user.hostel})`,
       orderSplits,
+      returnOrigin,
     });
 
     return res.json({
