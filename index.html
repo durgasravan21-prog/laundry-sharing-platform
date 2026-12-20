@@ -399,22 +399,33 @@
       }
 
       async function api(path, options = {}) {
+        const method = (options.method || 'GET').toUpperCase();
+        const started = performance.now();
         const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
         if (state.token) {
           headers.Authorization = `Bearer ${state.token}`;
         }
-        const resp = await fetch(`${API_BASE}${path}`, {
-          ...options,
-          headers,
-        });
-        const data = await resp.json().catch(() => ({}));
-        if (!resp.ok) {
-          const err = new Error(data.error || `Request failed (${resp.status})`);
-          err.status = resp.status;
-          err.data = data;
-          throw err;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 15000);
+        try {
+          const resp = await fetch(`${API_BASE}${path}`, {
+            ...options,
+            headers,
+            signal: options.signal || controller.signal,
+          });
+          const ms = Math.round(performance.now() - started);
+          console.info(`[API] ${method} ${path} -> ${resp.status} (${ms}ms)`);
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok) {
+            const err = new Error(data.error || `Request failed (${resp.status})`);
+            err.status = resp.status;
+            err.data = data;
+            throw err;
+          }
+          return data;
+        } finally {
+          clearTimeout(timer);
         }
-        return data;
       }
 
       function compressImageFile(file, maxWidth = 900, quality = 0.75) {
@@ -513,42 +524,33 @@
       }
 
       async function loadAdminData() {
-        const [usersRes, bookingsRes, settingsRes, ticketsRes, feedbacksRes] = await Promise.all([
-          api('/api/admin/users'),
-          api('/api/admin/bookings'),
-          api('/api/admin/settings'),
-          api('/api/admin/tickets'),
-          api('/api/admin/feedbacks'),
-        ]);
-        const allUsers = usersRes.users || [];
+        const dash = await api('/api/admin/dashboard');
+        const allUsers = dash.users || [];
         state.adminUsers = allUsers;
         state.adminPendingUsers = allUsers.filter((u) => !u.isVerified && !u.isAdmin);
-        state.adminBookings = bookingsRes.bookings || [];
-        state.adminTickets = ticketsRes?.tickets || [];
-        state.adminFeedbacks = feedbacksRes?.feedbacks || [];
-        state.adminFeedbackMeta = {
-          total: feedbacksRes?.total || 0,
-          averageRating: feedbacksRes?.averageRating || 0,
-        };
-        state.adminLedger = bookingsRes.ledger || { totalClothes: 0, platformFees: 0, holderPayouts: 0, pendingPayoutsAmount: 0, paidOutAmount: 0, gatewayFeesCollected: 0 };
-        if (settingsRes?.settings) {
-          state.config.serviceActive = settingsRes.settings.serviceActive !== false;
-          state.config.serviceMessage = settingsRes.settings.serviceMessage || state.config.serviceMessage;
-          if (Array.isArray(settingsRes.settings.hostels) && settingsRes.settings.hostels.length) {
-            state.config.hostels = settingsRes.settings.hostels;
+        state.adminBookings = dash.bookings || [];
+        state.adminTickets = dash.tickets || [];
+        state.adminFeedbacks = dash.feedbacks || [];
+        state.adminFeedbackMeta = dash.feedbackMeta || { total: 0, averageRating: 0 };
+        state.adminLedger = dash.ledger || { totalClothes: 0, platformFees: 0, holderPayouts: 0, pendingPayoutsAmount: 0, paidOutAmount: 0, gatewayFeesCollected: 0 };
+        if (dash.settings) {
+          state.config.serviceActive = dash.settings.serviceActive !== false;
+          state.config.serviceMessage = dash.settings.serviceMessage || state.config.serviceMessage;
+          if (Array.isArray(dash.settings.hostels) && dash.settings.hostels.length) {
+            state.config.hostels = dash.settings.hostels;
           }
           state.config.fees = {
             customerGatewayFeePercent:
-              settingsRes.settings.customerGatewayFeePercent !== undefined
-                ? Number(settingsRes.settings.customerGatewayFeePercent)
+              dash.settings.customerGatewayFeePercent !== undefined
+                ? Number(dash.settings.customerGatewayFeePercent)
                 : getFeeRates().customerGatewayFeePercent,
             cardHolderFeePercent:
-              settingsRes.settings.cardHolderFeePercent !== undefined
-                ? Number(settingsRes.settings.cardHolderFeePercent)
+              dash.settings.cardHolderFeePercent !== undefined
+                ? Number(dash.settings.cardHolderFeePercent)
                 : getFeeRates().cardHolderFeePercent,
             gstPercent:
-              settingsRes.settings.gstPercent !== undefined
-                ? Number(settingsRes.settings.gstPercent)
+              dash.settings.gstPercent !== undefined
+                ? Number(dash.settings.gstPercent)
                 : getFeeRates().gstPercent,
           };
         }
@@ -563,21 +565,39 @@
           return;
         }
         try {
-          const meRes = await api('/api/users/me');
-          state.user = meRes.user;
-          setCachedUser(state.user);
-          if (state.activeView === 'home') {
-            state.activeView = defaultViewForUser(state.user);
-          }
-
-          if (state.user.isVerified && !state.user.isBanned && state.user.hasPassword) {
-            if (state.activeView === 'search') {
+          const cached = state.user;
+          const canParallelPrefetch = Boolean(cached && cached.isVerified && !cached.isBanned && cached.hasPassword);
+          if (canParallelPrefetch) {
+            const targetView = state.activeView === 'home' ? defaultViewForUser(cached) : state.activeView;
+            state.activeView = targetView;
+            const tasks = [api('/api/users/me')];
+            if (targetView === 'search') {
               if (clearPaymentError) state.paymentError = '';
-              await loadHolders();
-            } else if (state.activeView === 'admin' && state.user.isAdmin) {
-              await loadAdminData();
-            } else if (state.activeView === 'requester' || state.activeView === 'cardHolder') {
-              await Promise.all([loadBookings(), loadMyTickets()]);
+              tasks.push(loadHolders());
+            } else if (targetView === 'admin' && cached.isAdmin) {
+              tasks.push(loadAdminData());
+            } else if (targetView === 'requester' || targetView === 'cardHolder') {
+              tasks.push(loadBookings(), loadMyTickets());
+            }
+            const [meRes] = await Promise.all(tasks);
+            state.user = meRes.user;
+            setCachedUser(state.user);
+          } else {
+            const meRes = await api('/api/users/me');
+            state.user = meRes.user;
+            setCachedUser(state.user);
+            if (state.activeView === 'home') {
+              state.activeView = defaultViewForUser(state.user);
+            }
+            if (state.user.isVerified && !state.user.isBanned && state.user.hasPassword) {
+              if (state.activeView === 'search') {
+                if (clearPaymentError) state.paymentError = '';
+                await loadHolders();
+              } else if (state.activeView === 'admin' && state.user.isAdmin) {
+                await loadAdminData();
+              } else if (state.activeView === 'requester' || state.activeView === 'cardHolder') {
+                await Promise.all([loadBookings(), loadMyTickets()]);
+              }
             }
           }
         } catch (err) {
@@ -733,7 +753,7 @@
 
       async function handleGoogleSignIn() {
         if (!state.config.firebase || !state.config.firebase.apiKey) {
-          showToast('Configure FIREBASE_PROJECT_ID & FIREBASE_API_KEY in server environment variables for Google Sign-In.', 'error');
+          showToast('Google Sign-In is temporarily unavailable. Please sign in with Email & Password.', 'error');
           return;
         }
         try {

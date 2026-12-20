@@ -17,6 +17,90 @@ const router = express.Router();
 
 router.use(requireAuth, requireAdmin);
 
+function buildAdminLedger(bookings) {
+  const paid = bookings.filter((b) => b.paymentStatus === 'PAID');
+  const totalClothes = paid.reduce((s, b) => s + Number(b.clothCount || 0), 0);
+  const platformFees = roundMoney(
+    paid.reduce((s, b) => s + Number(b.platformFee !== undefined ? b.platformFee : Number(b.clothCount || 0) * 2), 0)
+  );
+  const holderPayouts = roundMoney(
+    paid.reduce(
+      (s, b) => s + Number(b.cardHolderEarning !== undefined ? b.cardHolderEarning : Number(b.clothCount || 0) * 8),
+      0
+    )
+  );
+  const pendingPayoutsAmount = roundMoney(
+    paid
+      .filter((b) => b.status === 'confirmed' && b.payoutStatus !== 'PAID_OUT')
+      .reduce(
+        (s, b) => s + Number(b.cardHolderEarning !== undefined ? b.cardHolderEarning : Number(b.clothCount || 0) * 8),
+        0
+      )
+  );
+  const paidOutAmount = roundMoney(
+    paid
+      .filter((b) => b.payoutStatus === 'PAID_OUT')
+      .reduce(
+        (s, b) => s + Number(b.cardHolderEarning !== undefined ? b.cardHolderEarning : Number(b.clothCount || 0) * 8),
+        0
+      )
+  );
+  const gatewayFeesCollected = roundMoney(
+    paid.reduce(
+      (s, b) =>
+        s +
+        Number(b.customerFee || 0) +
+        Number(b.customerGst || 0) +
+        Number(b.cardHolderFee || 0) +
+        Number(b.cardHolderGst || 0),
+      0
+    )
+  );
+  return {
+    totalClothes,
+    platformFees,
+    holderPayouts,
+    pendingPayoutsAmount,
+    paidOutAmount,
+    gatewayFeesCollected,
+  };
+}
+
+router.get('/dashboard', async (req, res) => {
+  try {
+    const [rawUsers, rawBookings, settings, tickets, feedbacks] = await Promise.all([
+      db.listUsers({}, '-idCardPhoto -passwordHash'),
+      db.listBookings(),
+      db.getSettings(),
+      db.listTickets(),
+      db.listFeedbacks(),
+    ]);
+
+    const users = rawUsers.map((u) =>
+      sanitizeUser(u, { includeIdPhoto: false, includeMobile: true, includeSensitiveProfile: true, includeUpi: true })
+    );
+    const bookings = await formatBookingsForViewer(rawBookings, req.user);
+    const ledger = buildAdminLedger(rawBookings);
+    const feedbackTotal = feedbacks.length;
+    const averageRating =
+      feedbackTotal > 0
+        ? Math.round((feedbacks.reduce((sum, f) => sum + Number(f.rating || 0), 0) / feedbackTotal) * 10) / 10
+        : 0;
+
+    return res.json({
+      users,
+      bookings,
+      ledger,
+      settings,
+      tickets,
+      feedbacks,
+      feedbackMeta: { total: feedbackTotal, averageRating },
+    });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to load admin dashboard.' });
+  }
+});
+
 router.get('/settings', async (_req, res) => {
   try {
     const settings = await db.getSettings();

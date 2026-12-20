@@ -28,7 +28,10 @@ router.post('/', requireAuth, requirePasswordSet, requireServiceActive, async (r
       });
     }
 
-    const existing = await db.findBookingByOrderId(cleanOrderId);
+    const [existing, paymentOrder] = await Promise.all([
+      db.findBookingByOrderId(cleanOrderId),
+      db.findPaymentOrderByOrderId(cleanOrderId),
+    ]);
     if (existing) {
       if (String(existing.requesterId) !== String(req.user._id) && !req.user.isAdmin) {
         return res.status(403).json({ error: 'Order belongs to another user.' });
@@ -36,7 +39,6 @@ router.post('/', requireAuth, requirePasswordSet, requireServiceActive, async (r
       return res.json({ booking: await formatBookingForViewer(existing, req.user) });
     }
 
-    const paymentOrder = await db.findPaymentOrderByOrderId(cleanOrderId);
     if (!paymentOrder) {
       return res.status(404).json({ error: 'Unknown payment order. Please initiate checkout again.' });
     }
@@ -44,7 +46,15 @@ router.post('/', requireAuth, requirePasswordSet, requireServiceActive, async (r
       return res.status(403).json({ error: 'Order belongs to another user.' });
     }
 
-    const holder = await db.findUserById(paymentOrder.cardHolderId);
+    const todayIST = getTodayIST();
+    const todayWeekdayIST = getWeekdayIST();
+    const [holder, todayBookings, cfOrder, payments] = await Promise.all([
+      db.findUserById(paymentOrder.cardHolderId),
+      db.listBookings({ cardHolderId: String(paymentOrder.cardHolderId), bookingDateIST: todayIST }),
+      getCashfreeOrder(cleanOrderId),
+      getCashfreeOrderPayments(cleanOrderId),
+    ]);
+
     if (!holder || !holder.isCardHolder || !holder.isVerified || holder.isBanned) {
       return res.status(404).json({ error: 'Verified card holder not found.' });
     }
@@ -58,17 +68,20 @@ router.post('/', requireAuth, requirePasswordSet, requireServiceActive, async (r
     }
 
     const count = Number(paymentOrder.clothCount);
-    const todayWeekdayIST = getWeekdayIST();
     if (!holder.depositDays.includes(todayWeekdayIST)) {
       return res.status(400).json({ error: 'Card holder is not scheduled for deposit today.' });
     }
 
-    const stats = await getCardHolderSlotStats(holder);
-    if (count > stats.remainingSlots) {
+    const bookedByOthersToday = todayBookings
+      .filter((b) => b.status !== 'cancelled')
+      .reduce((sum, b) => sum + Number(b.clothCount || 0), 0);
+    const selfClothesToday =
+      holder.selfClothesDate === todayIST ? Number(holder.selfClothesToday || 0) : 0;
+    const remainingSlots = Math.max(0, 9 - selfClothesToday - bookedByOthersToday);
+    if (count > remainingSlots) {
       return res.status(400).json({ error: 'Not enough slots remaining today.' });
     }
 
-    const cfOrder = await getCashfreeOrder(cleanOrderId);
     const paidOrderAmount = Number(cfOrder.order_amount || 0);
     if (cfOrder.order_status !== 'PAID') {
       await db.updatePaymentOrderByOrderId(cleanOrderId, { status: 'FAILED' });
@@ -90,7 +103,6 @@ router.post('/', requireAuth, requirePasswordSet, requireServiceActive, async (r
     if (cfOrder.customer_details?.customer_id && cfOrder.customer_details.customer_id !== expectedCustomerId) {
       return res.status(403).json({ error: 'Payment order does not belong to your account.' });
     }
-    const payments = await getCashfreeOrderPayments(cleanOrderId);
     const paidPayment = payments.find((p) => p.payment_status === 'SUCCESS') || payments[0];
 
     const booking = await db.createBooking({

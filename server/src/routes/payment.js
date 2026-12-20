@@ -29,7 +29,14 @@ async function validateBookingEligibility(requester, cardHolderId, clothCount) {
     return { status: 400, error: 'Cloth count must be an integer between 1 and 9.' };
   }
 
-  const holder = await db.findUserById(cardHolderId);
+  const todayIST = getTodayIST();
+  const todayWeekdayIST = getWeekdayIST();
+  const [holder, todayBookings, settings] = await Promise.all([
+    db.findUserById(cardHolderId),
+    db.listBookings({ cardHolderId: String(cardHolderId), bookingDateIST: todayIST }),
+    db.getSettings(),
+  ]);
+
   if (!holder || !holder.isCardHolder || !holder.isVerified || holder.isBanned) {
     return { status: 404, error: 'Verified card holder not found.' };
   }
@@ -49,7 +56,6 @@ async function validateBookingEligibility(requester, cardHolderId, clothCount) {
     return { status: 400, error: 'This card holder has paused availability.' };
   }
 
-  const todayWeekdayIST = getWeekdayIST();
   if (!Array.isArray(holder.depositDays) || !holder.depositDays.includes(todayWeekdayIST)) {
     return {
       status: 400,
@@ -57,7 +63,20 @@ async function validateBookingEligibility(requester, cardHolderId, clothCount) {
     };
   }
 
-  const stats = await getCardHolderSlotStats(holder);
+  const bookedByOthersToday = todayBookings
+    .filter((b) => b.status !== 'cancelled')
+    .reduce((sum, b) => sum + Number(b.clothCount || 0), 0);
+  const selfClothesToday =
+    holder.selfClothesDate === todayIST ? Number(holder.selfClothesToday || 0) : 0;
+  const stats = {
+    todayIST,
+    todayWeekdayIST,
+    selfClothesToday,
+    selfClothesLocked: holder.selfClothesLockedDate === todayIST,
+    bookedByOthersToday,
+    remainingSlots: Math.max(0, 9 - selfClothesToday - bookedByOthersToday),
+  };
+
   if (count > stats.remainingSlots) {
     return {
       status: 400,
@@ -65,7 +84,7 @@ async function validateBookingEligibility(requester, cardHolderId, clothCount) {
     };
   }
 
-  return { ok: true, holder, count, stats };
+  return { ok: true, holder, count, stats, settings };
 }
 
 router.post('/create-order', requireAuth, requirePasswordSet, requireServiceActive, async (req, res) => {
@@ -76,8 +95,7 @@ router.post('/create-order', requireAuth, requirePasswordSet, requireServiceActi
       return res.status(check.status).json({ error: check.error });
     }
 
-    const settings = await db.getSettings();
-    const pricing = calculateOrderPricing(check.count, settings);
+    const pricing = calculateOrderPricing(check.count, check.settings);
     const amount = pricing.totalAmount;
     const orderId = `ls_${String(check.holder._id).slice(-6)}_${Date.now()}`;
 
@@ -154,17 +172,17 @@ router.post('/verify', requireAuth, requirePasswordSet, requireServiceActive, as
       return res.status(400).json({ error: 'orderId is required.' });
     }
 
-    // Idempotent check
-    const existing = await db.findBookingByOrderId(cleanOrderId);
+    // Parallel idempotency & server PaymentOrder lookup
+    const [existing, paymentOrder] = await Promise.all([
+      db.findBookingByOrderId(cleanOrderId),
+      db.findPaymentOrderByOrderId(cleanOrderId),
+    ]);
     if (existing) {
       if (String(existing.requesterId) !== String(req.user._id) && !req.user.isAdmin) {
         return res.status(403).json({ error: 'Order belongs to another user.' });
       }
       return res.json({ booking: await formatBookingForViewer(existing, req.user) });
     }
-
-    // Strictly source cardHolderId, clothCount, and expectedAmount from server PaymentOrder record
-    const paymentOrder = await db.findPaymentOrderByOrderId(cleanOrderId);
     if (!paymentOrder) {
       return res.status(404).json({ error: 'Unknown payment order. Please initiate a new checkout.' });
     }
@@ -172,7 +190,12 @@ router.post('/verify', requireAuth, requirePasswordSet, requireServiceActive, as
       return res.status(403).json({ error: 'Order belongs to another user.' });
     }
 
-    const cfOrder = await getCashfreeOrder(cleanOrderId);
+    // Parallel Cashfree order & payments API calls
+    const [cfOrder, payments] = await Promise.all([
+      getCashfreeOrder(cleanOrderId),
+      getCashfreeOrderPayments(cleanOrderId),
+    ]);
+
     if (cfOrder.order_status !== 'PAID') {
       await db.updatePaymentOrderByOrderId(cleanOrderId, { status: 'FAILED' });
       return res.status(402).json({
@@ -210,7 +233,6 @@ router.post('/verify', requireAuth, requirePasswordSet, requireServiceActive, as
       return res.status(400).json({ error: 'Paid amount does not match booking total.' });
     }
 
-    const payments = await getCashfreeOrderPayments(cleanOrderId);
     const paidPayment = payments.find((p) => p.payment_status === 'SUCCESS') || payments[0];
     if (payments.length > 0 && paidPayment?.payment_status !== 'SUCCESS') {
       await db.updatePaymentOrderByOrderId(cleanOrderId, { status: 'FAILED' });

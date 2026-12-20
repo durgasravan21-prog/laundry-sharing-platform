@@ -112,6 +112,17 @@ app.get('/health', (_req, res) => {
   });
 });
 
+app.use('/api', (req, res, next) => {
+  const start = Date.now();
+  const pathUrl = req.originalUrl.split('?')[0];
+  console.log(`[API ->] ${req.method} ${pathUrl}`);
+  res.on('finish', () => {
+    const ms = Date.now() - start;
+    console.log(`[API <-] ${req.method} ${pathUrl} ${res.statusCode} (${ms}ms)`);
+  });
+  next();
+});
+
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
 app.use('/api/auth/reset-password-google', authLimiter);
@@ -177,11 +188,13 @@ app.use((err, _req, res, _next) => {
 
 initDatabase()
   .then(() => {
-    app.listen(env.port, () => {
+    const server = app.listen(env.port, () => {
       console.log(
         `LaundryShare server running on http://localhost:${env.port} (${db.isMongo() ? 'MongoDB' : 'In-Memory'} | Cashfree: ${env.cashfreeEnv}${isCashfreeConfigured() ? ' configured' : ' unconfigured'})`
       );
     });
+    server.keepAliveTimeout = 65000;
+    server.headersTimeout = 66000;
   })
   .catch((err) => {
     console.error('Failed to initialize database:', err);

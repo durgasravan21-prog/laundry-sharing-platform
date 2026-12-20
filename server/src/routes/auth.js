@@ -87,7 +87,10 @@ router.post('/register', async (req, res) => {
 
     const cleanEmail = String(verifiedFirebase?.email || email || '').trim().toLowerCase();
     const isAdmin = cleanEmail === ADMIN_EMAIL;
-    const settings = await db.getSettings();
+    const [settings, existing] = await Promise.all([
+      db.getSettings(),
+      db.findUserByEmail(cleanEmail),
+    ]);
 
     if (!settings.serviceActive && !isAdmin) {
       return res.status(503).json({
@@ -140,7 +143,6 @@ router.post('/register', async (req, res) => {
       cleanDepositDays = uniqueDays;
     }
 
-    const existing = await db.findUserByEmail(cleanEmail);
     if (existing) {
       return res.status(409).json({ error: 'An account with this email already exists.' });
     }
