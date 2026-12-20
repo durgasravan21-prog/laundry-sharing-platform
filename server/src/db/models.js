@@ -7,9 +7,9 @@ const userSchema = new mongoose.Schema(
     passwordHash: { type: String, default: '' },
     firebaseUid: { type: String, default: '' },
     name: { type: String, required: true, trim: true },
-    registrationNumber: { type: String, required: true, trim: true },
+    registrationNumber: { type: String, required: true, trim: true, uppercase: true, index: true },
     roomNumber: { type: String, required: true, trim: true },
-    mobileNumber: { type: String, required: true, trim: true },
+    mobileNumber: { type: String, required: true, trim: true, index: true },
     // Dynamic hostel string (validated against Settings.hostels in routes so Admin-added hostels work)
     hostel: { type: String, required: true, trim: true },
     isCardHolder: { type: Boolean, default: false },

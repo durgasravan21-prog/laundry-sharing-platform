@@ -80,6 +80,21 @@ export function isValidImageDataUrl(value) {
   );
 }
 
+export function normalizeEmail(value) {
+  return String(value || '').trim().toLowerCase();
+}
+
+export function normalizeMobileNumber(value) {
+  const digits = String(value || '').replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2);
+  if (digits.length === 11 && digits.startsWith('0')) return digits.slice(1);
+  return digits;
+}
+
+export function normalizeRegistrationNumber(value) {
+  return String(value || '').trim().replace(/\s+/g, '').toUpperCase();
+}
+
 export function getTodayIST(date = new Date()) {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Kolkata',

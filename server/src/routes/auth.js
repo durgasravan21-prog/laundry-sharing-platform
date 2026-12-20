@@ -10,6 +10,9 @@ import {
   getWeekdayIST,
   isValidImageDataUrl,
   isValidUpiId,
+  normalizeEmail,
+  normalizeMobileNumber,
+  normalizeRegistrationNumber,
 } from '../config/env.js';
 import { db } from '../db/store.js';
 import { requireAuth, sanitizeUser, signAuthToken, verifyFirebaseIdToken } from '../middleware/auth.js';
@@ -85,11 +88,20 @@ router.post('/register', async (req, res) => {
       }
     }
 
-    const cleanEmail = String(verifiedFirebase?.email || email || '').trim().toLowerCase();
+    const cleanEmail = normalizeEmail(verifiedFirebase?.email || email);
+    const cleanName = String(name || verifiedFirebase?.name || '').trim();
+    const cleanReg = normalizeRegistrationNumber(registrationNumber);
+    const cleanMobile = normalizeMobileNumber(mobileNumber);
+    const cleanRoom = String(roomNumber || '').trim();
     const isAdmin = cleanEmail === ADMIN_EMAIL;
-    const [settings, existing] = await Promise.all([
+
+    const [settings, conflict] = await Promise.all([
       db.getSettings(),
-      db.findUserByEmail(cleanEmail),
+      db.findUserConflict({
+        email: cleanEmail,
+        mobileNumber: cleanMobile,
+        registrationNumber: cleanReg,
+      }),
     ]);
 
     if (!settings.serviceActive && !isAdmin) {
@@ -99,15 +111,17 @@ router.post('/register', async (req, res) => {
       });
     }
 
-    const cleanName = String(name || verifiedFirebase?.name || '').trim();
-    const cleanReg = String(registrationNumber || '').trim();
-    const cleanMobile = String(mobileNumber || '').trim();
-    const cleanRoom = String(roomNumber || '').trim();
     const wantCardHolder = Boolean(isCardHolder) && !isAdmin;
     const validHostels = Array.isArray(settings.hostels) && settings.hostels.length ? settings.hostels : LPU_HOSTELS;
 
     if (!cleanEmail || !cleanName || !cleanReg || !cleanMobile || !cleanRoom) {
       return res.status(400).json({ error: 'All student registration fields are required.' });
+    }
+    if (!/^\d{10}$/.test(cleanMobile)) {
+      return res.status(400).json({ error: 'Enter a valid 10-digit mobile number.' });
+    }
+    if (cleanReg.length < 4) {
+      return res.status(400).json({ error: 'Enter a valid student registration number.' });
     }
     if (!validHostels.includes(hostel)) {
       return res.status(400).json({ error: 'Select a valid hostel.' });
@@ -143,8 +157,8 @@ router.post('/register', async (req, res) => {
       cleanDepositDays = uniqueDays;
     }
 
-    if (existing) {
-      return res.status(409).json({ error: 'An account with this email already exists.' });
+    if (conflict) {
+      return res.status(409).json({ error: conflict.message, field: conflict.field });
     }
 
     const passwordHash = await bcrypt.hash(String(password), 10);
@@ -181,7 +195,10 @@ router.post('/register', async (req, res) => {
       user: await buildAuthUserPayload(user),
     });
   } catch (err) {
-    return res.status(err.status || 500).json({ error: 'Registration failed.' });
+    if (err?.code === 11000) {
+      return res.status(409).json({ error: 'Email, mobile number, or registration number is already registered.' });
+    }
+    return res.status(err.status || 500).json({ error: err.status ? err.message : 'Registration failed.' });
   }
 });
 

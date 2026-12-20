@@ -1,7 +1,15 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
-import { DEFAULT_FEE_SETTINGS, LPU_HOSTELS, env, getTodayIST } from '../config/env.js';
+import {
+  DEFAULT_FEE_SETTINGS,
+  LPU_HOSTELS,
+  env,
+  getTodayIST,
+  normalizeEmail,
+  normalizeMobileNumber,
+  normalizeRegistrationNumber,
+} from '../config/env.js';
 import {
   BookingModel,
   FeedbackModel,
@@ -201,17 +209,77 @@ export const db = {
       .map(clonePlain);
   },
 
+  async findUserConflict({ email, mobileNumber, registrationNumber, excludeUserId } = {}) {
+    const cleanEmail = normalizeEmail(email);
+    const cleanMobile = normalizeMobileNumber(mobileNumber);
+    const cleanReg = normalizeRegistrationNumber(registrationNumber);
+    const exId = excludeUserId ? String(excludeUserId) : '';
+
+    let candidates = [];
+    if (usingMongo) {
+      const orConds = [];
+      if (cleanEmail) orConds.push({ email: cleanEmail });
+      if (cleanMobile) {
+        orConds.push({
+          mobileNumber: {
+            $in: [cleanMobile, `+91${cleanMobile}`, `91${cleanMobile}`, `0${cleanMobile}`],
+          },
+        });
+        if (/^\d{10}$/.test(cleanMobile)) {
+          orConds.push({ mobileNumber: { $regex: new RegExp(`(?:^|\\D)${cleanMobile}$`) } });
+        }
+      }
+      if (cleanReg) {
+        const escapedReg = cleanReg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        orConds.push({
+          registrationNumber: { $regex: new RegExp(`^\\s*${escapedReg}\\s*$`, 'i') },
+        });
+      }
+      if (orConds.length === 0) return null;
+      candidates = await UserModel.find({ $or: orConds }, 'email mobileNumber registrationNumber').lean();
+    } else {
+      candidates = memUsers;
+    }
+
+    for (const u of candidates) {
+      if (exId && String(u._id) === exId) continue;
+      if (cleanEmail && normalizeEmail(u.email) === cleanEmail) {
+        return { field: 'email', message: 'An account with this email already exists.' };
+      }
+      if (cleanMobile && normalizeMobileNumber(u.mobileNumber) === cleanMobile) {
+        return { field: 'mobileNumber', message: 'An account with this mobile number already exists.' };
+      }
+      if (cleanReg && normalizeRegistrationNumber(u.registrationNumber) === cleanReg) {
+        return { field: 'registrationNumber', message: 'An account with this registration number already exists.' };
+      }
+    }
+    return null;
+  },
+
   async createUser(data) {
-    const normalizedEmail = String(data.email || '').trim().toLowerCase();
-    const existing = await this.findUserByEmail(normalizedEmail);
-    if (existing) {
-      const err = new Error('An account with this email already exists.');
+    const normalizedEmail = normalizeEmail(data.email);
+    const normalizedMobile = normalizeMobileNumber(data.mobileNumber);
+    const normalizedReg = normalizeRegistrationNumber(data.registrationNumber);
+
+    const conflict = await this.findUserConflict({
+      email: normalizedEmail,
+      mobileNumber: normalizedMobile,
+      registrationNumber: normalizedReg,
+    });
+    if (conflict) {
+      const err = new Error(conflict.message);
       err.status = 409;
+      err.field = conflict.field;
       throw err;
     }
 
     if (usingMongo) {
-      const doc = await UserModel.create({ ...data, email: normalizedEmail });
+      const doc = await UserModel.create({
+        ...data,
+        email: normalizedEmail,
+        mobileNumber: normalizedMobile || String(data.mobileNumber || '').trim(),
+        registrationNumber: normalizedReg || String(data.registrationNumber || '').trim(),
+      });
       return clonePlain(doc);
     }
 
@@ -238,6 +306,8 @@ export const db = {
       idCardPhoto: '',
       ...data,
       email: normalizedEmail,
+      mobileNumber: normalizedMobile || String(data.mobileNumber || '').trim(),
+      registrationNumber: normalizedReg || String(data.registrationNumber || '').trim(),
       createdAt: now,
       updatedAt: now,
     };
