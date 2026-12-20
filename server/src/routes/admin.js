@@ -1,5 +1,11 @@
 import express from 'express';
-import { LPU_HOSTELS, VALID_DAYS } from '../config/env.js';
+import {
+  LPU_HOSTELS,
+  VALID_DAYS,
+  getSecondWeekdayIST,
+  getWeekdayIST,
+  isValidUpiId,
+} from '../config/env.js';
 import { db } from '../db/store.js';
 import { requireAdmin, requireAuth, sanitizeUser } from '../middleware/auth.js';
 import { isCashfreeConfigured, refundCashfreeOrder } from '../services/cashfree.js';
@@ -124,6 +130,73 @@ router.patch('/users/:id/revoke', async (req, res) => {
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to revoke approval.' });
+  }
+});
+
+router.patch('/users/:id/role', async (req, res) => {
+  try {
+    const user = await db.findUserById(req.params.id);
+    if (!user) return res.status(404).json({ error: 'User not found.' });
+    if (user.isAdmin) {
+      return res.status(400).json({ error: 'Cannot change role of an admin account.' });
+    }
+
+    const body = req.body || {};
+    const wantCardHolder = Boolean(body.isCardHolder);
+
+    if (!wantCardHolder) {
+      const updated = await db.updateUserById(user._id, {
+        isCardHolder: false,
+        isAvailable: false,
+      });
+      return res.json({
+        user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeUpi: true }),
+      });
+    }
+
+    const cleanCard = String(
+      body.laundryCardNumber !== undefined ? body.laundryCardNumber : user.laundryCardNumber || ''
+    ).trim();
+    if (!cleanCard) {
+      return res.status(400).json({ error: 'Laundry card number is required for Card Holders.' });
+    }
+
+    const rawUpi = body.upiId !== undefined ? String(body.upiId || '').trim() : String(user.upiId || '').trim();
+    if (rawUpi && !isValidUpiId(rawUpi)) {
+      return res.status(400).json({ error: 'Enter a valid UPI ID (e.g. name@okicici).' });
+    }
+
+    let nextDays = Array.isArray(user.depositDays) && user.depositDays.length === 2 ? user.depositDays : [];
+    if (Array.isArray(body.depositDays) && body.depositDays.length > 0) {
+      const uniqueDays = Array.from(new Set(body.depositDays)).filter((d) => VALID_DAYS.includes(d));
+      if (uniqueDays.length !== 2) {
+        return res.status(400).json({ error: 'Card Holders must have exactly 2 distinct deposit days.' });
+      }
+      nextDays = uniqueDays;
+    } else if (nextDays.length !== 2) {
+      nextDays = [getWeekdayIST(), getSecondWeekdayIST(3)];
+    }
+
+    const patch = {
+      isCardHolder: true,
+      isAvailable: typeof body.isAvailable === 'boolean' ? body.isAvailable : true,
+      laundryCardNumber: cleanCard,
+      depositDays: nextDays,
+      depositDaysLocked: true,
+    };
+    if (body.upiId !== undefined) {
+      patch.upiId = rawUpi;
+      if (rawUpi !== (user.upiId || '')) {
+        patch.cashfreeVendorId = '';
+      }
+    }
+
+    const updated = await db.updateUserById(user._id, patch);
+    return res.json({
+      user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeUpi: true }),
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to switch user role.' });
   }
 });
 
