@@ -1,8 +1,0 @@
-# Allow all robots
-User-agent: *
-Allow: /
-Disallow: /dashboard
-Disallow: /search
-
-# Sitemap
-Sitemap: https://laundry-sharing-platform-ghvkkkof9-durgasravan21-5868s-projects.vercel.app/sitemap.xml
