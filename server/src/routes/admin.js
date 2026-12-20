@@ -5,6 +5,7 @@ import {
   getSecondWeekdayIST,
   getWeekdayIST,
   isValidUpiId,
+  roundMoney,
 } from '../config/env.js';
 import { db } from '../db/store.js';
 import { requireAdmin, requireAuth, sanitizeUser } from '../middleware/auth.js';
@@ -33,6 +34,27 @@ router.patch('/settings', async (req, res) => {
     }
     if (typeof body.serviceMessage === 'string' && body.serviceMessage.trim()) {
       patch.serviceMessage = body.serviceMessage.trim();
+    }
+    if (body.customerGatewayFeePercent !== undefined) {
+      const val = Number(body.customerGatewayFeePercent);
+      if (Number.isNaN(val) || val < 0 || val > 15) {
+        return res.status(400).json({ error: 'Customer gateway fee % must be between 0 and 15.' });
+      }
+      patch.customerGatewayFeePercent = roundMoney(val);
+    }
+    if (body.cardHolderFeePercent !== undefined) {
+      const val = Number(body.cardHolderFeePercent);
+      if (Number.isNaN(val) || val < 0 || val > 15) {
+        return res.status(400).json({ error: 'Card holder fee % must be between 0 and 15.' });
+      }
+      patch.cardHolderFeePercent = roundMoney(val);
+    }
+    if (body.gstPercent !== undefined) {
+      const val = Number(body.gstPercent);
+      if (Number.isNaN(val) || val < 0 || val > 28) {
+        return res.status(400).json({ error: 'GST % must be between 0 and 28.' });
+      }
+      patch.gstPercent = roundMoney(val);
     }
     const settings = await db.updateSettings(patch);
     return res.json({ settings });
@@ -316,21 +338,52 @@ router.get('/bookings', async (req, res) => {
 
     const paid = bookings.filter((b) => b.paymentStatus === 'PAID');
     const totalClothes = paid.reduce((s, b) => s + Number(b.clothCount || 0), 0);
-    const pendingPayoutsAmount = paid
-      .filter((b) => b.status === 'confirmed' && b.payoutStatus !== 'PAID_OUT')
-      .reduce((s, b) => s + Number(b.cardHolderEarning || b.clothCount * 8), 0);
-    const paidOutAmount = paid
-      .filter((b) => b.payoutStatus === 'PAID_OUT')
-      .reduce((s, b) => s + Number(b.cardHolderEarning || b.clothCount * 8), 0);
+    const platformFees = roundMoney(
+      paid.reduce((s, b) => s + Number(b.platformFee !== undefined ? b.platformFee : Number(b.clothCount || 0) * 2), 0)
+    );
+    const holderPayouts = roundMoney(
+      paid.reduce(
+        (s, b) => s + Number(b.cardHolderEarning !== undefined ? b.cardHolderEarning : Number(b.clothCount || 0) * 8),
+        0
+      )
+    );
+    const pendingPayoutsAmount = roundMoney(
+      paid
+        .filter((b) => b.status === 'confirmed' && b.payoutStatus !== 'PAID_OUT')
+        .reduce(
+          (s, b) => s + Number(b.cardHolderEarning !== undefined ? b.cardHolderEarning : Number(b.clothCount || 0) * 8),
+          0
+        )
+    );
+    const paidOutAmount = roundMoney(
+      paid
+        .filter((b) => b.payoutStatus === 'PAID_OUT')
+        .reduce(
+          (s, b) => s + Number(b.cardHolderEarning !== undefined ? b.cardHolderEarning : Number(b.clothCount || 0) * 8),
+          0
+        )
+    );
+    const gatewayFeesCollected = roundMoney(
+      paid.reduce(
+        (s, b) =>
+          s +
+          Number(b.customerFee || 0) +
+          Number(b.customerGst || 0) +
+          Number(b.cardHolderFee || 0) +
+          Number(b.cardHolderGst || 0),
+        0
+      )
+    );
 
     return res.json({
       bookings: formatted,
       ledger: {
         totalClothes,
-        platformFees: totalClothes * 2,
-        holderPayouts: totalClothes * 8,
+        platformFees,
+        holderPayouts,
         pendingPayoutsAmount,
         paidOutAmount,
+        gatewayFeesCollected,
       },
     });
   } catch (err) {

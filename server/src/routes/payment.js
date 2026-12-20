@@ -1,5 +1,5 @@
 import express from 'express';
-import { env, getTodayIST, getWeekdayIST } from '../config/env.js';
+import { calculateOrderPricing, env, getTodayIST, getWeekdayIST } from '../config/env.js';
 import { db } from '../db/store.js';
 import { requireAuth, requireServiceActive } from '../middleware/auth.js';
 import {
@@ -66,7 +66,9 @@ router.post('/create-order', requireAuth, requireServiceActive, async (req, res)
       return res.status(check.status).json({ error: check.error });
     }
 
-    const amount = check.count * 10;
+    const settings = await db.getSettings();
+    const pricing = calculateOrderPricing(check.count, settings);
+    const amount = pricing.totalAmount;
     const orderId = `ls_${String(check.holder._id).slice(-6)}_${Date.now()}`;
 
     let orderSplits;
@@ -76,7 +78,7 @@ router.post('/create-order', requireAuth, requireServiceActive, async (req, res)
         if (!check.holder.cashfreeVendorId) {
           await db.updateUserById(check.holder._id, { cashfreeVendorId: vendorId });
         }
-        orderSplits = [{ vendor_id: vendorId, amount: check.count * 8 }];
+        orderSplits = [{ vendor_id: vendorId, amount: pricing.cardHolderEarning }];
       }
     }
 
@@ -90,7 +92,7 @@ router.post('/create-order', requireAuth, requireServiceActive, async (req, res)
       customerName: req.user.name,
       customerEmail: req.user.email,
       customerPhone: req.user.mobileNumber,
-      orderNote: `LaundryShare ${check.count} clothes (${req.user.hostel})`,
+      orderNote: `LaundryShare ${check.count} clothes + fee/GST (${req.user.hostel})`,
       orderSplits,
       returnOrigin,
     });
@@ -99,6 +101,7 @@ router.post('/create-order', requireAuth, requireServiceActive, async (req, res)
       orderId: cfOrder.order_id || orderId,
       paymentSessionId: cfOrder.payment_session_id,
       amount,
+      pricing,
       clothCount: check.count,
       mode: env.cashfreeEnv,
     });
@@ -138,8 +141,10 @@ router.post('/verify', requireAuth, requireServiceActive, async (req, res) => {
       });
     }
 
-    const expectedAmount = check.count * 10;
-    if (Number(cfOrder.order_amount) < expectedAmount) {
+    const settings = await db.getSettings();
+    const pricing = calculateOrderPricing(check.count, settings);
+    const paidOrderAmount = Number(cfOrder.order_amount || 0);
+    if (paidOrderAmount + 0.01 < pricing.totalAmount) {
       return res.status(400).json({ error: 'Paid amount does not match booking total.' });
     }
 
@@ -152,9 +157,15 @@ router.post('/verify', requireAuth, requireServiceActive, async (req, res) => {
       cardHolderId: String(check.holder._id),
       hostel: req.user.hostel,
       clothCount: check.count,
-      totalAmount: expectedAmount,
-      cardHolderEarning: check.count * 8,
-      platformFee: check.count * 2,
+      baseAmount: pricing.baseAmount,
+      customerFee: pricing.customerGatewayFee,
+      customerGst: pricing.customerGstAmount,
+      totalAmount: paidOrderAmount || pricing.totalAmount,
+      grossCardHolderEarning: pricing.grossCardHolderEarning,
+      cardHolderFee: pricing.cardHolderOrderFee,
+      cardHolderGst: pricing.cardHolderGstAmount,
+      cardHolderEarning: pricing.cardHolderEarning,
+      platformFee: pricing.platformFee,
       status: 'pending',
       bookingDateIST: getTodayIST(),
       depositDate: null,

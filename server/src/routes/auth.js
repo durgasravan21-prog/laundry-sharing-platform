@@ -2,6 +2,7 @@ import express from 'express';
 import bcrypt from 'bcryptjs';
 import {
   ADMIN_EMAIL,
+  DEFAULT_FEE_SETTINGS,
   LPU_HOSTELS,
   VALID_DAYS,
   env,
@@ -21,6 +22,18 @@ router.get('/config', async (_req, res) => {
     serviceActive: settings.serviceActive !== false,
     serviceMessage: settings.serviceMessage || 'Service has stopped. Will come back soon.',
     hostels: Array.isArray(settings.hostels) && settings.hostels.length ? settings.hostels : LPU_HOSTELS,
+    fees: {
+      customerGatewayFeePercent:
+        settings.customerGatewayFeePercent !== undefined
+          ? Number(settings.customerGatewayFeePercent)
+          : DEFAULT_FEE_SETTINGS.customerGatewayFeePercent,
+      cardHolderFeePercent:
+        settings.cardHolderFeePercent !== undefined
+          ? Number(settings.cardHolderFeePercent)
+          : DEFAULT_FEE_SETTINGS.cardHolderFeePercent,
+      gstPercent:
+        settings.gstPercent !== undefined ? Number(settings.gstPercent) : DEFAULT_FEE_SETTINGS.gstPercent,
+    },
     cashfreeMode: env.cashfreeEnv,
     cashfreeConfigured: isCashfreeConfigured(),
     cashfreeSplitEnabled: env.cashfreeEnableSplit,

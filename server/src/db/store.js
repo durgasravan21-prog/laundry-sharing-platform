@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
-import { LPU_HOSTELS, env, getTodayIST } from '../config/env.js';
+import { DEFAULT_FEE_SETTINGS, LPU_HOSTELS, env, getTodayIST } from '../config/env.js';
 import { BookingModel, SettingsModel, UserModel } from './models.js';
 
 let usingMongo = false;
@@ -13,6 +13,7 @@ let memSettings = {
   serviceActive: true,
   serviceMessage: 'Service has stopped. Will come back soon.',
   hostels: [...LPU_HOSTELS],
+  ...DEFAULT_FEE_SETTINGS,
 };
 
 function newId(prefix) {
@@ -54,6 +55,25 @@ function clonePlain(doc) {
   return { ...doc, _id: String(doc._id) };
 }
 
+function withFeeDefaults(settingsObj) {
+  return {
+    ...DEFAULT_FEE_SETTINGS,
+    ...settingsObj,
+    customerGatewayFeePercent:
+      settingsObj?.customerGatewayFeePercent !== undefined
+        ? Number(settingsObj.customerGatewayFeePercent)
+        : DEFAULT_FEE_SETTINGS.customerGatewayFeePercent,
+    cardHolderFeePercent:
+      settingsObj?.cardHolderFeePercent !== undefined
+        ? Number(settingsObj.cardHolderFeePercent)
+        : DEFAULT_FEE_SETTINGS.cardHolderFeePercent,
+    gstPercent:
+      settingsObj?.gstPercent !== undefined
+        ? Number(settingsObj.gstPercent)
+        : DEFAULT_FEE_SETTINGS.gstPercent,
+  };
+}
+
 export const db = {
   isMongo() {
     return usingMongo;
@@ -68,11 +88,12 @@ export const db = {
           serviceActive: true,
           serviceMessage: 'Service has stopped. Will come back soon.',
           hostels: [...LPU_HOSTELS],
+          ...DEFAULT_FEE_SETTINGS,
         });
       }
-      return clonePlain(doc);
+      return withFeeDefaults(clonePlain(doc));
     }
-    return { ...memSettings, hostels: [...memSettings.hostels] };
+    return withFeeDefaults({ ...memSettings, hostels: [...memSettings.hostels] });
   },
 
   async updateSettings(patch) {
@@ -84,6 +105,7 @@ export const db = {
           serviceActive: true,
           serviceMessage: 'Service has stopped. Will come back soon.',
           hostels: [...LPU_HOSTELS],
+          ...DEFAULT_FEE_SETTINGS,
           ...patch,
         });
       } else {
@@ -93,10 +115,10 @@ export const db = {
           { new: true }
         );
       }
-      return clonePlain(doc);
+      return withFeeDefaults(clonePlain(doc));
     }
     memSettings = { ...memSettings, ...patch };
-    return { ...memSettings, hostels: [...memSettings.hostels] };
+    return withFeeDefaults({ ...memSettings, hostels: [...memSettings.hostels] });
   },
 
   async findUserByEmail(email) {

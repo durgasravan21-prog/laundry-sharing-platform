@@ -1,5 +1,5 @@
 import express from 'express';
-import { getTodayIST, getWeekdayIST } from '../config/env.js';
+import { calculateOrderPricing, getTodayIST, getWeekdayIST } from '../config/env.js';
 import { db } from '../db/store.js';
 import { requireAuth, requireServiceActive } from '../middleware/auth.js';
 import {
@@ -57,8 +57,11 @@ router.post('/', requireAuth, requireServiceActive, async (req, res) => {
       return res.status(400).json({ error: 'Not enough slots remaining today.' });
     }
 
+    const settings = await db.getSettings();
+    const pricing = calculateOrderPricing(count, settings);
     const cfOrder = await getCashfreeOrder(cleanOrderId);
-    if (cfOrder.order_status !== 'PAID' || Number(cfOrder.order_amount) < count * 10) {
+    const paidOrderAmount = Number(cfOrder.order_amount || 0);
+    if (cfOrder.order_status !== 'PAID' || paidOrderAmount + 0.01 < pricing.totalAmount) {
       return res.status(400).json({ error: 'Cashfree order is not PAID.' });
     }
     const payments = await getCashfreeOrderPayments(cleanOrderId);
@@ -69,9 +72,15 @@ router.post('/', requireAuth, requireServiceActive, async (req, res) => {
       cardHolderId: String(holder._id),
       hostel: req.user.hostel,
       clothCount: count,
-      totalAmount: count * 10,
-      cardHolderEarning: count * 8,
-      platformFee: count * 2,
+      baseAmount: pricing.baseAmount,
+      customerFee: pricing.customerGatewayFee,
+      customerGst: pricing.customerGstAmount,
+      totalAmount: paidOrderAmount || pricing.totalAmount,
+      grossCardHolderEarning: pricing.grossCardHolderEarning,
+      cardHolderFee: pricing.cardHolderOrderFee,
+      cardHolderGst: pricing.cardHolderGstAmount,
+      cardHolderEarning: pricing.cardHolderEarning,
+      platformFee: pricing.platformFee,
       status: 'pending',
       bookingDateIST: getTodayIST(),
       paymentOrderId: cleanOrderId,

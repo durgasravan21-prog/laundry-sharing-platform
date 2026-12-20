@@ -45,7 +45,13 @@ const bookingSchema = new mongoose.Schema(
     cardHolderId: { type: String, required: true, index: true },
     hostel: { type: String, required: true, trim: true },
     clothCount: { type: Number, required: true, min: 1, max: 9 },
+    baseAmount: { type: Number, default: 0 },
+    customerFee: { type: Number, default: 0 },
+    customerGst: { type: Number, default: 0 },
     totalAmount: { type: Number, required: true },
+    grossCardHolderEarning: { type: Number, default: 0 },
+    cardHolderFee: { type: Number, default: 0 },
+    cardHolderGst: { type: Number, default: 0 },
     cardHolderEarning: { type: Number, required: true },
     platformFee: { type: Number, required: true },
     status: {
@@ -86,6 +92,9 @@ const settingsSchema = new mongoose.Schema(
       default: 'Service has stopped. Will come back soon.',
     },
     hostels: { type: [String], default: [] },
+    customerGatewayFeePercent: { type: Number, default: 2.5 },
+    cardHolderFeePercent: { type: Number, default: 2.0 },
+    gstPercent: { type: Number, default: 18 },
   },
   { timestamps: true }
 );

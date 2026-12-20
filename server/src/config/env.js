@@ -89,3 +89,62 @@ export function getSecondWeekdayIST(offsetDays = 3) {
   const target = new Date(Date.now() + offsetDays * 86400000);
   return getWeekdayIST(target);
 }
+
+export const DEFAULT_FEE_SETTINGS = {
+  customerGatewayFeePercent: 2.5,
+  cardHolderFeePercent: 2.0,
+  gstPercent: 18,
+};
+
+export function roundMoney(value) {
+  return Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
+}
+
+export function calculateOrderPricing(clothCount, settings = {}) {
+  const count = Number(clothCount || 0);
+  const custPct =
+    settings.customerGatewayFeePercent !== undefined
+      ? Number(settings.customerGatewayFeePercent)
+      : DEFAULT_FEE_SETTINGS.customerGatewayFeePercent;
+  const chPct =
+    settings.cardHolderFeePercent !== undefined
+      ? Number(settings.cardHolderFeePercent)
+      : DEFAULT_FEE_SETTINGS.cardHolderFeePercent;
+  const gstPct =
+    settings.gstPercent !== undefined ? Number(settings.gstPercent) : DEFAULT_FEE_SETTINGS.gstPercent;
+
+  const baseAmount = roundMoney(count * 10);
+  const customerGatewayFee = roundMoney(baseAmount * (custPct / 100));
+  const customerGstAmount = roundMoney(customerGatewayFee * (gstPct / 100));
+  const customerTotalFee = roundMoney(customerGatewayFee + customerGstAmount);
+  const totalAmount = roundMoney(baseAmount + customerTotalFee);
+
+  const grossCardHolderEarning = roundMoney(count * 8);
+  const cardHolderOrderFee = roundMoney(grossCardHolderEarning * (chPct / 100));
+  const cardHolderGstAmount = roundMoney(cardHolderOrderFee * (gstPct / 100));
+  const cardHolderTotalFee = roundMoney(cardHolderOrderFee + cardHolderGstAmount);
+  const cardHolderEarning = roundMoney(Math.max(0, grossCardHolderEarning - cardHolderTotalFee));
+
+  const platformFee = roundMoney(count * 2);
+
+  return {
+    clothCount: count,
+    baseAmount,
+    customerGatewayFee,
+    customerGstAmount,
+    customerTotalFee,
+    totalAmount,
+    grossCardHolderEarning,
+    cardHolderOrderFee,
+    cardHolderGstAmount,
+    cardHolderTotalFee,
+    cardHolderEarning,
+    platformFee,
+    rates: {
+      customerGatewayFeePercent: custPct,
+      cardHolderFeePercent: chPct,
+      gstPercent: gstPct,
+    },
+  };
+}
+
