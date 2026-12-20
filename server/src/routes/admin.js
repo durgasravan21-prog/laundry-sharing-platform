@@ -79,12 +79,23 @@ router.get('/dashboard', async (req, res) => {
     const users = rawUsers.map((u) =>
       sanitizeUser(u, { includeIdPhoto: false, includeMobile: true, includeSensitiveProfile: true, includeUpi: true })
     );
+    const regByUserId = new Map(
+      users.map((u) => [String(u._id), u.registrationNumber || ''])
+    );
+    const enrichedTickets = tickets.map((t) => ({
+      ...t,
+      registrationNumber: t.registrationNumber || regByUserId.get(String(t.userId)) || '',
+    }));
+    const enrichedFeedbacks = feedbacks.map((fb) => ({
+      ...fb,
+      registrationNumber: fb.registrationNumber || regByUserId.get(String(fb.userId)) || '',
+    }));
     const bookings = await formatBookingsForViewer(rawBookings, req.user);
     const ledger = buildAdminLedger(rawBookings);
-    const feedbackTotal = feedbacks.length;
+    const feedbackTotal = enrichedFeedbacks.length;
     const averageRating =
       feedbackTotal > 0
-        ? Math.round((feedbacks.reduce((sum, f) => sum + Number(f.rating || 0), 0) / feedbackTotal) * 10) / 10
+        ? Math.round((enrichedFeedbacks.reduce((sum, f) => sum + Number(f.rating || 0), 0) / feedbackTotal) * 10) / 10
         : 0;
 
     return res.json({
@@ -92,8 +103,8 @@ router.get('/dashboard', async (req, res) => {
       bookings,
       ledger,
       settings,
-      tickets,
-      feedbacks,
+      tickets: enrichedTickets,
+      feedbacks: enrichedFeedbacks,
       feedbackMeta: { total: feedbackTotal, averageRating },
     });
   } catch (err) {

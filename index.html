@@ -1812,8 +1812,12 @@
                       (u) => `
                       <div class="surface-card p-4 flex flex-wrap items-center justify-between gap-3">
                         <div>
-                          <div class="font-bold text-zinc-900">${esc(u.name)} <span class="text-xs font-semibold text-[#be4016]">(${u.isCardHolder ? 'Card Holder' : 'Requester'})</span></div>
-                          <div class="text-xs text-zinc-500 mt-0.5">${esc(u.email)} • Reg: ${esc(u.registrationNumber)} • ${esc(u.hostel)} Room ${esc(u.roomNumber)} • ${esc(u.mobileNumber)}</div>
+                          <div class="font-bold text-zinc-900 flex flex-wrap items-center gap-1.5">
+                            <span>${esc(u.name)}</span>
+                            <span class="text-xs font-semibold text-[#be4016]">(${u.isCardHolder ? 'Card Holder' : 'Requester'})</span>
+                            <span class="px-2 py-0.5 rounded bg-zinc-100 border border-zinc-200 text-zinc-800 text-[11px] font-mono font-semibold">Reg: ${esc(u.registrationNumber || 'N/A')}</span>
+                          </div>
+                          <div class="text-xs text-zinc-500 mt-0.5">${esc(u.email)} • Reg: <span class="font-mono text-zinc-700">${esc(u.registrationNumber || 'N/A')}</span> • ${esc(u.hostel)} Room ${esc(u.roomNumber)} • ${esc(u.mobileNumber)}</div>
                           ${u.isCardHolder ? `<div class="text-xs text-zinc-500 mt-0.5">Card: ${esc(u.laundryCardNumber)} • UPI: <span class="font-mono text-zinc-800">${esc(u.upiId || 'N/A')}</span> • Days: ${(u.depositDays || []).join(', ')}</div>` : ''}
                         </div>
                         <div class="flex flex-wrap gap-2">
@@ -1845,6 +1849,7 @@
                           <div>
                             <div class="flex flex-wrap items-center gap-2 tabular-nums">
                               <span class="font-bold text-sm text-zinc-900">Pay ₹${fmtInr(amt)} to ${esc(ch.name)}</span>
+                              <span class="px-2 py-0.5 rounded bg-zinc-100 border border-zinc-200 text-zinc-800 text-[11px] font-mono font-semibold">Reg: ${esc(ch.registrationNumber || 'N/A')}</span>
                               <span class="px-2 py-0.5 rounded-full text-xs font-semibold border ${
                                 isPaidOut
                                   ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
@@ -1882,7 +1887,7 @@
                             <span class="font-bold text-sm text-zinc-900">${b.clothCount} clothes • Paid ₹${fmtInr(b.totalAmount)} (Your Fee: ₹${fmtInr(b.platformFee ?? b.clothCount * 2)})</span>
                             <span class="px-2 py-0.5 rounded-full text-xs font-semibold border ${meta.bg} ${meta.border} ${meta.text}">${meta.label}</span>
                           </div>
-                          <div class="text-xs text-zinc-500 mt-1">${esc(req.name)} (${esc(req.hostel)}, ${esc(req.mobileNumber)}) → ${esc(ch.name)} (${esc(ch.hostel)}, ${esc(ch.mobileNumber)}, UPI: <span class="font-mono">${esc(ch.upiId || 'N/A')}</span>)</div>
+                          <div class="text-xs text-zinc-500 mt-1">${esc(req.name)} (<span class="font-mono text-zinc-700">Reg: ${esc(req.registrationNumber || 'N/A')}</span>, ${esc(req.hostel)}, ${esc(req.mobileNumber)}) → ${esc(ch.name)} (<span class="font-mono text-zinc-700">Reg: ${esc(ch.registrationNumber || 'N/A')}</span>, ${esc(ch.hostel)}, ${esc(ch.mobileNumber)}, UPI: <span class="font-mono">${esc(ch.upiId || 'N/A')}</span>)</div>
                           ${b.reportReason ? `<div class="text-xs text-red-700 font-medium mt-1">Dispute: ${esc(b.reportReason)}</div>` : ''}
                         </div>
                         ${
@@ -2012,7 +2017,7 @@
                               <span class="px-2 py-0.5 rounded bg-zinc-100 text-zinc-700 text-[10px] font-semibold">${esc(t.category)}</span>
                             </div>
                             <div class="text-xs text-zinc-500">
-                              From: <strong class="text-zinc-800">${esc(t.userName)}</strong> (${esc(t.userEmail)} • ${t.userRole === 'cardHolder' ? 'Card Holder' : 'Requester'} • ${esc(t.hostel || 'LPU')})
+                              From: <strong class="text-zinc-800">${esc(t.userName)}</strong>${t.registrationNumber ? ` (<span class="font-mono text-zinc-700">Reg: ${esc(t.registrationNumber)}</span>)` : ''} (${esc(t.userEmail)} • ${t.userRole === 'cardHolder' ? 'Card Holder' : 'Requester'} • ${esc(t.hostel || 'LPU')})
                               ${t.bookingId ? ` • Booking: <span class="font-mono">${esc(t.bookingId)}</span>` : ''}
                             </div>
                             <p class="text-xs text-zinc-700 pt-1">${esc(t.description)}</p>
@@ -2053,6 +2058,7 @@
                               <div class="flex flex-wrap items-center gap-2">
                                 <span class="font-bold text-sm text-amber-600">${stars}</span>
                                 <span class="font-bold text-sm text-zinc-900">${esc(fb.userName)}</span>
+                                ${fb.registrationNumber ? `<span class="px-2 py-0.5 rounded bg-zinc-100 border border-zinc-200 text-zinc-800 text-[11px] font-mono font-semibold">Reg: ${esc(fb.registrationNumber)}</span>` : ''}
                                 <span class="text-xs text-zinc-500">(${esc(fb.userEmail)} • ${esc(fb.hostel || 'Hostel')})</span>
                               </div>
                               <span class="text-[11px] text-zinc-400 tabular-nums">${new Date(fb.createdAt).toLocaleDateString()}</span>
@@ -2074,6 +2080,7 @@
                   <div>
                     <div class="flex flex-wrap items-center gap-1.5">
                       <span class="font-bold text-sm text-zinc-900">${esc(u.name)}</span>
+                      <span class="px-2 py-0.5 rounded bg-zinc-100 border border-zinc-200 text-zinc-800 text-[11px] font-mono font-semibold">Reg: ${esc(u.registrationNumber || 'N/A')}</span>
                       ${
                         u.isAdmin
                           ? `<span class="px-2 py-0.5 rounded bg-[#fdf2ee] text-[#be4016] text-[10px] font-bold">ADMIN</span>`
@@ -2085,7 +2092,7 @@
                       ${u.isBanned ? `<span class="px-2 py-0.5 rounded bg-red-100 text-red-800 text-[10px] font-bold">BANNED</span>` : ''}
                     </div>
                     <div class="text-xs text-zinc-500 mt-0.5">
-                      ${esc(u.email)} • ${esc(u.hostel)} Room ${esc(u.roomNumber)} • ${u.isAdmin ? 'Admin' : u.isCardHolder ? `Card Holder (${esc(u.laundryCardNumber)}, UPI: ${esc(u.upiId || 'No UPI')}, Days: ${(u.depositDays || []).join(', ')})` : 'Requester'} • Reports: ${u.reportCount}
+                      Reg: <span class="font-mono text-zinc-700">${esc(u.registrationNumber || 'N/A')}</span> • ${esc(u.email)} • ${esc(u.mobileNumber || 'No Mobile')} • ${esc(u.hostel)} Room ${esc(u.roomNumber)} • ${u.isAdmin ? 'Admin' : u.isCardHolder ? `Card Holder (${esc(u.laundryCardNumber)}, UPI: ${esc(u.upiId || 'No UPI')}, Days: ${(u.depositDays || []).join(', ')})` : 'Requester'} • Reports: ${u.reportCount}
                     </div>
                   </div>
                   ${
@@ -2314,7 +2321,7 @@
               <h3 class="text-lg font-extrabold text-zinc-900">Year Reset / Edit — ${esc(u.name)}</h3>
               <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
             </div>
-            <p class="text-xs text-zinc-500 mb-4">Update hostel, room, laundry number, or unlock deposit days &amp; ID photo for a new academic year without removing lifetime approval.</p>
+            <p class="text-xs text-zinc-500 mb-4">Reg No: <strong class="font-mono text-zinc-800">${esc(u.registrationNumber || 'N/A')}</strong> • Update hostel, room, laundry number, or unlock deposit days &amp; ID photo for a new academic year without removing lifetime approval.</p>
             <form id="userResetForm" data-user-id="${u._id}" class="space-y-3">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -2382,7 +2389,7 @@
               <h3 class="text-lg font-extrabold text-zinc-900">${targetCardHolder ? 'Switch to Card Holder' : 'Switch to Requester'} — ${esc(u.name)}</h3>
               <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
             </div>
-            <p class="text-xs text-zinc-500 mb-4">${
+            <p class="text-xs text-zinc-500 mb-4">Reg No: <strong class="font-mono text-zinc-800">${esc(u.registrationNumber || 'N/A')}</strong> • ${
               targetCardHolder
                 ? `Promote ${esc(u.email)} (${esc(u.hostel)}) from Requester to Card Holder. Lifetime approval stays active and their dashboard updates on refresh.`
                 : `Switch ${esc(u.email)} (${esc(u.hostel)}) from Card Holder back to Requester while keeping lifetime approval.`
@@ -2612,7 +2619,7 @@
               <h3 class="text-lg font-extrabold text-zinc-900">Reset Student Password — ${esc(u.name)}</h3>
               <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
             </div>
-            <p class="text-xs text-zinc-500 mb-3">Set a temporary login password for <span class="font-mono">${esc(u.email)}</span>.</p>
+            <p class="text-xs text-zinc-500 mb-3">Reg No: <strong class="font-mono text-zinc-800">${esc(u.registrationNumber || 'N/A')}</strong> • Set a temporary login password for <span class="font-mono">${esc(u.email)}</span>.</p>
             <form id="adminResetPwdForm" data-user-id="${u._id}" class="space-y-3">
               <input name="newPassword" type="password" minlength="6" required placeholder="New password (min 6 chars)" class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
               <div class="flex justify-end gap-2 pt-1">
@@ -3266,7 +3273,8 @@
             }
             openModal(`
               <div class="surface-card max-w-md w-full p-5 shadow-2xl fade-in text-center">
-                <h3 class="font-bold text-zinc-900 mb-3">LPU ID Verification — ${esc(u.name)}</h3>
+                <h3 class="font-bold text-zinc-900">LPU ID Verification — ${esc(u.name)}</h3>
+                <div class="text-xs font-mono text-zinc-600 mt-0.5 mb-3">Reg No: <strong class="text-zinc-900">${esc(u.registrationNumber || 'N/A')}</strong> • ${esc(u.hostel)} Room ${esc(u.roomNumber)}</div>
                 ${photo ? `<img src="${photo}" alt="Student ID" class="w-full rounded-xl border border-[#e6e4df]"/>` : `<div class="p-6 text-xs text-zinc-500">No ID photo uploaded.</div>`}
                 <button data-close-modal class="btn-secondary mt-4 px-4 py-2 text-xs cursor-pointer">Close</button>
               </div>
