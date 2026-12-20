@@ -71,6 +71,33 @@ app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'API route not found.' });
 });
 
+app.get('/favicon.ico', (_req, res) => {
+  res.status(204).end();
+});
+
+app.get('/robots.txt', (req, res) => {
+  const host = req.get('host');
+  const proto = req.get('x-forwarded-proto') || req.protocol || 'https';
+  const baseUrl = host ? `${proto}://${host}` : 'https://laundry-sharing-platform.onrender.com';
+  res.type('text/plain').send(
+    `User-agent: *\nAllow: /\nAllow: /contact\nAllow: /terms\nAllow: /refunds\nAllow: /privacy\nSitemap: ${baseUrl}/sitemap.xml\n`
+  );
+});
+
+app.get('/sitemap.xml', (req, res) => {
+  const host = req.get('host');
+  const proto = req.get('x-forwarded-proto') || req.protocol || 'https';
+  const baseUrl = host ? `${proto}://${host}` : 'https://laundry-sharing-platform.onrender.com';
+  const urls = ['/', '/contact', '/terms', '/refunds', '/privacy'];
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
+    .map(
+      (p) =>
+        `  <url>\n    <loc>${baseUrl}${p}</loc>\n    <changefreq>weekly</changefreq>\n    <priority>${p === '/' ? '1.0' : '0.8'}</priority>\n  </url>`
+    )
+    .join('\n')}\n</urlset>\n`;
+  res.type('application/xml').send(xml);
+});
+
 app.get('*', (_req, res) => {
   res.sendFile(rootIndexHtml);
 });
