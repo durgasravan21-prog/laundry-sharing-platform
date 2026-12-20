@@ -8,6 +8,7 @@ import {
   env,
   getTodayIST,
   getWeekdayIST,
+  isValidImageDataUrl,
   isValidUpiId,
 } from '../config/env.js';
 import { db } from '../db/store.js';
@@ -15,6 +16,14 @@ import { requireAuth, sanitizeUser, signAuthToken, verifyFirebaseIdToken } from 
 import { isCashfreeConfigured } from '../services/cashfree.js';
 
 const router = express.Router();
+
+async function buildAuthUserPayload(user) {
+  const feedback = await db.findFeedbackByUserId(user._id);
+  return {
+    ...sanitizeUser(user, { includeMobile: true, includeUpi: true, includeSensitiveProfile: true }),
+    hasSubmittedFeedback: Boolean(feedback),
+  };
+}
 
 router.get('/config', async (_req, res) => {
   const settings = await db.getSettings();
@@ -98,14 +107,14 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ error: 'All student registration fields are required.' });
     }
     if (!validHostels.includes(hostel)) {
-      return res.status(400).json({ error: 'Select a valid LPU hostel.' });
+      return res.status(400).json({ error: 'Select a valid hostel.' });
     }
-    if (!verifiedFirebase && (!password || String(password).length < 6)) {
-      return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+    if (!password || String(password).length < 6) {
+      return res.status(400).json({ error: 'Password is mandatory and must be at least 6 characters.' });
     }
 
-    if (!isAdmin && !idCardPhoto) {
-      return res.status(400).json({ error: 'LPU student ID card photo is required.' });
+    if (!isAdmin && (!idCardPhoto || !isValidImageDataUrl(idCardPhoto))) {
+      return res.status(400).json({ error: 'Valid student ID card photo (PNG/JPG/WEBP) is required.' });
     }
 
     let cleanDepositDays = [];
@@ -136,7 +145,7 @@ router.post('/register', async (req, res) => {
       return res.status(409).json({ error: 'An account with this email already exists.' });
     }
 
-    const passwordHash = password ? await bcrypt.hash(String(password), 10) : '';
+    const passwordHash = await bcrypt.hash(String(password), 10);
 
     // Never trust client-sent isAdmin/isVerified flags; derive strictly from ADMIN_EMAIL
     const user = await db.createUser({
@@ -167,10 +176,10 @@ router.post('/register', async (req, res) => {
     const token = signAuthToken(user);
     return res.status(201).json({
       token,
-      user: sanitizeUser(user, { includeMobile: true, includeUpi: true }),
+      user: await buildAuthUserPayload(user),
     });
   } catch (err) {
-    return res.status(err.status || 500).json({ error: err.message || 'Registration failed.' });
+    return res.status(err.status || 500).json({ error: 'Registration failed.' });
   }
 });
 
@@ -217,7 +226,7 @@ router.post('/login', async (req, res) => {
           needsRegistration: true,
           email: cleanEmail,
           name: claims.name || '',
-          error: 'New Google account detected — complete LPU registration.',
+          error: 'New Google account detected — complete student registration.',
         });
       } else if (cleanEmail === ADMIN_EMAIL && (!user.isAdmin || !user.isVerified || user.isCardHolder)) {
         user = await db.updateUserById(user._id, {
@@ -234,7 +243,7 @@ router.post('/login', async (req, res) => {
       const token = signAuthToken(user);
       return res.json({
         token,
-        user: sanitizeUser(user, { includeMobile: true, includeUpi: true }),
+        user: await buildAuthUserPayload(user),
       });
     }
 
@@ -268,10 +277,10 @@ router.post('/login', async (req, res) => {
     const token = signAuthToken(user);
     return res.json({
       token,
-      user: sanitizeUser(user, { includeMobile: true, includeUpi: true }),
+      user: await buildAuthUserPayload(user),
     });
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'Login failed.' });
+    return res.status(500).json({ error: 'Login failed.' });
   }
 });
 
@@ -297,10 +306,10 @@ router.post('/set-password', requireAuth, async (req, res) => {
     const passwordHash = await bcrypt.hash(cleanNew, 10);
     const updated = await db.updateUserById(req.user._id, { passwordHash });
     return res.json({
-      user: sanitizeUser(updated, { includeMobile: true, includeUpi: true }),
+      user: await buildAuthUserPayload(updated),
     });
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'Failed to update password.' });
+    return res.status(500).json({ error: 'Failed to update password.' });
   }
 });
 
@@ -334,10 +343,10 @@ router.post('/reset-password-google', async (req, res) => {
     const token = signAuthToken(updated);
     return res.json({
       token,
-      user: sanitizeUser(updated, { includeMobile: true, includeUpi: true }),
+      user: await buildAuthUserPayload(updated),
     });
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'Password reset failed.' });
+    return res.status(500).json({ error: 'Password reset failed.' });
   }
 });
 

@@ -3,39 +3,38 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LaundryShare — LPU Campus Laundry Card Sharing Platform (INR 10/Cloth)</title>
-  <meta name="description" content="LaundryShare is a peer-to-peer hostel laundry card sharing service for Lovely Professional University (LPU) students. Transparent pricing in INR: INR 10 per cloth (INR 8 card holder payout, INR 2 platform fee)." />
-  <meta name="keywords" content="LaundryShare, LPU laundry sharing, Lovely Professional University, campus laundry service, hostel laundry card, INR pricing, Cashfree payments" />
-  <meta name="author" content="LaundryShare (Durga Sravan)" />
+  <title>LaundryShare — Student Peer Laundry Card Sharing Platform (INR 10/Cloth)</title>
+  <meta name="description" content="LaundryShare is an independent student-built peer-to-peer hostel laundry card sharing platform (not affiliated with LPU). Helps students share unused card capacity and earn INR payouts. Transparent pricing in INR: INR 10 per cloth." />
+  <meta name="keywords" content="LaundryShare, student laundry sharing, campus peer laundry, hostel laundry card, INR pricing, Cashfree payments" />
+  <meta name="author" content="LaundryShare Student Community" />
   <meta name="robots" content="index, follow" />
   <meta property="og:type" content="website" />
-  <meta property="og:site_name" content="LaundryShare — LPU Campus Laundry Sharing" />
-  <meta property="og:title" content="LaundryShare — LPU Campus Laundry Sharing (INR 10/Cloth)" />
-  <meta property="og:description" content="Hostel-isolated peer-to-peer laundry card sharing for LPU students. Services priced in INR at INR 10 per cloth with photo proof and upfront Cashfree payments." />
+  <meta property="og:site_name" content="LaundryShare — Student Peer Laundry Sharing" />
+  <meta property="og:title" content="LaundryShare — Student Peer Laundry Sharing (INR 10/Cloth)" />
+  <meta property="og:description" content="Independent hostel-isolated peer laundry card sharing platform for students (not an official university app). Priced in INR at INR 10 per cloth with photo proof and upfront Cashfree payments." />
   <meta property="og:locale" content="en_IN" />
   <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content="LaundryShare — LPU Campus Laundry Sharing (INR 10/Cloth)" />
-  <meta name="twitter:description" content="Peer-to-peer hostel laundry card sharing for LPU students. Priced transparently in INR (₹10/cloth)." />
+  <meta name="twitter:title" content="LaundryShare — Student Peer Laundry Sharing (INR 10/Cloth)" />
+  <meta name="twitter:description" content="Independent student peer hostel laundry card sharing platform. Priced transparently in INR (₹10/cloth)." />
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
       "@type": "Service",
-      "name": "LaundryShare — LPU Campus Laundry Card Sharing",
-      "description": "Peer-to-peer hostel laundry card sharing service for students of Lovely Professional University (LPU), priced at INR 10 per cloth.",
+      "name": "LaundryShare — Student Peer Laundry Card Sharing",
+      "description": "Independent student-built peer-to-peer hostel laundry card sharing utility (not an official LPU application), priced at INR 10 per cloth.",
       "provider": {
         "@type": "Organization",
-        "name": "LaundryShare",
-        "email": "durgasravan21@gmail.com",
+        "name": "LaundryShare (Independent Student Utility)",
         "address": {
           "@type": "PostalAddress",
-          "streetAddress": "Lovely Professional University, Jalandhar-Delhi G.T. Road",
+          "streetAddress": "Jalandhar-Delhi G.T. Road",
           "addressLocality": "Phagwara",
           "addressRegion": "Punjab",
           "postalCode": "144411",
           "addressCountry": "IN"
         }
       },
-      "areaServed": "Lovely Professional University, Phagwara, Punjab, India",
+      "areaServed": "Phagwara Student Hostels, Punjab, India",
       "offers": {
         "@type": "Offer",
         "priceCurrency": "INR",
@@ -135,12 +134,12 @@
   <footer class="border-t border-[#e6e4df] bg-white mt-auto">
     <div class="max-w-[1040px] mx-auto px-4 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-zinc-500">
       <div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <span class="font-display font-bold text-zinc-900">LaundryShare</span>
           <span>•</span>
-          <span>Lovely Professional University Campus, Phagwara, Punjab 144411</span>
+          <span>Independent Student Peer Utility (Not an LPU Official App)</span>
         </div>
-        <div class="mt-1">All service prices in Indian Rupees (INR): ₹10.00 (INR) per cloth • Support: <a href="mailto:durgasravan21@gmail.com" class="text-zinc-700 hover:underline">durgasravan21@gmail.com</a></div>
+        <div class="mt-1">All prices in Indian Rupees (INR): ₹10.00 (INR) per cloth • Built so students with unused card balance can help hostel peers and earn • <a href="/contact" data-nav="contact" class="text-zinc-700 hover:underline">Support &amp; Helpdesk</a></div>
       </div>
       <nav aria-label="Policy links" class="flex flex-wrap items-center gap-x-4 gap-y-1.5 font-medium text-zinc-700">
         <a href="/contact" data-nav="contact" class="hover:text-[#d94e1f] hover:underline">Contact Us</a>
@@ -156,9 +155,8 @@
 
   <script>
     (function () {
-      const TOKEN_KEY = 'laundryshare_token_v2';
-      const USER_CACHE_KEY = 'laundryshare_user_cache_v1';
-      const API_OVERRIDE_KEY = 'laundryshare_api_base';
+      const TOKEN_KEY = 'laundryshare_token_v3';
+      const USER_CACHE_KEY = 'laundryshare_user_cache_v2';
       const VALID_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
       const LPU_HOSTELS = ['BH-1', 'BH-2', 'BH-3', 'BH-4', 'BH-5', 'BH-6', 'BH-7', 'BH-8', 'GH-1', 'GH-2', 'GH-3', 'GH-4', 'GH-5', 'GH-6', 'Apartments'];
       const STEPS = ['accepted', 'deposited', 'returned', 'confirmed'];
@@ -181,13 +179,6 @@
       };
 
       function resolveApiBase() {
-        const params = new URLSearchParams(window.location.search);
-        const qp = params.get('api');
-        if (qp) {
-          localStorage.setItem(API_OVERRIDE_KEY, qp.replace(/\/$/, ''));
-        }
-        const saved = localStorage.getItem(API_OVERRIDE_KEY);
-        if (saved) return saved;
         if (window.location.protocol === 'file:') return 'http://localhost:5000';
         if (window.location.hostname.endsWith('.vercel.app')) {
           return 'https://laundry-sharing-platform.onrender.com';
@@ -208,7 +199,7 @@
           <path d="M36 154 C36 132, 88 132, 88 154" fill="#a1a1aa"/>
           <text x="122" y="98" fill="#18181b" font-family="Inter, sans-serif" font-size="15" font-weight="700">${headline}</text>
           <text x="122" y="122" fill="#52525b" font-family="Inter, sans-serif" font-size="12">${subline}</text>
-          <text x="122" y="144" fill="#71717a" font-family="Inter, sans-serif" font-size="11">Lovely Professional University</text>
+          <text x="122" y="144" fill="#71717a" font-family="Inter, sans-serif" font-size="11">Independent Student Peer Utility</text>
           <rect x="122" y="160" width="132" height="22" rx="6" fill="#ecfdf5" stroke="#a7f3d0"/>
           <text x="134" y="175" fill="#065f46" font-family="Inter, sans-serif" font-size="10" font-weight="700">VERIFIED UPLOAD</text>
         </svg>`;
@@ -219,7 +210,7 @@
       const SAMPLE_RETURN_PHOTO = makeProofSvg('RETURN READY PROOF', 'Cleaned & Ready', 'Ready for Student Pickup', '#15803d');
 
       const state = {
-        token: localStorage.getItem(TOKEN_KEY) || '',
+        token: sessionStorage.getItem(TOKEN_KEY) || '',
         config: {
           serviceActive: true,
           serviceMessage: 'Service has stopped. Will come back soon.',
@@ -246,12 +237,16 @@
         selectedClothes: {},
         paymentError: '',
         payingHolderId: '',
-        passwordPromptDismissed: false,
+        failedPayment: null,
+        feedbackRating: 5,
+        feedbackPromptDismissed: false,
         adminTab: 'pending',
         adminPendingUsers: [],
         adminUsers: [],
         adminBookings: [],
         adminTickets: [],
+        adminFeedbacks: [],
+        adminFeedbackMeta: { total: 0, averageRating: 0 },
         adminRoleDays: [],
         adminLedger: { totalClothes: 0, platformFees: 0, holderPayouts: 0, pendingPayoutsAmount: 0, paidOutAmount: 0, gatewayFeesCollected: 0 },
         annualForm: {
@@ -448,27 +443,27 @@
 
       function setToken(token) {
         state.token = token || '';
-        if (token) localStorage.setItem(TOKEN_KEY, token);
+        if (token) sessionStorage.setItem(TOKEN_KEY, token);
         else {
-          localStorage.removeItem(TOKEN_KEY);
-          localStorage.removeItem(USER_CACHE_KEY);
+          sessionStorage.removeItem(TOKEN_KEY);
+          sessionStorage.removeItem(USER_CACHE_KEY);
         }
       }
 
       function setCachedUser(user) {
         if (!user) {
-          localStorage.removeItem(USER_CACHE_KEY);
+          sessionStorage.removeItem(USER_CACHE_KEY);
           return;
         }
         try {
           const { idCardPhoto, ...light } = user;
-          localStorage.setItem(USER_CACHE_KEY, JSON.stringify(light));
+          sessionStorage.setItem(USER_CACHE_KEY, JSON.stringify(light));
         } catch {}
       }
 
       function getCachedUser() {
         try {
-          const raw = localStorage.getItem(USER_CACHE_KEY);
+          const raw = sessionStorage.getItem(USER_CACHE_KEY);
           return raw ? JSON.parse(raw) : null;
         } catch {
           return null;
@@ -518,17 +513,23 @@
       }
 
       async function loadAdminData() {
-        const [usersRes, bookingsRes, settingsRes, ticketsRes] = await Promise.all([
+        const [usersRes, bookingsRes, settingsRes, ticketsRes, feedbacksRes] = await Promise.all([
           api('/api/admin/users'),
           api('/api/admin/bookings'),
           api('/api/admin/settings'),
           api('/api/admin/tickets'),
+          api('/api/admin/feedbacks'),
         ]);
         const allUsers = usersRes.users || [];
         state.adminUsers = allUsers;
         state.adminPendingUsers = allUsers.filter((u) => !u.isVerified && !u.isAdmin);
         state.adminBookings = bookingsRes.bookings || [];
         state.adminTickets = ticketsRes?.tickets || [];
+        state.adminFeedbacks = feedbacksRes?.feedbacks || [];
+        state.adminFeedbackMeta = {
+          total: feedbacksRes?.total || 0,
+          averageRating: feedbacksRes?.averageRating || 0,
+        };
         state.adminLedger = bookingsRes.ledger || { totalClothes: 0, platformFees: 0, holderPayouts: 0, pendingPayoutsAmount: 0, paidOutAmount: 0, gatewayFeesCollected: 0 };
         if (settingsRes?.settings) {
           state.config.serviceActive = settingsRes.settings.serviceActive !== false;
@@ -565,11 +566,11 @@
           const meRes = await api('/api/users/me');
           state.user = meRes.user;
           setCachedUser(state.user);
-          if (state.activeView === 'home' || state.activeView === 'login' || state.activeView === 'register') {
+          if (state.activeView === 'home') {
             state.activeView = defaultViewForUser(state.user);
           }
 
-          if (state.user.isVerified && !state.user.isBanned) {
+          if (state.user.isVerified && !state.user.isBanned && state.user.hasPassword) {
             if (state.activeView === 'search') {
               if (clearPaymentError) state.paymentError = '';
               await loadHolders();
@@ -584,6 +585,8 @@
             setToken('');
             state.user = null;
             state.activeView = 'home';
+          } else if (err.status === 403 && err.data?.needsPasswordSetup) {
+            // Handled cleanly by mandatory renderSetPasswordGate()
           } else {
             showToast(err.message, 'error');
           }
@@ -600,7 +603,8 @@
         '/refunds': 'refunds',
         '/privacy': 'privacy',
         '/login': 'login',
-        '/register': 'register'
+        '/register': 'register',
+        '/payment-failed': 'paymentFailed',
       };
 
       const VIEW_TO_PATH = {
@@ -610,7 +614,8 @@
         refunds: '/refunds',
         privacy: '/privacy',
         login: '/login',
-        register: '/register'
+        register: '/register',
+        paymentFailed: '/payment-failed',
       };
 
       function getViewFromPathname(pathname) {
@@ -627,28 +632,75 @@
         }
       }
 
-      window.addEventListener('popstate', () => {
+      window.addEventListener('popstate', async () => {
         const mapped = getViewFromPathname(window.location.pathname);
-        if (mapped) {
-          state.activeView = mapped;
+        if (!mapped) {
+          state.activeView = 'notFound';
+          render();
+          return;
+        }
+        state.activeView = mapped === 'home' && state.user ? defaultViewForUser(state.user) : mapped;
+        if (state.user && ['requester', 'cardHolder', 'admin', 'search'].includes(state.activeView)) {
+          await refreshActiveViewData();
+        } else {
           render();
         }
       });
 
+      async function verifyAndFinalizeOrder(orderId, fallbackMeta = {}) {
+        try {
+          const verifyRes = await api('/api/payment/cashfree/verify', {
+            method: 'POST',
+            body: JSON.stringify({ orderId }),
+          });
+          sessionStorage.removeItem('ls_pending_cf');
+          state.paymentError = '';
+          state.failedPayment = null;
+          const paidTotal = verifyRes.booking?.totalAmount || calculateOrderPricing(verifyRes.booking?.clothCount || fallbackMeta.clothCount || 1).totalAmount;
+          showToast(`Paid ₹${fmtInr(paidTotal)} via Cashfree! Order confirmed.`);
+          state.activeView = 'requester';
+          syncUrlForView('home');
+          await refreshActiveViewData();
+          if (state.user && !state.user.hasSubmittedFeedback && !state.feedbackPromptDismissed) {
+            openFeedbackModal();
+          }
+          return true;
+        } catch (err) {
+          sessionStorage.removeItem('ls_pending_cf');
+          state.paymentError = err.message || 'Cashfree verification failed.';
+          state.failedPayment = {
+            orderId,
+            cardHolderId: err.data?.cardHolderId || fallbackMeta.cardHolderId || '',
+            clothCount: Number(err.data?.clothCount || fallbackMeta.clothCount || 1),
+            amount: Number(err.data?.amount || fallbackMeta.amount || 0),
+            status: err.data?.status || 'FAILED',
+            error: state.paymentError,
+          };
+          state.activeView = 'paymentFailed';
+          syncUrlForView('paymentFailed');
+          showToast(state.paymentError, 'error');
+          render();
+          return false;
+        }
+      }
+
       async function bootstrap() {
         const initialPathView = getViewFromPathname(window.location.pathname);
-        if (initialPathView) {
+        if (!initialPathView) {
+          state.activeView = 'notFound';
+          state.loading = false;
+        } else {
           state.activeView = initialPathView;
         }
         const cachedUser = state.token ? getCachedUser() : null;
         if (cachedUser) {
           state.user = cachedUser;
-          if (!initialPathView || initialPathView === 'home' || initialPathView === 'login' || initialPathView === 'register') {
+          if (initialPathView === 'home') {
             state.activeView = defaultViewForUser(cachedUser);
           }
           state.loading = false;
         } else {
-          state.loading = !initialPathView;
+          state.loading = Boolean(initialPathView) && initialPathView === 'home';
         }
         render();
 
@@ -656,27 +708,24 @@
 
         const params = new URLSearchParams(window.location.search);
         const returnedOrderId = params.get('order_id');
-        const pendingRaw = sessionStorage.getItem('ls_pending_cf');
-        if (returnedOrderId && pendingRaw && state.token) {
+        if (returnedOrderId) {
+          let pendingMeta = {};
           try {
-            const pending = JSON.parse(pendingRaw);
-            if (pending.orderId === returnedOrderId) {
-              const verifyRes = await api('/api/payment/cashfree/verify', {
-                method: 'POST',
-                body: JSON.stringify(pending),
-              });
-              sessionStorage.removeItem('ls_pending_cf');
-              window.history.replaceState({}, document.title, window.location.pathname);
-              const paidTotal = verifyRes.booking?.totalAmount || calculateOrderPricing(pending.clothCount).totalAmount;
-              showToast(`Paid ₹${fmtInr(paidTotal)} via Cashfree! Order confirmed.`);
-              state.activeView = 'requester';
-              await refreshActiveViewData();
-            }
-          } catch (err) {
-            sessionStorage.removeItem('ls_pending_cf');
-            window.history.replaceState({}, document.title, window.location.pathname);
-            state.paymentError = err.message || 'Cashfree verification failed.';
-            showToast(state.paymentError, 'error');
+            pendingMeta = JSON.parse(sessionStorage.getItem('ls_pending_cf') || '{}') || {};
+          } catch {}
+          window.history.replaceState({}, document.title, window.location.pathname);
+          if (state.token) {
+            await verifyAndFinalizeOrder(returnedOrderId, pendingMeta);
+          } else {
+            state.failedPayment = {
+              orderId: returnedOrderId,
+              cardHolderId: '',
+              clothCount: 1,
+              amount: 0,
+              status: 'AUTH_REQUIRED',
+              error: 'Please sign in to verify your payment order with Cashfree.',
+            };
+            state.activeView = 'paymentFailed';
             render();
           }
         }
@@ -694,7 +743,9 @@
           ]);
           const app = getApps().length ? getApps()[0] : initializeApp(state.config.firebase);
           const auth = getAuth(app);
-          const cred = await signInWithPopup(auth, new GoogleAuthProvider());
+          const provider = new GoogleAuthProvider();
+          provider.setCustomParameters({ prompt: 'select_account' });
+          const cred = await signInWithPopup(auth, provider);
           const firebaseIdToken = await cred.user.getIdToken();
 
           try {
@@ -706,19 +757,18 @@
             state.user = loginRes.user;
             setCachedUser(loginRes.user);
             state.activeView = defaultViewForUser(loginRes.user);
+            syncUrlForView('home');
             showToast(`Welcome back, ${loginRes.user.name}!`);
             await refreshActiveViewData();
-            if (!loginRes.user.hasPassword) {
-              openSetPasswordModal({ afterGoogleLogin: true });
-            }
           } catch (loginErr) {
             if (loginErr.status === 404 && loginErr.data?.needsRegistration) {
               state.registerForm.email = loginErr.data.email || cred.user.email || '';
               state.registerForm.name = loginErr.data.name || cred.user.displayName || '';
               state.registerForm.firebaseIdToken = firebaseIdToken;
               state.activeView = 'register';
+              syncUrlForView('register');
               render();
-              showToast('Google account verified — complete your LPU registration.', 'info');
+              showToast('Google account verified — complete your details & set a mandatory password.', 'info');
             } else {
               throw loginErr;
             }
@@ -729,12 +779,19 @@
       }
 
       async function handleCashfreeCheckout(holderId, clothCount) {
+        if (!holderId) {
+          showToast('Please select a verified card holder to book.', 'error');
+          state.activeView = 'search';
+          render();
+          return;
+        }
         state.paymentError = '';
         state.payingHolderId = holderId;
         render();
 
+        let createdOrder = null;
         try {
-          const order = await api('/api/payment/cashfree/create-order', {
+          createdOrder = await api('/api/payment/cashfree/create-order', {
             method: 'POST',
             body: JSON.stringify({ cardHolderId: holderId, clothCount }),
           });
@@ -745,46 +802,64 @@
 
           sessionStorage.setItem(
             'ls_pending_cf',
-            JSON.stringify({ orderId: order.orderId, cardHolderId: holderId, clothCount })
+            JSON.stringify({
+              orderId: createdOrder.orderId,
+              cardHolderId: holderId,
+              clothCount,
+              amount: createdOrder.amount,
+            })
           );
 
-          const cashfree = window.Cashfree({ mode: order.mode || state.config.cashfreeMode || 'sandbox' });
+          const cashfree = window.Cashfree({ mode: createdOrder.mode || state.config.cashfreeMode || 'sandbox' });
           const result = await cashfree.checkout({
-            paymentSessionId: order.paymentSessionId,
+            paymentSessionId: createdOrder.paymentSessionId,
             redirectTarget: '_modal',
           });
 
           if (result && result.error) {
             const rawMsg = result.error.message || 'Cashfree checkout was cancelled or failed.';
-            if (/whitelist|enabled|approved|domain/i.test(rawMsg)) {
-              throw new Error(
-                `${rawMsg} — Add ${window.location.origin} in Cashfree Merchant Dashboard > Developers > Whitelisting.`
-              );
-            }
-            throw new Error(rawMsg);
-          }
-
-          await api('/api/payment/cashfree/verify', {
-            method: 'POST',
-            body: JSON.stringify({
-              orderId: order.orderId,
+            sessionStorage.removeItem('ls_pending_cf');
+            state.payingHolderId = '';
+            state.paymentError = /whitelist|enabled|approved|domain/i.test(rawMsg)
+              ? `${rawMsg} — Add ${window.location.origin} in Cashfree Merchant Dashboard > Developers > Whitelisting.`
+              : rawMsg;
+            state.failedPayment = {
+              orderId: createdOrder.orderId,
               cardHolderId: holderId,
               clothCount,
-            }),
-          });
+              amount: createdOrder.amount,
+              status: 'CANCELLED_OR_FAILED',
+              error: state.paymentError,
+            };
+            state.activeView = 'paymentFailed';
+            syncUrlForView('paymentFailed');
+            showToast(state.paymentError, 'error');
+            render();
+            return;
+          }
 
-          sessionStorage.removeItem('ls_pending_cf');
-          state.paymentError = '';
           state.payingHolderId = '';
-          const paidTotal = order.amount || calculateOrderPricing(clothCount).totalAmount;
-          showToast(`Paid ₹${fmtInr(paidTotal)} via Cashfree! Order placed.`);
-          state.activeView = 'requester';
-          await refreshActiveViewData();
+          await verifyAndFinalizeOrder(createdOrder.orderId, {
+            cardHolderId: holderId,
+            clothCount,
+            amount: createdOrder.amount,
+          });
         } catch (err) {
-          // Guardrail: keep error visibly rendered; never call loadHolders() inside catch
           sessionStorage.removeItem('ls_pending_cf');
           state.payingHolderId = '';
           state.paymentError = err.message || 'Payment could not be completed.';
+          if (createdOrder?.orderId) {
+            state.failedPayment = {
+              orderId: createdOrder.orderId,
+              cardHolderId: holderId,
+              clothCount,
+              amount: createdOrder.amount,
+              status: 'FAILED',
+              error: state.paymentError,
+            };
+            state.activeView = 'paymentFailed';
+            syncUrlForView('paymentFailed');
+          }
           showToast(state.paymentError, 'error');
           render();
         }
@@ -801,13 +876,13 @@
           }">${label}</button>`;
         };
 
-        if (!user || state.activeView === 'home' || state.activeView === 'login' || state.activeView === 'register') {
+        if (!user) {
           header.innerHTML = `
             <div class="max-w-[1040px] mx-auto px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
-              <button data-nav="${user ? defaultViewForUser(user) : 'home'}" class="flex items-center gap-2.5 cursor-pointer text-left">
+              <button data-nav="home" class="flex items-center gap-2.5 cursor-pointer text-left">
                 <div class="w-8 h-8 rounded-lg bg-[#d94e1f] text-white flex items-center justify-center font-extrabold text-sm font-display">LS</div>
                 <div class="font-display font-extrabold text-lg text-zinc-900">LaundryShare</div>
-                <span class="text-[11px] font-bold bg-[#fdf2ee] text-[#be4016] px-2 py-0.5 rounded-md border border-[#f5d5c8]">LPU</span>
+                <span class="text-[11px] font-bold bg-[#fdf2ee] text-[#be4016] px-2 py-0.5 rounded-md border border-[#f5d5c8]">Peer Utility</span>
               </button>
               <div class="flex items-center gap-2">
                 ${navBtn('home', 'Home')}
@@ -820,7 +895,7 @@
         }
 
         let navHtml = '';
-        if (user.isVerified && !user.isBanned) {
+        if (user.isVerified && !user.isBanned && user.hasPassword) {
           if (user.isAdmin) navHtml = navBtn('admin', 'Admin Panel');
           else if (user.isCardHolder) navHtml = navBtn('cardHolder', 'Card Holder');
           else navHtml = navBtn('requester', 'My Bookings') + navBtn('search', 'Find Card Holders');
@@ -832,7 +907,7 @@
               <button data-nav="${defaultViewForUser(user)}" class="flex items-center gap-2 cursor-pointer">
                 <div class="w-7 h-7 rounded-lg bg-[#d94e1f] text-white flex items-center justify-center font-extrabold text-xs font-display">LS</div>
                 <span class="font-display font-extrabold text-base text-zinc-900">LaundryShare</span>
-                <span class="text-[10px] font-bold bg-[#fdf2ee] text-[#be4016] px-1.5 py-0.5 rounded border border-[#f5d5c8]">LPU</span>
+                <span class="text-[10px] font-bold bg-[#fdf2ee] text-[#be4016] px-1.5 py-0.5 rounded border border-[#f5d5c8]">Peer Utility</span>
               </button>
               <nav class="flex items-center gap-1">${navHtml}</nav>
             </div>
@@ -865,16 +940,20 @@
               <div class="lg:col-span-7 space-y-5">
                 <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#fdf2ee] border border-[#f5d5c8] text-[#be4016] text-xs font-bold">
                   <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
-                  <span>Lovely Professional University • Hostel-Isolated</span>
+                  <span>Independent Student Utility • Not an LPU Official App</span>
                 </div>
 
                 <h1 class="text-4xl sm:text-[42px] font-extrabold text-zinc-900 leading-[1.1]">
-                  Share your hostel laundry card. Save on every wash.
+                  Share your hostel laundry card. Help peers &amp; earn.
                 </h1>
 
                 <p class="text-base text-zinc-600 leading-relaxed max-w-xl">
-                  Book verified card holders inside your exact LPU hostel at <strong class="text-zinc-900">₹10 per cloth</strong>—or turn spare capacity on your 9-cloth card into <strong class="text-zinc-900">₹8/cloth</strong> earnings on your two fixed deposit days.
+                  Book verified student card holders inside your exact hostel at <strong class="text-zinc-900">₹10 per cloth</strong>—or turn unused capacity on your 9-cloth laundry card into <strong class="text-zinc-900">₹8/cloth</strong> earnings on your two fixed deposit days.
                 </p>
+
+                <div class="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 text-xs text-amber-950 leading-relaxed">
+                  <strong>Disclaimer:</strong> LaundryShare is an <strong>independent student-run platform and is NOT an official LPU app</strong> or affiliated with Lovely Professional University. It exists purely to help students who are not using their full laundry services help fellow hostel students and earn some pocket money.
+                </div>
 
                 <div class="flex flex-wrap items-center gap-3 pt-1">
                   <button data-action="google-login" class="btn-primary px-5 py-3 text-sm flex items-center gap-2 cursor-pointer">
@@ -882,7 +961,7 @@
                     <span>Continue with Google</span>
                   </button>
                   <button data-nav="login" class="btn-secondary px-5 py-3 text-sm cursor-pointer">Sign In with Email</button>
-                  <button data-nav="register" class="px-4 py-3 text-sm font-semibold text-[#d94e1f] hover:underline cursor-pointer">Register with LPU ID →</button>
+                  <button data-nav="register" class="px-4 py-3 text-sm font-semibold text-[#d94e1f] hover:underline cursor-pointer">Register Student Account →</button>
                 </div>
 
                 <div class="flex flex-wrap items-center gap-3 pt-2 text-xs text-zinc-500">
@@ -1160,13 +1239,14 @@
               </div>
 
               ${
-                !f.firebaseIdToken
-                  ? `<div>
-                      <label class="block text-xs font-semibold text-zinc-700 mb-1">Password (min 6 chars)</label>
-                      <input name="password" type="password" minlength="6" required value="${esc(f.password)}" placeholder="Create password" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
-                    </div>`
-                  : `<div class="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-medium">Google account linked (${esc(f.email)}). Complete your LPU details below.</div>`
+                f.firebaseIdToken
+                  ? `<div class="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-medium">Google account linked (${esc(f.email)}). Set your mandatory password &amp; complete student details below.</div>`
+                  : ''
               }
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">Password * (mandatory, min 6 chars — never skip)</label>
+                <input name="password" type="password" minlength="6" required value="${esc(f.password)}" placeholder="Create password" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+              </div>
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -1332,17 +1412,20 @@
       }
 
       function renderPasswordSetupBanner() {
-        if (!state.user || state.user.hasPassword || state.passwordPromptDismissed) return '';
+        return '';
+      }
+
+      function renderFirstOrderFeedbackBanner(myBookings) {
+        if (!state.user || state.user.hasSubmittedFeedback || !Array.isArray(myBookings) || myBookings.length === 0) {
+          return '';
+        }
         return `
           <div class="mb-5 p-4 rounded-2xl bg-[#fdf2ee] border border-[#f5d5c8] flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div class="text-xs font-bold text-[#be4016]">Tip for Faster Sign-In</div>
-              <div class="text-xs text-zinc-700 mt-0.5">Set a quick email password so you can sign in instantly without waiting for Google authentication.</div>
+              <div class="text-xs font-bold text-[#be4016]">First Order Feedback — Help Us Improve LaundryShare</div>
+              <div class="text-xs text-zinc-700 mt-0.5">Thanks for placing your laundry booking! Share a quick rating and tell us what we should improve.</div>
             </div>
-            <div class="flex items-center gap-2">
-              <button data-action="open-password-modal" class="btn-primary px-3 py-1.5 text-xs cursor-pointer">Set Password Now</button>
-              <button data-action="dismiss-password-banner" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Later</button>
-            </div>
+            <button data-action="open-feedback-modal" class="btn-primary px-3.5 py-2 text-xs cursor-pointer">Give Feedback</button>
           </div>
         `;
       }
@@ -1398,6 +1481,7 @@
         return `
           <div class="fade-in">
             ${renderPasswordSetupBanner()}
+            ${renderFirstOrderFeedbackBanner(myBookings)}
             <div class="flex flex-wrap items-end justify-between gap-3 mb-6">
               <div>
                 <h2 class="text-2xl font-extrabold text-zinc-900">My Laundry Bookings</h2>
@@ -1510,7 +1594,17 @@
 
         return `
           <div class="fade-in space-y-5">
-            ${renderPasswordSetupBanner()}
+            ${
+              !user.upiId
+                ? `<div class="p-4 rounded-2xl bg-red-50 border border-red-200 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div class="text-xs font-bold text-red-800">UPI ID Required for Card Holders</div>
+                      <div class="text-xs text-red-700 mt-0.5">You must set a valid UPI ID before enabling availability or receiving laundry bookings and exact payouts.</div>
+                    </div>
+                    <button data-action="edit-upi" class="btn-primary px-3.5 py-2 text-xs cursor-pointer">Add Mandatory UPI ID</button>
+                  </div>`
+                : ''
+            }
             <div class="flex flex-wrap items-end justify-between gap-2">
               <div>
                 <h2 class="text-2xl font-extrabold text-zinc-900">Card Holder Dashboard</h2>
@@ -1616,6 +1710,7 @@
                         const req = b.requester || {};
                         const meta = STATUS_META[b.status] || STATUS_META.accepted;
                         const netEarn = b.cardHolderEarning !== undefined ? b.cardHolderEarning : b.clothCount * 8;
+                        const settledAmt = b.payoutAmount && b.payoutAmount > 0 ? b.payoutAmount : netEarn;
                         const chFeeSum = roundMoney((b.cardHolderFee || 0) + (b.cardHolderGst || 0));
                         return `
                           <div class="surface-card p-5">
@@ -1632,7 +1727,7 @@
                               </div>
                               <div class="text-right text-xs text-zinc-500 tabular-nums">
                                 <div>Cashfree: <strong class="text-emerald-700">${esc(b.paymentStatus)}</strong></div>
-                                <div>Payout: <strong class="${b.payoutStatus === 'PAID_OUT' ? 'text-emerald-700' : 'text-amber-700'}">${b.payoutStatus === 'PAID_OUT' ? 'Paid to UPI' : b.payoutStatus === 'REFUNDED' ? 'Refunded' : 'After confirmation'}</strong></div>
+                                <div>Payout: <strong class="${b.payoutStatus === 'PAID_OUT' ? 'text-emerald-700' : 'text-amber-700'}">${b.payoutStatus === 'PAID_OUT' ? `Paid ₹${fmtInr(settledAmt)} to UPI` : b.payoutStatus === 'REFUNDED' ? 'Refunded' : 'After confirmation'}</strong></div>
                                 ${b.expectedReturnDate ? `<div>Return by: ${new Date(b.expectedReturnDate).toLocaleDateString()}</div>` : ''}
                               </div>
                             </div>
@@ -1897,6 +1992,41 @@
                     })
                     .join('')}
                 </div>`;
+        } else if (state.adminTab === 'feedbacks') {
+          const avg = Number(state.adminFeedbackMeta?.averageRating || 0);
+          bodyHtml = `
+            <div class="space-y-3">
+              <div class="surface-card p-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div class="text-xs text-zinc-500">Average Student Rating</div>
+                  <div class="text-2xl font-extrabold text-zinc-900 mt-0.5 tabular-nums">${avg > 0 ? `★ ${avg.toFixed(1)} / 5.0` : 'No ratings yet'}</div>
+                </div>
+                <div class="text-xs text-zinc-500 tabular-nums">${state.adminFeedbacks.length} feedback submission(s)</div>
+              </div>
+              ${
+                state.adminFeedbacks.length === 0
+                  ? `<div class="surface-card p-8 text-center text-sm text-zinc-500">No student feedback submitted yet.</div>`
+                  : state.adminFeedbacks
+                      .map((fb) => {
+                        const stars = '★'.repeat(Number(fb.rating || 5)) + '☆'.repeat(Math.max(0, 5 - Number(fb.rating || 5)));
+                        return `
+                          <div class="surface-card p-4 space-y-1.5">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                              <div class="flex flex-wrap items-center gap-2">
+                                <span class="font-bold text-sm text-amber-600">${stars}</span>
+                                <span class="font-bold text-sm text-zinc-900">${esc(fb.userName)}</span>
+                                <span class="text-xs text-zinc-500">(${esc(fb.userEmail)} • ${esc(fb.hostel || 'Hostel')})</span>
+                              </div>
+                              <span class="text-[11px] text-zinc-400 tabular-nums">${new Date(fb.createdAt).toLocaleDateString()}</span>
+                            </div>
+                            <p class="text-xs text-zinc-700 leading-relaxed">${esc(fb.comment)}</p>
+                          </div>
+                        `;
+                      })
+                      .join('')
+              }
+            </div>
+          `;
         } else {
           bodyHtml = `<div class="space-y-2.5">
             ${state.adminUsers
@@ -1950,7 +2080,7 @@
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 class="text-2xl font-extrabold text-zinc-900">Admin Control Center</h2>
-                <p class="text-sm text-zinc-500 mt-0.5">Auto-verified administrator: <span class="font-mono text-zinc-700">durgasravan21@gmail.com</span> • ₹2/cloth commission settles directly in your Cashfree merchant account.</p>
+                <p class="text-sm text-zinc-500 mt-0.5">Verified Administrator • ₹2/cloth commission settles in your Cashfree account with email alerts on verified payments.</p>
               </div>
               <button data-action="toggle-service" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
                 state.config.serviceActive !== false
@@ -1983,6 +2113,7 @@
               ${tabBtn('pending', `Pending Users (${pendingUsers.length})`)}
               ${tabBtn('payouts', `UPI Payouts (${pendingPayoutCount})`)}
               ${tabBtn('tickets', `Tickets (${openTicketsCount})`)}
+              ${tabBtn('feedbacks', `Feedbacks (${state.adminFeedbacks.length})`)}
               ${tabBtn('bookings', `All Bookings (${state.adminBookings.length})`)}
               ${tabBtn('users', `All Users (${state.adminUsers.length})`)}
               ${tabBtn('settings', `Service, Hostels & Year Reset`)}
@@ -2003,12 +2134,61 @@
               Service Paused
             </div>
             <h1 class="text-2xl font-extrabold text-zinc-900">${esc(state.config.serviceMessage || 'Service has stopped. Will come back soon.')}</h1>
-            <p class="text-sm text-zinc-500">LaundryShare bookings and new registrations are temporarily paused by the administrator. Your approved account and history remain safely saved.</p>
-            ${
-              !state.user
-                ? `<div class="pt-2"><button data-nav="login" class="btn-secondary px-4 py-2 text-xs cursor-pointer">Admin Sign In</button></div>`
-                : ''
-            }
+            <p class="text-sm text-zinc-500">LaundryShare bookings and registrations are temporarily paused. Approved accounts and history remain safely stored.</p>
+          </div>
+        `;
+      }
+
+      function renderSetPasswordGate() {
+        return `
+          <div class="max-w-md mx-auto mt-6 surface-card p-7 fade-in space-y-4">
+            <div class="inline-flex items-center px-2.5 py-1 rounded-md bg-red-50 border border-red-200 text-red-800 text-xs font-bold">
+              Mandatory Security Step — Cannot Skip
+            </div>
+            <h2 class="text-xl font-extrabold text-zinc-900">Set Your Login Password</h2>
+            <p class="text-xs text-zinc-600 leading-relaxed">A password is required for every account so you can always sign in cleanly with Email &amp; Password without cross-tab delays or Google auth failures.</p>
+            <form id="setPasswordForm" class="space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">New Password * (min 6 chars)</label>
+                <input name="newPassword" type="password" minlength="6" required placeholder="Create password" class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">Confirm Password *</label>
+                <input name="confirmPassword" type="password" minlength="6" required placeholder="Re-enter password" class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+              </div>
+              <button type="submit" class="btn-primary w-full py-2.5 text-sm cursor-pointer">Save Mandatory Password &amp; Continue</button>
+            </form>
+          </div>
+        `;
+      }
+
+      function renderPaymentFailedPage() {
+        const fp = state.failedPayment || {};
+        return `
+          <div class="max-w-lg mx-auto mt-8 surface-card p-8 text-center space-y-4 fade-in">
+            <div class="w-12 h-12 rounded-2xl bg-red-50 border border-red-200 text-red-700 flex items-center justify-center mx-auto">
+              <i data-lucide="alert-circle" class="w-6 h-6"></i>
+            </div>
+            <div class="inline-flex items-center px-3 py-1 rounded-full bg-red-50 border border-red-200 text-red-800 text-xs font-bold">
+              Payment Not Completed
+            </div>
+            <h1 class="text-2xl font-extrabold text-zinc-900">Payment Failed or Cancelled</h1>
+            <p class="text-sm text-zinc-600">${esc(fp.error || 'Your Cashfree payment was not verified. No laundry booking was created.')}</p>
+            <div class="p-4 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] text-xs text-left space-y-1.5 tabular-nums">
+              ${fp.orderId ? `<div>Order ID: <span class="font-mono font-semibold text-zinc-900">${esc(fp.orderId)}</span></div>` : ''}
+              ${fp.amount ? `<div>Amount: <strong class="text-zinc-900">₹${fmtInr(fp.amount)}</strong> (${fp.clothCount || 1} cloth${Number(fp.clothCount) > 1 ? 'es' : ''})</div>` : ''}
+              <div>Server Status: <strong class="text-red-700">${esc(fp.status || 'FAILED')}</strong></div>
+              <div class="text-zinc-500 pt-1">If money was debited by UPI/bank for a failed order, Cashfree automatically refunds within 5–7 business days.</div>
+            </div>
+            <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              ${
+                fp.cardHolderId && state.user
+                  ? `<button data-action="retry-failed-payment" class="btn-primary px-5 py-2.5 text-sm cursor-pointer">Retry Payment via Cashfree</button>`
+                  : ''
+              }
+              <button data-nav="${state.user ? 'search' : 'login'}" class="btn-secondary px-4 py-2.5 text-sm cursor-pointer">${state.user ? 'Find Card Holders' : 'Sign In'}</button>
+              <button data-nav="${state.user ? defaultViewForUser(state.user) : 'home'}" class="btn-secondary px-4 py-2.5 text-sm cursor-pointer">${state.user ? 'My Dashboard' : 'Home'}</button>
+            </div>
           </div>
         `;
       }
@@ -2178,8 +2358,8 @@
                         <input name="laundryCardNumber" required value="${esc(u.laundryCardNumber || `LC-${u.hostel}-${String(u.roomNumber || '01').replace(/\s+/g, '')}`)}" placeholder="e.g. LC-BH1-912" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white"/>
                       </div>
                       <div>
-                        <label class="block text-xs font-semibold text-zinc-700 mb-1">Payout UPI ID (optional — student can add on dashboard)</label>
-                        <input name="upiId" value="${esc(u.upiId || '')}" placeholder="student@okicici" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm font-mono bg-white"/>
+                        <label class="block text-xs font-semibold text-zinc-700 mb-1">Payout UPI ID * (required for payouts)</label>
+                        <input name="upiId" required value="${esc(u.upiId || '')}" placeholder="student@okicici" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm font-mono bg-white"/>
                       </div>
                       <div>
                         <label class="block text-xs font-semibold text-zinc-700 mb-1.5">Pick 2 Deposit Days</label>
@@ -2200,18 +2380,17 @@
 
       function openSetPasswordModal({ afterGoogleLogin = false } = {}) {
         const hasPwd = Boolean(state.user?.hasPassword);
+        const mandatory = !hasPwd;
         openModal(`
           <div class="surface-card max-w-md w-full p-6 shadow-2xl fade-in">
             <div class="flex items-center justify-between mb-2">
-              <h3 class="text-lg font-extrabold text-zinc-900">${hasPwd ? 'Change / Reset Password' : 'Set Quick-Login Password'}</h3>
-              <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
+              <h3 class="text-lg font-extrabold text-zinc-900">${hasPwd ? 'Change / Reset Password' : 'Set Mandatory Password'}</h3>
+              ${mandatory ? '' : '<button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>'}
             </div>
             <p class="text-xs text-zinc-500 mb-4">${
-              afterGoogleLogin
-                ? 'Save a password now so next time you can sign in instantly using Email & Password without waiting for Google authentication.'
-                : hasPwd
-                ? 'Update your email login password.'
-                : 'Set an email password for instant login.'
+              mandatory
+                ? 'A password is required for every account before continuing so you can always sign in quickly with Email & Password.'
+                : 'Update your email login password.'
             }</p>
             <form id="setPasswordForm" class="space-y-3">
               ${
@@ -2231,8 +2410,46 @@
                 <input name="confirmPassword" type="password" minlength="6" required placeholder="Re-enter new password" class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
               </div>
               <div class="flex justify-end gap-2 pt-2">
-                <button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">${afterGoogleLogin ? 'Skip for Now' : 'Cancel'}</button>
+                ${mandatory ? '' : '<button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">Cancel</button>'}
                 <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">Save Password</button>
+              </div>
+            </form>
+          </div>
+        `);
+      }
+
+      function renderFeedbackStarButtons() {
+        const current = Number(state.feedbackRating || 5);
+        return [1, 2, 3, 4, 5]
+          .map(
+            (n) => `<button type="button" data-feedback-rating="${n}" class="px-3 py-1.5 rounded-lg border text-sm font-bold cursor-pointer ${
+              n <= current ? 'bg-amber-50 border-amber-300 text-amber-600' : 'bg-white border-[#e6e4df] text-zinc-400'
+            }">${n <= current ? '★' : '☆'} ${n}</button>`
+          )
+          .join('');
+      }
+
+      function openFeedbackModal() {
+        state.feedbackRating = 5;
+        openModal(`
+          <div class="surface-card max-w-md w-full p-6 shadow-2xl fade-in">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-lg font-extrabold text-zinc-900">How was your first order?</h3>
+              <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
+            </div>
+            <p class="text-xs text-zinc-500 mb-4">Your feedback helps us improve LaundryShare for hostel students. Tell us what worked well or what we should change!</p>
+            <form id="feedbackForm" class="space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1.5">Overall Rating *</label>
+                <div id="feedbackStarsWrap" class="flex flex-wrap gap-1.5">${renderFeedbackStarButtons()}</div>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">What can we improve? *</label>
+                <textarea name="comment" required minlength="3" rows="3" placeholder="Share your thoughts on speed, pricing, card holder availability, or UX..." class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm"></textarea>
+              </div>
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" data-action="dismiss-feedback-modal" class="btn-secondary px-4 py-2 text-xs cursor-pointer">Maybe Later</button>
+                <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">Submit Feedback</button>
               </div>
             </form>
           </div>
@@ -2273,7 +2490,7 @@
               <h3 class="text-lg font-extrabold text-zinc-900">Raise a Support Ticket</h3>
               <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
             </div>
-            <p class="text-xs text-zinc-500 mb-4">Your ticket goes straight to the LaundryShare Admin (<span class="font-mono">durgasravan21@gmail.com</span>) for resolution.</p>
+            <p class="text-xs text-zinc-500 mb-4">Your ticket goes straight to the LaundryShare Support Team for prompt resolution.</p>
             <form id="raiseTicketForm" class="space-y-3">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -2410,11 +2627,13 @@
       }
 
       function renderPolicyShell(title, subtitle, bodyHtml) {
+        const backTarget = state.user ? defaultViewForUser(state.user) : 'home';
+        const backLabel = state.user ? 'Back to Dashboard' : 'Back to LaundryShare Home';
         return `
           <div class="max-w-4xl mx-auto px-4 py-8 space-y-6">
             <div class="flex items-center justify-between gap-4">
-              <button type="button" data-nav="home" class="inline-flex items-center gap-2 text-xs font-semibold text-[#1c1b18] hover:text-[#d94e1f] transition-colors">
-                <i data-lucide="arrow-left" class="w-4 h-4"></i> Back to LaundryShare Home
+              <button type="button" data-nav="${backTarget}" class="inline-flex items-center gap-2 text-xs font-semibold text-[#1c1b18] hover:text-[#d94e1f] transition-colors cursor-pointer">
+                <i data-lucide="arrow-left" class="w-4 h-4"></i> ${backLabel}
               </button>
               <div class="flex flex-wrap items-center gap-3 text-xs font-medium text-zinc-600">
                 <a href="/contact" data-nav="contact" class="hover:text-[#d94e1f]">Contact Us</a>
@@ -2430,7 +2649,7 @@
             <div class="surface-card p-6 sm:p-8 bg-white border border-zinc-200/80 rounded-2xl shadow-sm space-y-6">
               <div class="border-b border-zinc-100 pb-5">
                 <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#f9f8f6] text-[#d94e1f] border border-[#d94e1f]/20 mb-3">
-                  Official Campus Compliance Policy
+                  Independent Student Utility Policy (Not an LPU Official App)
                 </span>
                 <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-[#1c1b18]">${title}</h1>
                 <p class="text-sm text-zinc-500 mt-1.5">${subtitle}</p>
@@ -2446,32 +2665,34 @@
       function renderContactPage() {
         return renderPolicyShell(
           'Contact Us',
-          'Campus Support, Merchant Details & Grievance Redressal for LaundryShare (LPU)',
+          'Student Peer Support, Platform Purpose & Grievance Redressal for LaundryShare',
           `
+            <div class="p-4 rounded-xl bg-amber-50/80 border border-amber-200 text-xs text-amber-950 leading-relaxed">
+              <strong>Independent Platform Notice:</strong> LaundryShare is <strong>not an official LPU application</strong> or operated by Lovely Professional University. It is built solely by students to help peers who do not use all their laundry card services share spare slots with fellow students and earn INR payouts.
+            </div>
+
             <div class="grid sm:grid-cols-2 gap-4">
               <div class="p-4 rounded-xl bg-[#f9f8f6] border border-zinc-200/70 space-y-1.5">
-                <div class="text-xs font-semibold uppercase tracking-wider text-zinc-500">Platform &amp; Operator</div>
-                <div class="font-semibold text-[#1c1b18]">LaundryShare (Campus Laundry Sharing Platform)</div>
-                <p class="text-xs text-zinc-600">Peer-to-peer hostel washing machine slot &amp; laundry sharing marketplace strictly for verified Lovely Professional University students.</p>
+                <div class="text-xs font-semibold uppercase tracking-wider text-zinc-500">Platform &amp; Purpose</div>
+                <div class="font-semibold text-[#1c1b18]">LaundryShare (Student Peer Laundry Sharing)</div>
+                <p class="text-xs text-zinc-600">Peer-to-peer hostel washing slot &amp; card sharing utility built strictly so students with unused card capacity can help fellow hostel residents and earn.</p>
               </div>
               <div class="p-4 rounded-xl bg-[#f9f8f6] border border-zinc-200/70 space-y-1.5">
-                <div class="text-xs font-semibold uppercase tracking-wider text-zinc-500">Support Email &amp; Response Time</div>
-                <div class="font-semibold text-[#1c1b18]">
-                  <a href="mailto:durgasravan21@gmail.com" class="text-[#d94e1f] hover:underline">durgasravan21@gmail.com</a>
-                </div>
-                <p class="text-xs text-zinc-600">Support Hours: Monday to Sunday, 08:00 AM – 09:00 PM IST. Payment &amp; refund queries are answered within 24 hours.</p>
+                <div class="text-xs font-semibold uppercase tracking-wider text-zinc-500">Support Desk &amp; Response Time</div>
+                <div class="font-semibold text-[#1c1b18]">In-App Support Ticket Desk</div>
+                <p class="text-xs text-zinc-600">Sign in to your dashboard and click <strong>Raise a Ticket</strong>. Support Hours: Monday to Sunday, 08:00 AM – 09:00 PM IST. Payment &amp; refund queries are answered within 24 hours.</p>
               </div>
             </div>
 
             <div class="p-4 rounded-xl bg-[#f9f8f6] border border-zinc-200/70 space-y-1.5">
-              <div class="text-xs font-semibold uppercase tracking-wider text-zinc-500">Operating Campus Address</div>
-              <div class="font-semibold text-[#1c1b18]">Lovely Professional University (LPU)</div>
+              <div class="text-xs font-semibold uppercase tracking-wider text-zinc-500">Service Area</div>
+              <div class="font-semibold text-[#1c1b18]">Phagwara Student Hostel Blocks (BH-1 to BH-8, GH-1 to GH-6, Apartments)</div>
               <p class="text-xs text-zinc-600">Jalandhar - Delhi G.T. Road, Phagwara, Punjab 144411, India</p>
             </div>
 
             <div class="space-y-2">
               <h2 class="text-base font-semibold text-[#1c1b18]">Dispute &amp; Payment Assistance</h2>
-              <p>For any transaction failure, UPI payout inquiry, hostel verification correction, or refund status check, email <a href="mailto:durgasravan21@gmail.com" class="text-[#d94e1f] font-medium hover:underline">durgasravan21@gmail.com</a> with your registered LPU email address, hostel name, and Cashfree Order ID.</p>
+              <p>For any transaction failure, UPI payout inquiry, hostel verification update, or refund status check, raise a Support Ticket from your LaundryShare dashboard with your Order ID and details for priority review.</p>
             </div>
           `
         );
@@ -2483,9 +2704,13 @@
           'Terms &amp; Conditions',
           'Service Rules, INR Pricing Structure & Eligibility for LaundryShare',
           `
+            <div class="p-4 rounded-xl bg-amber-50/80 border border-amber-200 text-xs text-amber-950 leading-relaxed">
+              <strong>Non-Affiliation Disclaimer:</strong> LaundryShare is an independent student utility and is <strong>NOT an official LPU app</strong> or affiliated with Lovely Professional University in any capacity. It operates purely to help students who are not fully utilizing their laundry quota assist classmates and earn INR 8/cloth (before gateway/order fees &amp; GST).
+            </div>
+
             <div class="space-y-2">
               <h2 class="text-base font-semibold text-[#1c1b18]">1. Scope of Service &amp; Products Offered (Pricing in INR)</h2>
-              <p>LaundryShare facilitates campus laundry slot sharing between verified Lovely Professional University (LPU) hostel residents ("Requesters") and verified hostel residents holding an active university laundry card ("Card Holders").</p>
+              <p>LaundryShare facilitates peer laundry slot sharing between verified hostel students ("Requesters") and verified hostel residents holding an active laundry card ("Card Holders").</p>
               <div class="overflow-x-auto rounded-xl border border-zinc-200 mt-2">
                 <table class="w-full text-left text-xs">
                   <thead class="bg-[#f9f8f6] text-zinc-600 border-b border-zinc-200">
@@ -2524,17 +2749,17 @@
 
             <div class="space-y-2">
               <h2 class="text-base font-semibold text-[#1c1b18]">2. Hostel Isolation &amp; Verification</h2>
-              <p>Only verified students residing in the exact same LPU hostel block may transact with one another. Cross-hostel bookings are strictly prohibited. Accounts require University ID card verification and annual academic updates when hostel room or laundry card numbers change.</p>
+              <p>Only verified students residing in the exact same hostel block may transact with one another. Cross-hostel bookings are strictly prohibited. Accounts require Student ID verification, a mandatory login password, a valid UPI ID for Card Holders, and annual academic updates when hostel room or laundry card numbers change.</p>
             </div>
 
             <div class="space-y-2">
               <h2 class="text-base font-semibold text-[#1c1b18]">3. Payments &amp; Identity Disclosure</h2>
-              <p>All payments are processed securely online in INR via Cashfree Payments (UPI, Cards, Netbanking). Card Holder and Requester contact details (name, room number, phone) remain hidden until payment is confirmed and verified by the gateway.</p>
+              <p>All payments are processed securely online in INR via Cashfree Payments (UPI, Cards, Netbanking). Card Holder and Requester contact details (name, room number, phone) remain completely hidden until payment is confirmed and verified by the server &amp; gateway.</p>
             </div>
 
             <div class="space-y-2">
-              <h2 class="text-base font-semibold text-[#1c1b18]">4. Governing Law &amp; Contact</h2>
-              <p>These terms are governed by the laws of India with jurisdiction in Phagwara / Kapurthala, Punjab. For questions, contact <a href="mailto:durgasravan21@gmail.com" class="text-[#d94e1f] hover:underline">durgasravan21@gmail.com</a>.</p>
+              <h2 class="text-base font-semibold text-[#1c1b18]">4. Governing Law &amp; Support</h2>
+              <p>These terms are governed by the laws of India with jurisdiction in Phagwara / Kapurthala, Punjab. For support, sign in and open a Support Ticket from your dashboard.</p>
             </div>
           `
         );
@@ -2554,7 +2779,7 @@
               <h2 class="text-base font-semibold text-[#1c1b18]">1. Cancellation Eligibility</h2>
               <ul class="list-disc pl-5 space-y-1">
                 <li><strong>Before Cloth Deposit / Wash Start:</strong> Requesters may cancel anytime prior to physical handoff of clothes for a <strong>100% refund</strong> of the total INR order value.</li>
-                <li><strong>Slot Unavailability / Card Holder Rejection:</strong> If the assigned Card Holder is unavailable or rejects/fails to complete the wash slot before deposit, an automatic <strong>100% refund</strong> is triggered.</li>
+                <li><strong>Slot Unavailability / Card Holder Cancellation:</strong> If the assigned Card Holder cancels or fails to complete the wash slot before deposit, an automatic <strong>100% refund</strong> is triggered.</li>
                 <li><strong>After Wash Starts:</strong> Once clothes have been deposited and the washing cycle has commenced using the Card Holder's laundry quota, cancellations are not permitted unless verified service failure occurs.</li>
               </ul>
             </div>
@@ -2566,7 +2791,7 @@
 
             <div class="space-y-2">
               <h2 class="text-base font-semibold text-[#1c1b18]">3. Failed or Duplicate Transactions</h2>
-              <p>If your account is debited for a failed or duplicate Cashfree transaction, the gateway automatically reverses the amount within <strong>5–7 business days</strong>. For manual verification, write to <a href="mailto:durgasravan21@gmail.com" class="text-[#d94e1f] hover:underline">durgasravan21@gmail.com</a> with your Order ID.</p>
+              <p>If your account is debited for a failed or duplicate Cashfree transaction, the gateway automatically reverses the amount within <strong>5–7 business days</strong>. For manual verification, raise a <strong>Payment / Refund</strong> Support Ticket from your dashboard with your Cashfree Order ID.</p>
             </div>
           `
         );
@@ -2579,25 +2804,40 @@
           `
             <div class="space-y-2">
               <h2 class="text-base font-semibold text-[#1c1b18]">1. Information We Collect</h2>
-              <p>To keep campus laundry sharing safe and hostel-restricted, we collect your name, university email, phone number, hostel block, room number, LPU laundry card reference (for Card Holders), UPI ID (strictly for Card Holder payouts), and a University ID card photo for Admin verification.</p>
+              <p>To keep peer laundry sharing safe and hostel-restricted, we collect your name, email, phone number, hostel block, room number, laundry card reference (for Card Holders), UPI ID (mandatory for Card Holder payouts), and a Student ID card photo for verification.</p>
             </div>
 
             <div class="space-y-2">
               <h2 class="text-base font-semibold text-[#1c1b18]">2. Pre-Payment Identity Anonymization</h2>
-              <p>Your personal details, phone number, and exact hostel room number are <strong>never exposed publicly</strong> or shared prior to payment confirmation. Contact and room details are unlocked strictly for the matched booking participant only after Cashfree verifies the INR transaction.</p>
+              <p>Your personal details, email, registration number, phone number, and exact hostel room number are <strong>never exposed publicly or leaked to other users</strong>. Counterparty contact and room details unlock strictly for the matched participant only after server-verified Cashfree payment.</p>
             </div>
 
             <div class="space-y-2">
               <h2 class="text-base font-semibold text-[#1c1b18]">3. Payment Security &amp; Data Protection</h2>
-              <p>All online payments are handled via Cashfree Payments over encrypted HTTPS connections. LaundryShare does not store card numbers, CVVs, or UPI PINs on its servers. University ID photos are accessible exclusively to the platform Administrator for student verification and compliance.</p>
+              <p>All online payments are handled via Cashfree Payments over encrypted HTTPS connections. LaundryShare does not store card numbers, CVVs, or UPI PINs on its servers. Student ID photos are accessible exclusively to the platform Administrator for verification and compliance.</p>
             </div>
 
             <div class="space-y-2">
               <h2 class="text-base font-semibold text-[#1c1b18]">4. Data Retention &amp; Removal</h2>
-              <p>Approved accounts remain active across academic sessions unless revoked by the Administrator or updated by the student during annual hostel transitions. To request data updates or account deletion, email <a href="mailto:durgasravan21@gmail.com" class="text-[#d94e1f] hover:underline">durgasravan21@gmail.com</a>.</p>
+              <p>Approved accounts remain active across academic sessions unless revoked by the Administrator or updated by the student during annual hostel transitions. To request data updates or account deletion, raise an Account Support Ticket from your dashboard.</p>
             </div>
           `
         );
+      }
+
+      function renderNotFoundPage() {
+        return `
+          <div class="max-w-lg mx-auto mt-10 surface-card p-8 text-center space-y-4 fade-in">
+            <div class="inline-flex items-center px-3 py-1 rounded-full bg-zinc-100 border border-zinc-200 text-zinc-700 text-xs font-bold">
+              404 — Route Not Found
+            </div>
+            <h1 class="text-2xl font-extrabold text-zinc-900">Page Not Found</h1>
+            <p class="text-sm text-zinc-500">The URL path you entered does not exist on LaundryShare.</p>
+            <button data-nav="${state.user ? defaultViewForUser(state.user) : 'home'}" class="btn-primary px-5 py-2.5 text-sm cursor-pointer">
+              ${state.user ? 'Go to My Dashboard' : 'Go to Home Page'}
+            </button>
+          </div>
+        `;
       }
 
       function render() {
@@ -2610,6 +2850,11 @@
           return;
         }
 
+        if (state.activeView === 'notFound') {
+          main.innerHTML = renderNotFoundPage();
+          if (window.lucide) window.lucide.createIcons();
+          return;
+        }
         if (state.activeView === 'contact') {
           main.innerHTML = renderContactPage();
           if (window.lucide) window.lucide.createIcons();
@@ -2630,6 +2875,11 @@
           if (window.lucide) window.lucide.createIcons();
           return;
         }
+        if (state.activeView === 'paymentFailed') {
+          main.innerHTML = renderPaymentFailedPage();
+          if (window.lucide) window.lucide.createIcons();
+          return;
+        }
 
         if (state.config.serviceActive === false && (!user || !user.isAdmin) && state.activeView !== 'login') {
           main.innerHTML = renderServiceStopped();
@@ -2641,16 +2891,16 @@
           if (state.activeView === 'login') main.innerHTML = renderLogin();
           else if (state.activeView === 'register') main.innerHTML = renderRegister();
           else main.innerHTML = renderHome();
-        } else if (state.activeView === 'home') {
-          main.innerHTML = renderHome();
         } else if (state.activeView === 'login') {
           main.innerHTML = renderLogin();
         } else if (state.activeView === 'register') {
           main.innerHTML = renderRegister();
         } else if (user.isBanned) {
-          main.innerHTML = `<div class="max-w-md mx-auto mt-10 surface-card p-7 text-center"><h2 class="text-lg font-bold text-red-700">Account Suspended</h2><p class="text-sm text-zinc-500 mt-2">Contact the LaundryShare admin for review.</p></div>`;
+          main.innerHTML = `<div class="max-w-md mx-auto mt-10 surface-card p-7 text-center"><h2 class="text-lg font-bold text-red-700">Account Suspended</h2><p class="text-sm text-zinc-500 mt-2">Account suspended by admin.</p></div>`;
+        } else if (!user.hasPassword) {
+          main.innerHTML = renderSetPasswordGate();
         } else if (!user.isVerified && !user.isAdmin) {
-          main.innerHTML = `<div class="max-w-md mx-auto mt-10 surface-card p-7 text-center"><span class="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">Pending Admin Verification</span><h2 class="text-lg font-bold text-zinc-900 mt-3">Waiting for Approval</h2><p class="text-sm text-zinc-500 mt-1">An admin will verify your LPU student ID shortly before you can browse or accept orders.</p></div>`;
+          main.innerHTML = `<div class="max-w-md mx-auto mt-10 surface-card p-7 text-center"><span class="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">Pending Admin Verification</span><h2 class="text-lg font-bold text-zinc-900 mt-3">Waiting for Approval</h2><p class="text-sm text-zinc-500 mt-1">An admin will verify your student ID shortly before you can browse or accept orders.</p></div>`;
         } else if (user.needsAnnualUpdate && !user.isAdmin) {
           main.innerHTML = renderAnnualUpdate();
         } else if (state.activeView === 'search') {
@@ -2680,11 +2930,22 @@
         }
 
         if (btn.dataset.nav) {
-          state.activeView = btn.dataset.nav;
-          syncUrlForView(state.activeView);
+          const requested = btn.dataset.nav;
+          if (requested === 'home' && state.user) {
+            state.activeView = defaultViewForUser(state.user);
+            syncUrlForView('home');
+          } else {
+            state.activeView = requested;
+            syncUrlForView(state.activeView);
+          }
           window.scrollTo({ top: 0, behavior: 'smooth' });
           if (state.activeView !== 'search') state.paymentError = '';
-          if (state.user && !['home', 'login', 'register', 'contact', 'terms', 'refunds', 'privacy'].includes(state.activeView)) {
+          if (
+            state.user &&
+            !['home', 'login', 'register', 'contact', 'terms', 'refunds', 'privacy', 'paymentFailed', 'notFound'].includes(
+              state.activeView
+            )
+          ) {
             await refreshActiveViewData();
           } else {
             render();
@@ -2698,8 +2959,11 @@
           state.bookings = [];
           state.tickets = [];
           state.cardHolders = [];
-          state.passwordPromptDismissed = false;
+          state.adminFeedbacks = [];
+          state.failedPayment = null;
+          state.feedbackPromptDismissed = false;
           state.activeView = 'home';
+          syncUrlForView('home');
           render();
           showToast('Signed out', 'info');
           return;
@@ -2715,9 +2979,31 @@
           return;
         }
 
-        if (btn.dataset.action === 'dismiss-password-banner') {
-          state.passwordPromptDismissed = true;
-          render();
+        if (btn.dataset.action === 'open-feedback-modal') {
+          openFeedbackModal();
+          return;
+        }
+
+        if (btn.dataset.action === 'dismiss-feedback-modal') {
+          state.feedbackPromptDismissed = true;
+          closeModal();
+          return;
+        }
+
+        if (btn.dataset.feedbackRating) {
+          state.feedbackRating = Number(btn.dataset.feedbackRating);
+          const wrap = document.getElementById('feedbackStarsWrap');
+          if (wrap) wrap.innerHTML = renderFeedbackStarButtons();
+          return;
+        }
+
+        if (btn.dataset.action === 'retry-failed-payment') {
+          if (state.failedPayment?.cardHolderId) {
+            await handleCashfreeCheckout(state.failedPayment.cardHolderId, state.failedPayment.clothCount || 1);
+          } else {
+            state.activeView = 'search';
+            render();
+          }
           return;
         }
 
@@ -3256,8 +3542,8 @@
             state.user = res.user;
             setCachedUser(res.user);
             closeModal();
-            showToast('Password saved! You can now sign in with Email & Password.');
-            render();
+            showToast('Password saved! Loading your dashboard...');
+            await refreshActiveViewData();
           } catch (err) {
             showToast(err.message, 'error');
           }
@@ -3288,7 +3574,9 @@
             ]);
             const app = getApps().length ? getApps()[0] : initializeApp(state.config.firebase);
             const auth = getAuth(app);
-            const cred = await signInWithPopup(auth, new GoogleAuthProvider());
+            const provider = new GoogleAuthProvider();
+            provider.setCustomParameters({ prompt: 'select_account' });
+            const cred = await signInWithPopup(auth, provider);
             const firebaseIdToken = await cred.user.getIdToken();
             const res = await api('/api/auth/reset-password-google', {
               method: 'POST',
@@ -3592,6 +3880,30 @@
             closeModal();
             showToast('Dispute filed! Admin will review.', 'info');
             await refreshActiveViewData();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (e.target.id === 'feedbackForm') {
+          e.preventDefault();
+          const comment = e.target.comment.value.trim();
+          try {
+            await api('/api/feedback', {
+              method: 'POST',
+              body: JSON.stringify({
+                rating: Number(state.feedbackRating || 5),
+                comment,
+              }),
+            });
+            if (state.user) {
+              state.user.hasSubmittedFeedback = true;
+              setCachedUser(state.user);
+            }
+            closeModal();
+            showToast('Thank you! Your feedback has been sent to the Admin.');
+            render();
           } catch (err) {
             showToast(err.message, 'error');
           }

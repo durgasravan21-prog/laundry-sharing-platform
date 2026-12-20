@@ -116,7 +116,13 @@ export async function verifyFirebaseIdToken(idToken) {
 
 export function sanitizeUser(
   user,
-  { includeIdPhoto = false, includeMobile = false, includeIdentity = true, includeUpi = false } = {}
+  {
+    includeIdPhoto = false,
+    includeMobile = false,
+    includeIdentity = true,
+    includeSensitiveProfile = false,
+    includeUpi = false,
+  } = {}
 ) {
   if (!user) return null;
   const todayIST = getTodayIST();
@@ -128,7 +134,7 @@ export function sanitizeUser(
     return {
       _id: String(user._id),
       email: null,
-      name: 'Verified Card Holder',
+      name: user.isCardHolder ? 'Verified Card Holder' : 'Verified Student',
       registrationNumber: null,
       roomNumber: null,
       mobileNumber: null,
@@ -150,9 +156,9 @@ export function sanitizeUser(
 
   return {
     _id: String(user._id),
-    email: user.email,
+    email: includeSensitiveProfile ? user.email : null,
     name: user.name,
-    registrationNumber: user.registrationNumber,
+    registrationNumber: includeSensitiveProfile ? user.registrationNumber : null,
     roomNumber: includeMobile ? user.roomNumber : null,
     mobileNumber: includeMobile ? user.mobileNumber : null,
     hostel: user.hostel,
@@ -173,6 +179,16 @@ export function sanitizeUser(
     reportCount: Number(user.reportCount || 0),
     ...(includeIdPhoto ? { idCardPhoto: user.idCardPhoto || '' } : {}),
   };
+}
+
+export function requirePasswordSet(req, res, next) {
+  if (!req.user?.passwordHash) {
+    return res.status(403).json({
+      needsPasswordSetup: true,
+      error: 'Password setup is mandatory. Please set a password before continuing.',
+    });
+  }
+  next();
 }
 
 export async function requireServiceActive(req, res, next) {

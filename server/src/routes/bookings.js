@@ -1,33 +1,24 @@
 import express from 'express';
-import { calculateOrderPricing, getTodayIST, getWeekdayIST } from '../config/env.js';
+import { getTodayIST, getWeekdayIST, isValidImageDataUrl, isValidUpiId } from '../config/env.js';
 import { db } from '../db/store.js';
-import { requireAuth, requireServiceActive } from '../middleware/auth.js';
+import { requireAuth, requirePasswordSet, requireServiceActive } from '../middleware/auth.js';
 import {
   getCashfreeOrder,
   getCashfreeOrderPayments,
   isCashfreeConfigured,
   refundCashfreeOrder,
 } from '../services/cashfree.js';
+import { sendAdminPaymentEmail } from '../services/notify.js';
 import { formatBookingForViewer, formatBookingsForViewer, getCardHolderSlotStats } from '../services/slots.js';
 
 const router = express.Router();
 
-// Pay-first invariant: bookings are never created unpaid.
-router.post('/', requireAuth, requireServiceActive, async (req, res) => {
+// Pay-first invariant: bookings are never created unpaid and always derive pricing/holder from server PaymentOrder.
+router.post('/', requireAuth, requirePasswordSet, requireServiceActive, async (req, res) => {
   try {
-    const { cardHolderId, clothCount, paymentOrderId } = req.body || {};
+    const { paymentOrderId } = req.body || {};
     if (!req.user.isVerified && !req.user.isAdmin) {
       return res.status(403).json({ error: 'Account pending admin verification.' });
-    }
-
-    const holder = await db.findUserById(cardHolderId);
-    if (!holder || !holder.isCardHolder || !holder.isVerified || holder.isBanned) {
-      return res.status(404).json({ error: 'Verified card holder not found.' });
-    }
-    if (holder.hostel !== req.user.hostel) {
-      return res.status(403).json({
-        error: `Hostel restriction: cannot book card holder from ${holder.hostel}.`,
-      });
     }
 
     const cleanOrderId = String(paymentOrderId || '').trim();
@@ -45,11 +36,28 @@ router.post('/', requireAuth, requireServiceActive, async (req, res) => {
       return res.json({ booking: await formatBookingForViewer(existing, req.user) });
     }
 
-    const count = Number(clothCount);
-    if (!Number.isInteger(count) || count < 1 || count > 9) {
-      return res.status(400).json({ error: 'Cloth count must be 1–9.' });
+    const paymentOrder = await db.findPaymentOrderByOrderId(cleanOrderId);
+    if (!paymentOrder) {
+      return res.status(404).json({ error: 'Unknown payment order. Please initiate checkout again.' });
+    }
+    if (String(paymentOrder.requesterId) !== String(req.user._id) && !req.user.isAdmin) {
+      return res.status(403).json({ error: 'Order belongs to another user.' });
     }
 
+    const holder = await db.findUserById(paymentOrder.cardHolderId);
+    if (!holder || !holder.isCardHolder || !holder.isVerified || holder.isBanned) {
+      return res.status(404).json({ error: 'Verified card holder not found.' });
+    }
+    if (!isValidUpiId(holder.upiId)) {
+      return res.status(400).json({ error: 'Selected card holder has not set a valid payout UPI ID yet.' });
+    }
+    if (holder.hostel !== req.user.hostel) {
+      return res.status(403).json({
+        error: `Hostel restriction: cannot book card holder from ${holder.hostel}.`,
+      });
+    }
+
+    const count = Number(paymentOrder.clothCount);
     const todayWeekdayIST = getWeekdayIST();
     if (!holder.depositDays.includes(todayWeekdayIST)) {
       return res.status(400).json({ error: 'Card holder is not scheduled for deposit today.' });
@@ -60,14 +68,25 @@ router.post('/', requireAuth, requireServiceActive, async (req, res) => {
       return res.status(400).json({ error: 'Not enough slots remaining today.' });
     }
 
-    const settings = await db.getSettings();
-    const pricing = calculateOrderPricing(count, settings);
     const cfOrder = await getCashfreeOrder(cleanOrderId);
     const paidOrderAmount = Number(cfOrder.order_amount || 0);
-    if (cfOrder.order_status !== 'PAID' || paidOrderAmount + 0.01 < pricing.totalAmount) {
-      return res.status(400).json({ error: 'Cashfree order is not PAID.' });
+    if (cfOrder.order_status !== 'PAID') {
+      await db.updatePaymentOrderByOrderId(cleanOrderId, { status: 'FAILED' });
+      return res.status(402).json({
+        paid: false,
+        status: cfOrder.order_status || 'FAILED',
+        orderId: cleanOrderId,
+        cardHolderId: String(paymentOrder.cardHolderId),
+        clothCount: count,
+        amount: Number(paymentOrder.expectedAmount),
+        error: 'Cashfree order is not PAID.',
+      });
     }
-    const expectedCustomerId = String(req.user._id).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+    if (paidOrderAmount + 0.01 < Number(paymentOrder.expectedAmount)) {
+      return res.status(400).json({ error: 'Paid amount does not match booking total.' });
+    }
+
+    const expectedCustomerId = String(paymentOrder.requesterId).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
     if (cfOrder.customer_details?.customer_id && cfOrder.customer_details.customer_id !== expectedCustomerId) {
       return res.status(403).json({ error: 'Payment order does not belong to your account.' });
     }
@@ -75,33 +94,47 @@ router.post('/', requireAuth, requireServiceActive, async (req, res) => {
     const paidPayment = payments.find((p) => p.payment_status === 'SUCCESS') || payments[0];
 
     const booking = await db.createBooking({
-      requesterId: String(req.user._id),
+      requesterId: String(paymentOrder.requesterId),
       cardHolderId: String(holder._id),
-      hostel: req.user.hostel,
+      hostel: paymentOrder.hostel || req.user.hostel,
       clothCount: count,
-      baseAmount: pricing.baseAmount,
-      customerFee: pricing.customerGatewayFee,
-      customerGst: pricing.customerGstAmount,
-      totalAmount: paidOrderAmount || pricing.totalAmount,
-      grossCardHolderEarning: pricing.grossCardHolderEarning,
-      cardHolderFee: pricing.cardHolderOrderFee,
-      cardHolderGst: pricing.cardHolderGstAmount,
-      cardHolderEarning: pricing.cardHolderEarning,
-      platformFee: pricing.platformFee,
+      baseAmount: Number(paymentOrder.baseAmount),
+      customerFee: Number(paymentOrder.customerFee || 0),
+      customerGst: Number(paymentOrder.customerGst || 0),
+      totalAmount: paidOrderAmount || Number(paymentOrder.expectedAmount),
+      grossCardHolderEarning: Number(paymentOrder.grossCardHolderEarning),
+      cardHolderFee: Number(paymentOrder.cardHolderFee || 0),
+      cardHolderGst: Number(paymentOrder.cardHolderGst || 0),
+      cardHolderEarning: Number(paymentOrder.cardHolderEarning),
+      platformFee: Number(paymentOrder.platformFee),
       status: 'accepted',
       bookingDateIST: getTodayIST(),
       paymentOrderId: cleanOrderId,
       paymentStatus: 'PAID',
       paymentId: paidPayment?.cf_payment_id ? String(paidPayment.cf_payment_id) : '',
     });
+    await db.updatePaymentOrderByOrderId(cleanOrderId, { status: 'PAID' });
+
+    sendAdminPaymentEmail({
+      orderId: cleanOrderId,
+      clothCount: booking.clothCount,
+      totalAmount: booking.totalAmount,
+      baseAmount: booking.baseAmount,
+      customerTotalFee: Number(booking.customerFee || 0) + Number(booking.customerGst || 0),
+      cardHolderEarning: booking.cardHolderEarning,
+      platformFee: booking.platformFee,
+      hostel: booking.hostel,
+      requesterName: req.user.name,
+      cardHolderName: holder.name,
+    }).catch((err) => console.error('Admin payment email error:', err.message));
 
     return res.status(201).json({ booking: await formatBookingForViewer(booking, req.user) });
   } catch (err) {
-    return res.status(err.status || 500).json({ error: err.message || 'Booking creation failed.' });
+    return res.status(err.status || 500).json({ error: err.status ? err.message : 'Booking creation failed.' });
   }
 });
 
-router.get('/:userId', requireAuth, async (req, res) => {
+router.get('/:userId', requireAuth, requirePasswordSet, async (req, res) => {
   try {
     const userId = String(req.params.userId);
     if (String(req.user._id) !== userId && req.user.isAdmin !== true) {
@@ -115,11 +148,11 @@ router.get('/:userId', requireAuth, async (req, res) => {
     const formatted = await formatBookingsForViewer(bookings, req.user);
     return res.json({ bookings: formatted });
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'Failed to load bookings.' });
+    return res.status(500).json({ error: 'Failed to load bookings.' });
   }
 });
 
-router.patch('/:id/accept', requireAuth, async (req, res) => {
+router.patch('/:id/accept', requireAuth, requirePasswordSet, async (req, res) => {
   try {
     const booking = await db.findBookingById(req.params.id);
     if (!booking) return res.status(404).json({ error: 'Booking not found.' });
@@ -133,11 +166,11 @@ router.patch('/:id/accept', requireAuth, async (req, res) => {
     const updated = await db.updateBookingById(booking._id, { status: 'accepted' });
     return res.json({ booking: await formatBookingForViewer(updated, req.user) });
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'Failed to accept booking.' });
+    return res.status(500).json({ error: 'Failed to accept booking.' });
   }
 });
 
-router.patch('/:id/deposited', requireAuth, async (req, res) => {
+router.patch('/:id/deposited', requireAuth, requirePasswordSet, async (req, res) => {
   try {
     const booking = await db.findBookingById(req.params.id);
     if (!booking) return res.status(404).json({ error: 'Booking not found.' });
@@ -148,8 +181,8 @@ router.patch('/:id/deposited', requireAuth, async (req, res) => {
       return res.status(400).json({ error: 'Booking must be accepted before marking deposited.' });
     }
     const depositPhoto = String(req.body?.depositPhoto || '').trim();
-    if (!depositPhoto) {
-      return res.status(400).json({ error: 'Deposit counter proof photo is required.' });
+    if (!depositPhoto || !isValidImageDataUrl(depositPhoto)) {
+      return res.status(400).json({ error: 'Valid deposit counter proof photo (PNG/JPG/WEBP) is required.' });
     }
 
     const now = new Date();
@@ -162,11 +195,11 @@ router.patch('/:id/deposited', requireAuth, async (req, res) => {
     });
     return res.json({ booking: await formatBookingForViewer(updated, req.user) });
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'Failed to mark deposited.' });
+    return res.status(500).json({ error: 'Failed to mark deposited.' });
   }
 });
 
-router.patch('/:id/returned', requireAuth, async (req, res) => {
+router.patch('/:id/returned', requireAuth, requirePasswordSet, async (req, res) => {
   try {
     const booking = await db.findBookingById(req.params.id);
     if (!booking) return res.status(404).json({ error: 'Booking not found.' });
@@ -177,8 +210,8 @@ router.patch('/:id/returned', requireAuth, async (req, res) => {
       return res.status(400).json({ error: 'Booking must be deposited before marking returned.' });
     }
     const returnPhoto = String(req.body?.returnPhoto || '').trim();
-    if (!returnPhoto) {
-      return res.status(400).json({ error: 'Return ready proof photo is required.' });
+    if (!returnPhoto || !isValidImageDataUrl(returnPhoto)) {
+      return res.status(400).json({ error: 'Valid return ready proof photo (PNG/JPG/WEBP) is required.' });
     }
 
     const updated = await db.updateBookingById(booking._id, {
@@ -187,11 +220,11 @@ router.patch('/:id/returned', requireAuth, async (req, res) => {
     });
     return res.json({ booking: await formatBookingForViewer(updated, req.user) });
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'Failed to mark returned.' });
+    return res.status(500).json({ error: 'Failed to mark returned.' });
   }
 });
 
-router.patch('/:id/confirm', requireAuth, async (req, res) => {
+router.patch('/:id/confirm', requireAuth, requirePasswordSet, async (req, res) => {
   try {
     const booking = await db.findBookingById(req.params.id);
     if (!booking) return res.status(404).json({ error: 'Booking not found.' });
@@ -208,7 +241,7 @@ router.patch('/:id/confirm', requireAuth, async (req, res) => {
     const updated = await db.updateBookingById(booking._id, { status: 'confirmed' });
     return res.json({ booking: await formatBookingForViewer(updated, req.user) });
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'Failed to confirm receipt.' });
+    return res.status(500).json({ error: 'Failed to confirm receipt.' });
   }
 });
 

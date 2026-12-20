@@ -63,10 +63,20 @@ export const env = {
   firebaseApiKey: (process.env.FIREBASE_API_KEY || '').trim(),
   firebaseAuthDomain: (process.env.FIREBASE_AUTH_DOMAIN || '').trim(),
   firebaseAppId: (process.env.FIREBASE_APP_ID || '').trim(),
+  resendApiKey: (process.env.RESEND_API_KEY || '').trim(),
+  notifyFromEmail: (process.env.NOTIFY_FROM_EMAIL || '').trim(),
 };
 
 export function isValidUpiId(upi) {
   return /^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9.-]{2,}$/.test(String(upi || '').trim());
+}
+
+export function isValidImageDataUrl(value) {
+  const s = String(value || '').trim();
+  if (!s || s.length > 6 * 1024 * 1024) return false;
+  return /^(data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+|data:image\/svg\+xml;(?:charset=utf-8,[^<>"]*|base64,[A-Za-z0-9+/=]+))$/i.test(
+    s
+  );
 }
 
 export function getTodayIST(date = new Date()) {

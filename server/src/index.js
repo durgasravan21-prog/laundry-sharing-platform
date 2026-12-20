@@ -8,12 +8,14 @@ import { env, getTodayIST, getWeekdayIST } from './config/env.js';
 import { db, initDatabase } from './db/store.js';
 import { isCashfreeConfigured } from './services/cashfree.js';
 import { createRateLimiter } from './middleware/rateLimit.js';
+import { sanitizeInputsMiddleware } from './middleware/sanitize.js';
 import authRoutes from './routes/auth.js';
 import userRoutes from './routes/users.js';
 import bookingRoutes from './routes/bookings.js';
 import paymentRoutes from './routes/payment.js';
 import adminRoutes from './routes/admin.js';
 import ticketRoutes from './routes/tickets.js';
+import feedbackRoutes from './routes/feedback.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -94,6 +96,7 @@ app.use(
     },
   })
 );
+app.use(sanitizeInputsMiddleware);
 
 const authLimiter = createRateLimiter({ windowMs: 60000, max: 40, keyPrefix: 'auth' });
 const paymentLimiter = createRateLimiter({ windowMs: 60000, max: 30, keyPrefix: 'pay' });
@@ -119,6 +122,7 @@ app.use('/api/payment/cashfree/create-order', paymentLimiter);
 app.use('/api/payment/cashfree/verify', paymentLimiter);
 app.use('/api/payment/cashfree', paymentRoutes);
 app.use('/api/tickets', ticketRoutes);
+app.use('/api/feedback', feedbackRoutes);
 app.use('/api/admin', adminRoutes);
 
 app.use('/api', (_req, res) => {
@@ -168,7 +172,7 @@ app.get('*', (req, res) => {
 
 app.use((err, _req, res, _next) => {
   console.error('Unhandled server error:', err);
-  res.status(err.status || 500).json({ error: err.message || 'Internal server error.' });
+  res.status(err.status || 500).json({ error: err.status ? err.message : 'Internal server error.' });
 });
 
 initDatabase()

@@ -73,22 +73,68 @@ function shapeBookingForViewer(booking, requester, cardHolder, viewer) {
       Date.now() > new Date(booking.expectedReturnDate).getTime()
   );
 
-  return {
-    ...booking,
+  const shaped = {
+    _id: String(booking._id),
+    requesterId: String(booking.requesterId),
+    cardHolderId: String(booking.cardHolderId),
+    hostel: booking.hostel,
+    clothCount: booking.clothCount,
+    baseAmount: booking.baseAmount,
+    customerFee: booking.customerFee,
+    customerGst: booking.customerGst,
+    totalAmount: booking.totalAmount,
+    ...(isAdmin || isViewerCardHolder
+      ? {
+          grossCardHolderEarning: booking.grossCardHolderEarning,
+          cardHolderFee: booking.cardHolderFee,
+          cardHolderGst: booking.cardHolderGst,
+          cardHolderEarning: booking.cardHolderEarning,
+          payoutStatus: booking.payoutStatus,
+        }
+      : {}),
+    ...(isAdmin
+      ? {
+          platformFee: booking.platformFee,
+          payoutAmount: booking.payoutAmount,
+          payoutReference: booking.payoutReference,
+          payoutPaidAt: booking.payoutPaidAt,
+          paymentId: booking.paymentId,
+          refundId: booking.refundId,
+        }
+      : {}),
+    status: booking.status,
+    bookingDateIST: booking.bookingDateIST,
+    depositDate: booking.depositDate,
+    expectedReturnDate: booking.expectedReturnDate,
+    extendCount: booking.extendCount,
+    depositPhoto: booking.depositPhoto,
+    returnPhoto: booking.returnPhoto,
+    reportReason: booking.reportReason,
+    reportedBy: booking.reportedBy,
+    paymentOrderId: booking.paymentOrderId,
+    paymentStatus: booking.paymentStatus,
+    createdAt: booking.createdAt,
+    updatedAt: booking.updatedAt,
     isOverdue,
     requester: requester
       ? sanitizeUser(requester, {
+          includeIdentity: canSeeContact || isViewerRequester,
           includeMobile: canSeeContact || isViewerRequester,
-          includeUpi: isAdmin,
+          includeSensitiveProfile: isAdmin || isViewerRequester,
+          includeUpi: false,
         })
       : null,
     cardHolder: cardHolder
       ? sanitizeUser(cardHolder, {
+          includeIdentity: canSeeContact || isViewerCardHolder,
           includeMobile: canSeeContact || isViewerCardHolder,
+          includeSensitiveProfile: isAdmin || isViewerCardHolder,
           includeUpi: isAdmin || isViewerCardHolder,
         })
       : null,
   };
+
+  return shaped;
 }
 
 export async function formatBookingsForViewer(bookings, viewer) {

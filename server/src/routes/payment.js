@@ -1,7 +1,13 @@
 import express from 'express';
-import { calculateOrderPricing, env, getTodayIST, getWeekdayIST } from '../config/env.js';
+import {
+  calculateOrderPricing,
+  env,
+  getTodayIST,
+  getWeekdayIST,
+  isValidUpiId,
+} from '../config/env.js';
 import { db } from '../db/store.js';
-import { requireAuth, requireServiceActive } from '../middleware/auth.js';
+import { requireAuth, requirePasswordSet, requireServiceActive } from '../middleware/auth.js';
 import {
   createCashfreeOrder,
   ensureCashfreeVendor,
@@ -9,6 +15,7 @@ import {
   getCashfreeOrderPayments,
   verifyCashfreeWebhookSignature,
 } from '../services/cashfree.js';
+import { sendAdminPaymentEmail } from '../services/notify.js';
 import { formatBookingForViewer, getCardHolderSlotStats } from '../services/slots.js';
 
 const router = express.Router();
@@ -25,6 +32,9 @@ async function validateBookingEligibility(requester, cardHolderId, clothCount) {
   const holder = await db.findUserById(cardHolderId);
   if (!holder || !holder.isCardHolder || !holder.isVerified || holder.isBanned) {
     return { status: 404, error: 'Verified card holder not found.' };
+  }
+  if (!isValidUpiId(holder.upiId)) {
+    return { status: 400, error: 'Selected card holder has not set a valid payout UPI ID yet.' };
   }
   if (String(holder._id) === String(requester._id)) {
     return { status: 400, error: 'You cannot book your own laundry card.' };
@@ -58,7 +68,7 @@ async function validateBookingEligibility(requester, cardHolderId, clothCount) {
   return { ok: true, holder, count, stats };
 }
 
-router.post('/create-order', requireAuth, requireServiceActive, async (req, res) => {
+router.post('/create-order', requireAuth, requirePasswordSet, requireServiceActive, async (req, res) => {
   try {
     const { cardHolderId, clothCount } = req.body || {};
     const check = await validateBookingEligibility(req.user, cardHolderId, clothCount);
@@ -103,8 +113,27 @@ router.post('/create-order', requireAuth, requireServiceActive, async (req, res)
       returnOrigin,
     });
 
+    const finalOrderId = String(cfOrder.order_id || orderId);
+    await db.createPaymentOrder({
+      orderId: finalOrderId,
+      requesterId: String(req.user._id),
+      cardHolderId: String(check.holder._id),
+      hostel: req.user.hostel,
+      clothCount: check.count,
+      baseAmount: pricing.baseAmount,
+      customerFee: pricing.customerGatewayFee,
+      customerGst: pricing.customerGstAmount,
+      expectedAmount: amount,
+      grossCardHolderEarning: pricing.grossCardHolderEarning,
+      cardHolderFee: pricing.cardHolderOrderFee,
+      cardHolderGst: pricing.cardHolderGstAmount,
+      cardHolderEarning: pricing.cardHolderEarning,
+      platformFee: pricing.platformFee,
+      status: 'CREATED',
+    });
+
     return res.json({
-      orderId: cfOrder.order_id || orderId,
+      orderId: finalOrderId,
       paymentSessionId: cfOrder.payment_session_id,
       amount,
       pricing,
@@ -113,15 +142,14 @@ router.post('/create-order', requireAuth, requireServiceActive, async (req, res)
     });
   } catch (err) {
     return res.status(err.status || 500).json({
-      error: err.message || 'Failed to initiate Cashfree order.',
+      error: err.status ? err.message : 'Failed to initiate Cashfree order.',
     });
   }
 });
 
-router.post('/verify', requireAuth, requireServiceActive, async (req, res) => {
+router.post('/verify', requireAuth, requirePasswordSet, requireServiceActive, async (req, res) => {
   try {
-    const { orderId, cardHolderId, clothCount } = req.body || {};
-    const cleanOrderId = String(orderId || '').trim();
+    const cleanOrderId = String(req.body?.orderId || '').trim();
     if (!cleanOrderId) {
       return res.status(400).json({ error: 'orderId is required.' });
     }
@@ -135,67 +163,90 @@ router.post('/verify', requireAuth, requireServiceActive, async (req, res) => {
       return res.json({ booking: await formatBookingForViewer(existing, req.user) });
     }
 
-    const check = await validateBookingEligibility(req.user, cardHolderId, clothCount);
-    if (!check.ok) {
-      return res.status(check.status).json({ error: check.error });
+    // Strictly source cardHolderId, clothCount, and expectedAmount from server PaymentOrder record
+    const paymentOrder = await db.findPaymentOrderByOrderId(cleanOrderId);
+    if (!paymentOrder) {
+      return res.status(404).json({ error: 'Unknown payment order. Please initiate a new checkout.' });
+    }
+    if (String(paymentOrder.requesterId) !== String(req.user._id) && !req.user.isAdmin) {
+      return res.status(403).json({ error: 'Order belongs to another user.' });
     }
 
     const cfOrder = await getCashfreeOrder(cleanOrderId);
     if (cfOrder.order_status !== 'PAID') {
-      return res.status(400).json({
-        error: `Payment not completed (Cashfree status: ${cfOrder.order_status || 'UNKNOWN'}).`,
+      await db.updatePaymentOrderByOrderId(cleanOrderId, { status: 'FAILED' });
+      return res.status(402).json({
+        paid: false,
+        status: cfOrder.order_status || 'FAILED',
+        orderId: cleanOrderId,
+        cardHolderId: String(paymentOrder.cardHolderId),
+        clothCount: Number(paymentOrder.clothCount),
+        amount: Number(paymentOrder.expectedAmount),
+        error: `Payment not completed (Cashfree status: ${cfOrder.order_status || 'FAILED'}).`,
       });
     }
     if (cfOrder.order_currency && String(cfOrder.order_currency).toUpperCase() !== 'INR') {
       return res.status(400).json({ error: 'Invalid payment currency.' });
     }
 
-    // Security invariant: bind Cashfree order strictly to authenticated requester and selected holder/count
-    const expectedCustomerId = String(req.user._id).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+    // Security invariant: bind Cashfree order strictly to server PaymentOrder requester/holder/count
+    const expectedCustomerId = String(paymentOrder.requesterId).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
     if (cfOrder.customer_details?.customer_id && cfOrder.customer_details.customer_id !== expectedCustomerId) {
       return res.status(403).json({ error: 'Payment order does not belong to your account.' });
     }
     const tags = cfOrder.order_tags || {};
-    if (tags.requester_id && String(tags.requester_id) !== String(req.user._id)) {
+    if (tags.requester_id && String(tags.requester_id) !== String(paymentOrder.requesterId)) {
       return res.status(403).json({ error: 'Payment order requester mismatch.' });
     }
-    if (tags.card_holder_id && String(tags.card_holder_id) !== String(check.holder._id)) {
+    if (tags.card_holder_id && String(tags.card_holder_id) !== String(paymentOrder.cardHolderId)) {
       return res.status(400).json({ error: 'Payment order card holder mismatch.' });
     }
-    if (tags.cloth_count && Number(tags.cloth_count) !== check.count) {
+    if (tags.cloth_count && Number(tags.cloth_count) !== Number(paymentOrder.clothCount)) {
       return res.status(400).json({ error: 'Payment order cloth count mismatch.' });
     }
 
-    const settings = await db.getSettings();
-    const pricing = calculateOrderPricing(check.count, settings);
     const paidOrderAmount = Number(cfOrder.order_amount || 0);
-    if (paidOrderAmount + 0.01 < pricing.totalAmount) {
+    if (paidOrderAmount + 0.01 < Number(paymentOrder.expectedAmount)) {
       return res.status(400).json({ error: 'Paid amount does not match booking total.' });
     }
 
     const payments = await getCashfreeOrderPayments(cleanOrderId);
     const paidPayment = payments.find((p) => p.payment_status === 'SUCCESS') || payments[0];
     if (payments.length > 0 && paidPayment?.payment_status !== 'SUCCESS') {
-      return res.status(400).json({ error: 'Cashfree payment transaction is not marked SUCCESS.' });
+      await db.updatePaymentOrderByOrderId(cleanOrderId, { status: 'FAILED' });
+      return res.status(402).json({
+        paid: false,
+        status: paidPayment?.payment_status || 'FAILED',
+        orderId: cleanOrderId,
+        cardHolderId: String(paymentOrder.cardHolderId),
+        clothCount: Number(paymentOrder.clothCount),
+        amount: Number(paymentOrder.expectedAmount),
+        error: 'Cashfree payment transaction was not successful.',
+      });
+    }
+
+    const check = await validateBookingEligibility(req.user, paymentOrder.cardHolderId, paymentOrder.clothCount);
+    if (!check.ok) {
+      return res.status(check.status).json({ error: check.error });
     }
 
     const splitActive = Boolean(env.cashfreeEnableSplit && check.holder.cashfreeVendorId);
     let booking;
     try {
       booking = await db.createBooking({
-        requesterId: String(req.user._id),
-        cardHolderId: String(check.holder._id),
-        hostel: req.user.hostel,
-        clothCount: check.count,
-        baseAmount: pricing.baseAmount,
-        customerFee: pricing.customerGatewayFee,
-        customerGst: pricing.customerGstAmount,
-        totalAmount: paidOrderAmount || pricing.totalAmount,
-        grossCardHolderEarning: pricing.grossCardHolderEarning,
-        cardHolderFee: pricing.cardHolderOrderFee,
-        cardHolderGst: pricing.cardHolderGstAmount,
-        cardHolderEarning: pricing.cardHolderEarning,
-        platformFee: pricing.platformFee,
+        requesterId: String(paymentOrder.requesterId),
+        cardHolderId: String(paymentOrder.cardHolderId),
+        hostel: paymentOrder.hostel || req.user.hostel,
+        clothCount: Number(paymentOrder.clothCount),
+        baseAmount: Number(paymentOrder.baseAmount),
+        customerFee: Number(paymentOrder.customerFee || 0),
+        customerGst: Number(paymentOrder.customerGst || 0),
+        totalAmount: paidOrderAmount || Number(paymentOrder.expectedAmount),
+        grossCardHolderEarning: Number(paymentOrder.grossCardHolderEarning),
+        cardHolderFee: Number(paymentOrder.cardHolderFee || 0),
+        cardHolderGst: Number(paymentOrder.cardHolderGst || 0),
+        cardHolderEarning: Number(paymentOrder.cardHolderEarning),
+        platformFee: Number(paymentOrder.platformFee),
         // Paid orders immediately confirm & unlock details for both Card Holder and Requester
         status: 'accepted',
         bookingDateIST: getTodayIST(),
@@ -210,9 +261,11 @@ router.post('/verify', requireAuth, requireServiceActive, async (req, res) => {
         paymentStatus: 'PAID',
         paymentId: paidPayment?.cf_payment_id ? String(paidPayment.cf_payment_id) : String(cfOrder.cf_order_id || ''),
         payoutStatus: splitActive ? 'PAID_OUT' : 'PENDING',
+        payoutAmount: splitActive ? Number(paymentOrder.cardHolderEarning) : 0,
         payoutReference: splitActive ? 'CASHFREE_EASY_SPLIT' : '',
         payoutPaidAt: splitActive ? new Date().toISOString() : null,
       });
+      await db.updatePaymentOrderByOrderId(cleanOrderId, { status: 'PAID' });
     } catch (createErr) {
       if (createErr?.code === 11000 || createErr?.status === 409) {
         const dup = await db.findBookingByOrderId(cleanOrderId);
@@ -223,12 +276,25 @@ router.post('/verify', requireAuth, requireServiceActive, async (req, res) => {
       throw createErr;
     }
 
+    sendAdminPaymentEmail({
+      orderId: cleanOrderId,
+      clothCount: booking.clothCount,
+      totalAmount: booking.totalAmount,
+      baseAmount: booking.baseAmount,
+      customerTotalFee: Number(booking.customerFee || 0) + Number(booking.customerGst || 0),
+      cardHolderEarning: booking.cardHolderEarning,
+      platformFee: booking.platformFee,
+      hostel: booking.hostel,
+      requesterName: req.user.name,
+      cardHolderName: check.holder.name,
+    }).catch((err) => console.error('Admin payment email error:', err.message));
+
     return res.status(201).json({
       booking: await formatBookingForViewer(booking, req.user),
     });
   } catch (err) {
     return res.status(err.status || 500).json({
-      error: err.message || 'Failed to verify Cashfree payment.',
+      error: err.status ? err.message : 'Failed to verify Cashfree payment.',
     });
   }
 });

@@ -79,6 +79,7 @@ const bookingSchema = new mongoose.Schema(
       enum: ['PENDING', 'PAID_OUT', 'REFUNDED'],
       default: 'PENDING',
     },
+    payoutAmount: { type: Number, default: 0 },
     payoutReference: { type: String, default: '' },
     payoutPaidAt: { type: Date, default: null },
   },
@@ -88,6 +89,43 @@ const bookingSchema = new mongoose.Schema(
 bookingSchema.index({ cardHolderId: 1, bookingDateIST: 1 });
 bookingSchema.index({ requesterId: 1, createdAt: -1 });
 bookingSchema.index({ cardHolderId: 1, createdAt: -1 });
+
+const paymentOrderSchema = new mongoose.Schema(
+  {
+    orderId: { type: String, required: true, unique: true },
+    requesterId: { type: String, required: true, index: true },
+    cardHolderId: { type: String, required: true },
+    hostel: { type: String, required: true },
+    clothCount: { type: Number, required: true, min: 1, max: 9 },
+    baseAmount: { type: Number, required: true },
+    customerFee: { type: Number, default: 0 },
+    customerGst: { type: Number, default: 0 },
+    expectedAmount: { type: Number, required: true },
+    grossCardHolderEarning: { type: Number, required: true },
+    cardHolderFee: { type: Number, default: 0 },
+    cardHolderGst: { type: Number, default: 0 },
+    cardHolderEarning: { type: Number, required: true },
+    platformFee: { type: Number, required: true },
+    status: { type: String, enum: ['CREATED', 'PAID', 'FAILED'], default: 'CREATED' },
+  },
+  { timestamps: true }
+);
+
+const feedbackSchema = new mongoose.Schema(
+  {
+    userId: { type: String, required: true, index: true },
+    userName: { type: String, required: true, trim: true },
+    userEmail: { type: String, required: true, lowercase: true, trim: true },
+    userRole: { type: String, enum: ['requester', 'cardHolder', 'admin'], default: 'requester' },
+    hostel: { type: String, default: '', trim: true },
+    bookingId: { type: String, default: '', trim: true },
+    rating: { type: Number, required: true, min: 1, max: 5 },
+    comment: { type: String, required: true, trim: true },
+  },
+  { timestamps: true }
+);
+
+feedbackSchema.index({ createdAt: -1 });
 
 const settingsSchema = new mongoose.Schema(
   {
@@ -140,6 +178,9 @@ ticketSchema.index({ status: 1, createdAt: -1 });
 
 export const UserModel = mongoose.models.User || mongoose.model('User', userSchema);
 export const BookingModel = mongoose.models.Booking || mongoose.model('Booking', bookingSchema);
+export const PaymentOrderModel =
+  mongoose.models.PaymentOrder || mongoose.model('PaymentOrder', paymentOrderSchema);
+export const FeedbackModel = mongoose.models.Feedback || mongoose.model('Feedback', feedbackSchema);
 export const SettingsModel = mongoose.models.Settings || mongoose.model('Settings', settingsSchema);
 export const TicketModel = mongoose.models.Ticket || mongoose.model('Ticket', ticketSchema);
 

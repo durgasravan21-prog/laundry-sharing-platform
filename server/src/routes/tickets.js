@@ -1,6 +1,6 @@
 import express from 'express';
 import { db } from '../db/store.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requirePasswordSet } from '../middleware/auth.js';
 
 const router = express.Router();
 
@@ -12,7 +12,7 @@ const VALID_CATEGORIES = new Set([
   'Other',
 ]);
 
-router.get('/mine', requireAuth, async (req, res) => {
+router.get('/mine', requireAuth, requirePasswordSet, async (req, res) => {
   try {
     const tickets = await db.listTickets({ userId: String(req.user._id) });
     return res.json({ tickets });
@@ -21,7 +21,7 @@ router.get('/mine', requireAuth, async (req, res) => {
   }
 });
 
-router.post('/', requireAuth, async (req, res) => {
+router.post('/', requireAuth, requirePasswordSet, async (req, res) => {
   try {
     const { category, subject, description, bookingId } = req.body || {};
     const cleanCategory = VALID_CATEGORIES.has(category) ? category : 'Other';

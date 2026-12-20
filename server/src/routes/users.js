@@ -1,36 +1,44 @@
 import express from 'express';
-import { LPU_HOSTELS, VALID_DAYS, getTodayIST, getWeekdayIST, isValidUpiId } from '../config/env.js';
+import { LPU_HOSTELS, VALID_DAYS, getTodayIST, getWeekdayIST, isValidImageDataUrl, isValidUpiId } from '../config/env.js';
 import { db } from '../db/store.js';
-import { requireAuth, requireServiceActive, sanitizeUser } from '../middleware/auth.js';
+import { requireAuth, requirePasswordSet, requireServiceActive, sanitizeUser } from '../middleware/auth.js';
 import { getCardHolderSlotStats, getCardHolderSlotStatsMap } from '../services/slots.js';
 
 const router = express.Router();
 
 router.get('/me', requireAuth, async (req, res) => {
   try {
-    const slotStats = req.user.isCardHolder
-      ? await getCardHolderSlotStats(req.user)
-      : {
-          todayIST: getTodayIST(),
-          todayWeekdayIST: getWeekdayIST(),
-          selfClothesToday: 0,
-          selfClothesLocked: false,
-          bookedByOthersToday: 0,
-          remainingSlots: 0,
-        };
+    const [slotStats, feedback] = await Promise.all([
+      req.user.isCardHolder
+        ? getCardHolderSlotStats(req.user)
+        : Promise.resolve({
+            todayIST: getTodayIST(),
+            todayWeekdayIST: getWeekdayIST(),
+            selfClothesToday: 0,
+            selfClothesLocked: false,
+            bookedByOthersToday: 0,
+            remainingSlots: 0,
+          }),
+      db.findFeedbackByUserId(String(req.user._id)),
+    ]);
 
     return res.json({
       user: {
-        ...sanitizeUser(req.user, { includeMobile: true, includeUpi: true }),
+        ...sanitizeUser(req.user, {
+          includeMobile: true,
+          includeSensitiveProfile: true,
+          includeUpi: true,
+        }),
         ...slotStats,
+        hasSubmittedFeedback: Boolean(feedback),
       },
     });
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'Failed to load profile.' });
+    return res.status(500).json({ error: 'Failed to load profile.' });
   }
 });
 
-router.patch('/:id/annual-update', requireAuth, requireServiceActive, async (req, res) => {
+router.patch('/:id/annual-update', requireAuth, requirePasswordSet, requireServiceActive, async (req, res) => {
   try {
     const targetId = String(req.params.id);
     if (String(req.user._id) !== targetId && req.user.isAdmin !== true) {
@@ -98,9 +106,12 @@ router.patch('/:id/annual-update', requireAuth, requireServiceActive, async (req
     }
 
     if (idCardPhoto) {
-      patch.idCardPhoto = String(idCardPhoto);
+      if (!isValidImageDataUrl(idCardPhoto)) {
+        return res.status(400).json({ error: 'Please upload a valid student ID card image (PNG/JPG/WEBP).' });
+      }
+      patch.idCardPhoto = String(idCardPhoto).trim();
     } else if (target.needsAnnualUpdate && !target.idCardPhoto) {
-      return res.status(400).json({ error: 'Please upload your new LPU student ID card photo.' });
+      return res.status(400).json({ error: 'Please upload your new student ID card photo.' });
     }
 
     // Lifetime approval invariant: never alter isVerified here
@@ -109,16 +120,20 @@ router.patch('/:id/annual-update', requireAuth, requireServiceActive, async (req
 
     return res.json({
       user: {
-        ...sanitizeUser(updated, { includeMobile: true, includeUpi: true }),
+        ...sanitizeUser(updated, {
+          includeMobile: true,
+          includeSensitiveProfile: true,
+          includeUpi: true,
+        }),
         ...slotStats,
       },
     });
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'Failed to save annual update.' });
+    return res.status(500).json({ error: 'Failed to save annual update.' });
   }
 });
 
-router.patch('/:id', requireAuth, async (req, res) => {
+router.patch('/:id', requireAuth, requirePasswordSet, async (req, res) => {
   try {
     const targetId = String(req.params.id);
     if (String(req.user._id) !== targetId && req.user.isAdmin !== true) {
@@ -150,6 +165,9 @@ router.patch('/:id', requireAuth, async (req, res) => {
     if (typeof body.isAvailable === 'boolean') {
       if (!target.isCardHolder) {
         return res.status(400).json({ error: 'Only Card Holders can toggle availability.' });
+      }
+      if (body.isAvailable && !isValidUpiId(target.upiId)) {
+        return res.status(400).json({ error: 'Add a valid Payout UPI ID before turning availability ON.' });
       }
       patch.isAvailable = body.isAvailable;
     }
@@ -209,16 +227,20 @@ router.patch('/:id', requireAuth, async (req, res) => {
 
     return res.json({
       user: {
-        ...sanitizeUser(updated, { includeMobile: true, includeUpi: true }),
+        ...sanitizeUser(updated, {
+          includeMobile: true,
+          includeSensitiveProfile: true,
+          includeUpi: true,
+        }),
         ...slotStats,
       },
     });
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'Failed to update user.' });
+    return res.status(500).json({ error: 'Failed to update user.' });
   }
 });
 
-router.get('/card-holders', requireAuth, requireServiceActive, async (req, res) => {
+router.get('/card-holders', requireAuth, requirePasswordSet, requireServiceActive, async (req, res) => {
   try {
     if (!req.user.isVerified && !req.user.isAdmin) {
       return res.status(403).json({ error: 'Account pending admin verification.' });
@@ -248,6 +270,7 @@ router.get('/card-holders', requireAuth, requireServiceActive, async (req, res) 
     const scheduledHolders = users.filter(
       (holder) =>
         String(holder._id) !== String(req.user._id) &&
+        isValidUpiId(holder.upiId) &&
         Array.isArray(holder.depositDays) &&
         holder.depositDays.includes(todayWeekdayIST)
     );
@@ -258,12 +281,13 @@ router.get('/card-holders', requireAuth, requireServiceActive, async (req, res) 
       const stats = statsMap.get(String(holder._id));
       if (!stats || stats.remainingSlots <= 0) continue;
 
-      // Privacy invariant: hide personal identity, room, card number & phone before payment is done
+      // Privacy invariant: hide personal identity, room, card number, email & phone before payment is done
       eligible.push({
         ...sanitizeUser(holder, {
           includeIdentity: false,
           includeMobile: false,
           includeIdPhoto: false,
+          includeSensitiveProfile: false,
           includeUpi: false,
         }),
         ...stats,
@@ -277,7 +301,7 @@ router.get('/card-holders', requireAuth, requireServiceActive, async (req, res) 
       cardHolders: eligible,
     });
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'Failed to fetch card holders.' });
+    return res.status(500).json({ error: 'Failed to fetch card holders.' });
   }
 });
 

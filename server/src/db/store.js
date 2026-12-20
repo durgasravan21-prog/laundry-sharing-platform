@@ -2,12 +2,21 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import { DEFAULT_FEE_SETTINGS, LPU_HOSTELS, env, getTodayIST } from '../config/env.js';
-import { BookingModel, SettingsModel, TicketModel, UserModel } from './models.js';
+import {
+  BookingModel,
+  FeedbackModel,
+  PaymentOrderModel,
+  SettingsModel,
+  TicketModel,
+  UserModel,
+} from './models.js';
 
 let usingMongo = false;
 
 const memUsers = [];
 const memBookings = [];
+const memPaymentOrders = [];
+const memFeedbacks = [];
 const memTickets = [];
 let cachedSettings = null;
 let settingsCachedAt = 0;
@@ -443,6 +452,75 @@ export const db = {
     if (idx === -1) return null;
     memTickets[idx] = { ...memTickets[idx], ...patch, updatedAt: new Date().toISOString() };
     return clonePlain(memTickets[idx]);
+  },
+
+  async createPaymentOrder(data) {
+    if (usingMongo) {
+      const doc = await PaymentOrderModel.create(data);
+      return clonePlain(doc);
+    }
+    const now = new Date().toISOString();
+    const record = { _id: newId('po'), ...data, createdAt: now, updatedAt: now };
+    memPaymentOrders.unshift(record);
+    return clonePlain(record);
+  },
+
+  async findPaymentOrderByOrderId(orderId) {
+    const oid = String(orderId || '').trim();
+    if (!oid) return null;
+    if (usingMongo) {
+      const doc = await PaymentOrderModel.findOne({ orderId: oid }).lean();
+      return clonePlain(doc);
+    }
+    return clonePlain(memPaymentOrders.find((p) => p.orderId === oid) || null);
+  },
+
+  async updatePaymentOrderByOrderId(orderId, patch) {
+    const oid = String(orderId || '').trim();
+    if (!oid) return null;
+    if (usingMongo) {
+      const doc = await PaymentOrderModel.findOneAndUpdate(
+        { orderId: oid },
+        { $set: patch },
+        { new: true }
+      ).lean();
+      return clonePlain(doc);
+    }
+    const idx = memPaymentOrders.findIndex((p) => p.orderId === oid);
+    if (idx === -1) return null;
+    memPaymentOrders[idx] = { ...memPaymentOrders[idx], ...patch, updatedAt: new Date().toISOString() };
+    return clonePlain(memPaymentOrders[idx]);
+  },
+
+  async createFeedback(data) {
+    if (usingMongo) {
+      const doc = await FeedbackModel.create(data);
+      return clonePlain(doc);
+    }
+    const now = new Date().toISOString();
+    const record = { _id: newId('fb'), ...data, createdAt: now, updatedAt: now };
+    memFeedbacks.unshift(record);
+    return clonePlain(record);
+  },
+
+  async findFeedbackByUserId(userId) {
+    const uid = String(userId || '');
+    if (!uid) return null;
+    if (usingMongo) {
+      const doc = await FeedbackModel.findOne({ userId: uid }).lean();
+      return clonePlain(doc);
+    }
+    return clonePlain(memFeedbacks.find((f) => f.userId === uid) || null);
+  },
+
+  async listFeedbacks() {
+    if (usingMongo) {
+      const docs = await FeedbackModel.find({}).sort({ createdAt: -1 }).lean();
+      return docs.map(clonePlain);
+    }
+    return [...memFeedbacks]
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      .map(clonePlain);
   },
 };
 

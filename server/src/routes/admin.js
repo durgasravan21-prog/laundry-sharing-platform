@@ -103,7 +103,7 @@ router.get('/pending-users', async (_req, res) => {
     const users = await db.listUsers({ isVerified: false, isAdmin: false });
     return res.json({
       users: users.map((u) =>
-        sanitizeUser(u, { includeIdPhoto: true, includeMobile: true, includeUpi: true })
+        sanitizeUser(u, { includeIdPhoto: true, includeMobile: true, includeSensitiveProfile: true, includeUpi: true })
       ),
     });
   } catch (err) {
@@ -116,7 +116,7 @@ router.get('/users', async (_req, res) => {
     const users = await db.listUsers({}, '-idCardPhoto -passwordHash');
     return res.json({
       users: users.map((u) =>
-        sanitizeUser(u, { includeIdPhoto: false, includeMobile: true, includeUpi: true })
+        sanitizeUser(u, { includeIdPhoto: false, includeMobile: true, includeSensitiveProfile: true, includeUpi: true })
       ),
     });
   } catch (err) {
@@ -142,7 +142,7 @@ router.patch('/users/:id/verify', async (req, res) => {
     // Lifetime approval saved permanently in DB until removed/revoked by admin
     const updated = await db.updateUserById(user._id, { isVerified: true });
     return res.json({
-      user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeUpi: true }),
+      user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeSensitiveProfile: true, includeUpi: true }),
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to verify user.' });
@@ -159,7 +159,7 @@ router.patch('/users/:id/revoke', async (req, res) => {
 
     const updated = await db.updateUserById(user._id, { isVerified: false });
     return res.json({
-      user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeUpi: true }),
+      user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeSensitiveProfile: true, includeUpi: true }),
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to revoke approval.' });
@@ -183,7 +183,7 @@ router.patch('/users/:id/role', async (req, res) => {
         isAvailable: false,
       });
       return res.json({
-        user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeUpi: true }),
+        user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeSensitiveProfile: true, includeUpi: true }),
       });
     }
 
@@ -195,8 +195,10 @@ router.patch('/users/:id/role', async (req, res) => {
     }
 
     const rawUpi = body.upiId !== undefined ? String(body.upiId || '').trim() : String(user.upiId || '').trim();
-    if (rawUpi && !isValidUpiId(rawUpi)) {
-      return res.status(400).json({ error: 'Enter a valid UPI ID (e.g. name@okicici).' });
+    if (!isValidUpiId(rawUpi)) {
+      return res.status(400).json({
+        error: 'A valid UPI ID (e.g. name@okicici) is required for Card Holder payouts.',
+      });
     }
 
     let nextDays = Array.isArray(user.depositDays) && user.depositDays.length === 2 ? user.depositDays : [];
@@ -214,19 +216,17 @@ router.patch('/users/:id/role', async (req, res) => {
       isCardHolder: true,
       isAvailable: typeof body.isAvailable === 'boolean' ? body.isAvailable : true,
       laundryCardNumber: cleanCard,
+      upiId: rawUpi,
       depositDays: nextDays,
       depositDaysLocked: true,
     };
-    if (body.upiId !== undefined) {
-      patch.upiId = rawUpi;
-      if (rawUpi !== (user.upiId || '')) {
-        patch.cashfreeVendorId = '';
-      }
+    if (rawUpi !== (user.upiId || '')) {
+      patch.cashfreeVendorId = '';
     }
 
     const updated = await db.updateUserById(user._id, patch);
     return res.json({
-      user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeUpi: true }),
+      user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeSensitiveProfile: true, includeUpi: true }),
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to switch user role.' });
@@ -285,7 +285,7 @@ router.patch('/users/:id/reset-details', async (req, res) => {
 
     const updated = await db.updateUserById(user._id, patch);
     return res.json({
-      user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeUpi: true }),
+      user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeSensitiveProfile: true, includeUpi: true }),
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to reset user academic details.' });
@@ -318,7 +318,7 @@ router.patch('/users/:id/ban', async (req, res) => {
     const nextBan = typeof req.body?.isBanned === 'boolean' ? req.body.isBanned : !user.isBanned;
     const updated = await db.updateUserById(user._id, { isBanned: nextBan });
     return res.json({
-      user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeUpi: true }),
+      user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeSensitiveProfile: true, includeUpi: true }),
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to update ban status.' });
@@ -412,14 +412,18 @@ router.patch('/bookings/:id/payout', async (req, res) => {
     }
 
     const payoutReference = String(req.body?.payoutReference || '').trim() || `UPI_${Date.now()}`;
+    const exactPayoutAmount = roundMoney(
+      booking.cardHolderEarning !== undefined ? booking.cardHolderEarning : Number(booking.clothCount || 0) * 8
+    );
     const updated = await db.updateBookingById(booking._id, {
       payoutStatus: 'PAID_OUT',
+      payoutAmount: exactPayoutAmount,
       payoutReference,
       payoutPaidAt: new Date().toISOString(),
     });
     return res.json({ booking: await formatBookingForViewer(updated, req.user) });
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'Failed to mark payout sent.' });
+    return res.status(500).json({ error: 'Failed to mark payout sent.' });
   }
 });
 
@@ -457,7 +461,7 @@ router.patch('/bookings/:id/resolve', async (req, res) => {
     const updated = await db.updateBookingById(booking._id, patch);
     return res.json({ booking: await formatBookingForViewer(updated, req.user) });
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'Failed to resolve dispute.' });
+    return res.status(500).json({ error: 'Failed to resolve dispute.' });
   }
 });
 
@@ -473,7 +477,7 @@ router.patch('/users/:id/reset-password', async (req, res) => {
     await db.updateUserById(user._id, { passwordHash });
     return res.json({ reset: true });
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'Failed to reset user password.' });
+    return res.status(500).json({ error: 'Failed to reset user password.' });
   }
 });
 
@@ -483,7 +487,7 @@ router.get('/tickets', async (_req, res) => {
     const openCount = tickets.filter((t) => t.status === 'open' || t.status === 'in_progress').length;
     return res.json({ tickets, openCount });
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'Failed to load tickets.' });
+    return res.status(500).json({ error: 'Failed to load tickets.' });
   }
 });
 
@@ -507,7 +511,21 @@ router.patch('/tickets/:id/resolve', async (req, res) => {
     const updated = await db.updateTicketById(ticket._id, patch);
     return res.json({ ticket: updated });
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'Failed to update ticket.' });
+    return res.status(500).json({ error: 'Failed to update ticket.' });
+  }
+});
+
+router.get('/feedbacks', async (_req, res) => {
+  try {
+    const feedbacks = await db.listFeedbacks();
+    const total = feedbacks.length;
+    const averageRating =
+      total > 0
+        ? Math.round((feedbacks.reduce((sum, f) => sum + Number(f.rating || 0), 0) / total) * 10) / 10
+        : 0;
+    return res.json({ feedbacks, total, averageRating });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to load student feedbacks.' });
   }
 });
 
