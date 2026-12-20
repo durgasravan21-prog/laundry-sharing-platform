@@ -77,8 +77,11 @@ router.post('/register', async (req, res) => {
       upiId,
       depositDays,
       idCardPhoto,
+      selfiePhoto,
       firebaseIdToken,
     } = req.body || {};
+
+    const verificationPhoto = selfiePhoto || idCardPhoto;
 
     let verifiedFirebase = null;
     if (firebaseIdToken) {
@@ -130,8 +133,8 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ error: 'Password is mandatory and must be at least 6 characters.' });
     }
 
-    if (!isAdmin && (!idCardPhoto || !isValidImageDataUrl(idCardPhoto))) {
-      return res.status(400).json({ error: 'Valid student ID card photo (PNG/JPG/WEBP) is required.' });
+    if (!isAdmin && (!verificationPhoto || !isValidImageDataUrl(verificationPhoto))) {
+      return res.status(400).json({ error: 'Live selfie photo (PNG/JPG/WEBP) is required for verification.' });
     }
 
     let cleanDepositDays = [];
@@ -186,7 +189,7 @@ router.post('/register', async (req, res) => {
       selfClothesDate: getTodayIST(),
       selfClothesLockedDate: '',
       reportCount: 0,
-      idCardPhoto: String(idCardPhoto || ''),
+      idCardPhoto: String(verificationPhoto || ''),
     });
 
     const token = signAuthToken(user);

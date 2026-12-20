@@ -58,7 +58,8 @@ router.patch('/:id/annual-update', requireAuth, requirePasswordSet, requireServi
     const validHostels =
       Array.isArray(settings.hostels) && settings.hostels.length ? settings.hostels : LPU_HOSTELS;
 
-    const { hostel, roomNumber, laundryCardNumber, upiId, depositDays, idCardPhoto } = req.body || {};
+    const { hostel, roomNumber, laundryCardNumber, upiId, depositDays, idCardPhoto, selfiePhoto } = req.body || {};
+    const verificationPhoto = selfiePhoto || idCardPhoto;
     const patch = { needsAnnualUpdate: false };
 
     if (hostel !== undefined) {
@@ -105,13 +106,13 @@ router.patch('/:id/annual-update', requireAuth, requirePasswordSet, requireServi
       }
     }
 
-    if (idCardPhoto) {
-      if (!isValidImageDataUrl(idCardPhoto)) {
-        return res.status(400).json({ error: 'Please upload a valid student ID card image (PNG/JPG/WEBP).' });
+    if (verificationPhoto) {
+      if (!isValidImageDataUrl(verificationPhoto)) {
+        return res.status(400).json({ error: 'Please capture a valid live selfie photo (PNG/JPG/WEBP).' });
       }
-      patch.idCardPhoto = String(idCardPhoto).trim();
+      patch.idCardPhoto = String(verificationPhoto).trim();
     } else if (target.needsAnnualUpdate && !target.idCardPhoto) {
-      return res.status(400).json({ error: 'Please upload your new student ID card photo.' });
+      return res.status(400).json({ error: 'Please capture a live selfie photo.' });
     }
 
     // Lifetime approval invariant: never alter isVerified here

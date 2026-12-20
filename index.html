@@ -273,7 +273,14 @@
           idCardPhoto: '',
           firebaseIdToken: '',
         },
+        selfieCam: {
+          active: false,
+          target: '',
+          error: '',
+          fallbackReady: false,
+        },
       };
+      let activeSelfieStream = null;
 
       function getHostels() {
         return Array.isArray(state.config.hostels) && state.config.hostels.length
@@ -453,6 +460,150 @@
         });
       }
 
+      function stopSelfieCamera(resetState = true) {
+        if (activeSelfieStream) {
+          try {
+            activeSelfieStream.getTracks().forEach((t) => t.stop());
+          } catch {}
+          activeSelfieStream = null;
+        }
+        if (resetState) {
+          state.selfieCam = { active: false, target: '', error: '', fallbackReady: false };
+        }
+      }
+
+      function attachSelfieStreamToDom() {
+        if (!state.selfieCam.active || !activeSelfieStream) return;
+        const video = document.getElementById('selfieVideoEl');
+        if (!video) return;
+        if (video.srcObject !== activeSelfieStream) {
+          video.srcObject = activeSelfieStream;
+        }
+        video.play().catch(() => {});
+      }
+
+      async function startSelfieCamera(target) {
+        syncFormsFromDom();
+        stopSelfieCamera(false);
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          state.selfieCam = {
+            active: false,
+            target,
+            error: 'Live browser camera is unavailable on this device. Use the Front Camera Capture button below.',
+            fallbackReady: true,
+          };
+          render();
+          return;
+        }
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'user' }, width: { ideal: 640 }, height: { ideal: 480 } },
+            audio: false,
+          });
+          activeSelfieStream = stream;
+          state.selfieCam = { active: true, target, error: '', fallbackReady: false };
+          render();
+        } catch (err) {
+          state.selfieCam = {
+            active: false,
+            target,
+            error: 'Front camera access was blocked or unavailable. Allow camera permission or use Device Front Camera below.',
+            fallbackReady: true,
+          };
+          render();
+        }
+      }
+
+      function captureSelfieSnapshot(target) {
+        const video = document.getElementById('selfieVideoEl');
+        if (!video || !video.videoWidth || !video.videoHeight) {
+          showToast('Camera is still warming up. Please wait a second and try again.', 'error');
+          return;
+        }
+        const maxW = 640;
+        const scale = Math.min(1, maxW / video.videoWidth);
+        const w = Math.round(video.videoWidth * scale);
+        const h = Math.round(video.videoHeight * scale);
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        // Mirror horizontally to match natural selfie preview
+        ctx.translate(w, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(video, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+
+        syncFormsFromDom();
+        if (target === 'annual') state.annualForm.idCardPhoto = dataUrl;
+        else state.registerForm.idCardPhoto = dataUrl;
+
+        stopSelfieCamera(true);
+        render();
+        showToast('Front-camera selfie captured!');
+      }
+
+      function renderSelfieCaptureWidget({ target, photo, optional = false }) {
+        const camOpen = state.selfieCam.active && state.selfieCam.target === target;
+        const camError = state.selfieCam.target === target ? state.selfieCam.error : '';
+        return `
+          <div class="p-3.5 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="text-xs font-semibold text-zinc-800">Live Selfie Verification (Front Camera)${optional ? ' (Optional)' : ' *'}</div>
+                <div class="text-[11px] text-zinc-500">Captured live with your front camera for Admin verification — gallery file uploads removed.</div>
+              </div>
+              ${
+                photo && !camOpen
+                  ? `<span class="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold">Selfie Ready</span>`
+                  : ''
+              }
+            </div>
+
+            ${
+              camOpen
+                ? `<div class="space-y-2.5">
+                    <video id="selfieVideoEl" autoplay playsinline muted class="w-full max-w-xs aspect-[4/3] object-cover rounded-xl border border-[#e6e4df] bg-zinc-900" style="transform: scaleX(-1);"></video>
+                    <div class="flex flex-wrap gap-2">
+                      <button type="button" data-action="capture-selfie" data-selfie-target="${target}" class="btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer">
+                        <i data-lucide="camera" class="w-3.5 h-3.5"></i> Capture Selfie
+                      </button>
+                      <button type="button" data-action="stop-selfie" class="btn-secondary px-3.5 py-2 text-xs cursor-pointer">Cancel</button>
+                    </div>
+                  </div>`
+                : photo
+                ? `<div class="flex flex-wrap items-center gap-3">
+                    <img src="${photo}" alt="Live Selfie Preview" class="w-28 h-24 object-cover rounded-xl border border-[#e6e4df]"/>
+                    <div class="space-y-1.5">
+                      <div class="text-xs font-semibold text-emerald-700">Live selfie captured</div>
+                      <button type="button" data-action="start-selfie" data-selfie-target="${target}" class="btn-secondary px-3 py-1.5 text-xs inline-flex items-center gap-1.5 cursor-pointer">
+                        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Retake Selfie (Front Cam)
+                      </button>
+                    </div>
+                  </div>`
+                : `<div class="flex flex-wrap items-center gap-2">
+                    <button type="button" data-action="start-selfie" data-selfie-target="${target}" class="btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer">
+                      <i data-lucide="camera" class="w-3.5 h-3.5"></i> Open Front Camera
+                    </button>
+                  </div>`
+            }
+
+            ${
+              camError
+                ? `<div class="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
+                    <div>${esc(camError)}</div>
+                    <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-amber-300 font-semibold text-xs text-zinc-900 cursor-pointer">
+                      <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+                      <span>Take Selfie with Device Front Camera</span>
+                      <input id="selfieFallbackInput" data-selfie-target="${target}" type="file" accept="image/*" capture="user" class="hidden"/>
+                    </label>
+                  </div>`
+                : ''
+            }
+          </div>
+        `;
+      }
+
       function setToken(token) {
         state.token = token || '';
         if (token) sessionStorage.setItem(TOKEN_KEY, token);
@@ -569,7 +720,7 @@
           const cached = state.user;
           const canParallelPrefetch = Boolean(cached && cached.isVerified && !cached.isBanned && cached.hasPassword);
           if (canParallelPrefetch) {
-            const targetView = state.activeView === 'home' ? defaultViewForUser(cached) : state.activeView;
+            const targetView = resolveViewForState(state.activeView, cached);
             state.activeView = targetView;
             const tasks = [api('/api/users/me')];
             if (targetView === 'search') {
@@ -583,13 +734,12 @@
             const [meRes] = await Promise.all(tasks);
             state.user = meRes.user;
             setCachedUser(state.user);
+            state.activeView = resolveViewForState(state.activeView, state.user);
           } else {
             const meRes = await api('/api/users/me');
             state.user = meRes.user;
             setCachedUser(state.user);
-            if (state.activeView === 'home') {
-              state.activeView = defaultViewForUser(state.user);
-            }
+            state.activeView = resolveViewForState(state.activeView, state.user);
             if (state.user.isVerified && !state.user.isBanned && state.user.hasPassword) {
               if (state.activeView === 'search') {
                 if (clearPaymentError) state.paymentError = '';
@@ -599,6 +749,12 @@
               } else if (state.activeView === 'requester' || state.activeView === 'cardHolder') {
                 await Promise.all([loadBookings(), loadMyTickets()]);
               }
+            }
+          }
+          if (['requester', 'cardHolder', 'admin', 'search'].includes(state.activeView)) {
+            const curPath = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+            if (curPath === '/login' || curPath === '/register' || curPath === '/') {
+              syncUrlForView(state.activeView, { replace: true });
             }
           }
         } catch (err) {
@@ -619,6 +775,9 @@
 
       const PATH_TO_VIEW = {
         '/': 'home',
+        '/dashboard': 'dashboard',
+        '/admin': 'admin',
+        '/search': 'search',
         '/contact': 'contact',
         '/terms': 'terms',
         '/refunds': 'refunds',
@@ -630,6 +789,11 @@
 
       const VIEW_TO_PATH = {
         home: '/',
+        dashboard: '/dashboard',
+        requester: '/dashboard',
+        cardHolder: '/dashboard',
+        admin: '/admin',
+        search: '/search',
         contact: '/contact',
         terms: '/terms',
         refunds: '/refunds',
@@ -644,25 +808,65 @@
         return PATH_TO_VIEW[normalized] || null;
       }
 
-      function syncUrlForView(view) {
+      function resolveViewForState(requestedView, user) {
+        if (!user) {
+          if (['dashboard', 'requester', 'cardHolder', 'admin', 'search'].includes(requestedView)) {
+            return 'login';
+          }
+          return requestedView || 'home';
+        }
+        if (['home', 'login', 'register', 'dashboard'].includes(requestedView)) {
+          return defaultViewForUser(user);
+        }
+        if (requestedView === 'admin' && !user.isAdmin) {
+          return defaultViewForUser(user);
+        }
+        return requestedView || defaultViewForUser(user);
+      }
+
+      function syncUrlForView(view, { replace = false } = {}) {
         const targetPath = VIEW_TO_PATH[view];
         if (!targetPath) return;
         const currentPath = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
-        if (currentPath !== targetPath) {
+        if (replace) {
+          window.history.replaceState({ view }, '', targetPath);
+        } else if (currentPath !== targetPath) {
           window.history.pushState({ view }, '', targetPath);
         }
       }
 
-      window.addEventListener('popstate', async () => {
-        const mapped = getViewFromPathname(window.location.pathname);
+      window.addEventListener('popstate', async (e) => {
+        stopSelfieCamera();
+        const mapped = (e.state && e.state.view) || getViewFromPathname(window.location.pathname);
         if (!mapped) {
           state.activeView = 'notFound';
           render();
           return;
         }
-        state.activeView = mapped === 'home' && state.user ? defaultViewForUser(state.user) : mapped;
+        const resolved = resolveViewForState(mapped, state.user);
+        state.activeView = resolved;
+        if (state.user && ['home', 'login', 'register', 'dashboard'].includes(mapped)) {
+          syncUrlForView(resolved, { replace: true });
+        }
         if (state.user && ['requester', 'cardHolder', 'admin', 'search'].includes(state.activeView)) {
           await refreshActiveViewData();
+        } else {
+          render();
+        }
+      });
+
+      window.addEventListener('pageshow', async (e) => {
+        if (!e.persisted) return;
+        stopSelfieCamera();
+        const storedToken = sessionStorage.getItem(TOKEN_KEY) || '';
+        if (storedToken && !state.token) {
+          state.token = storedToken;
+          state.user = getCachedUser();
+        }
+        const pathView = getViewFromPathname(window.location.pathname);
+        state.activeView = resolveViewForState(pathView || state.activeView, state.user);
+        if (state.token) {
+          await refreshActiveViewData({ clearPaymentError: false });
         } else {
           render();
         }
@@ -680,7 +884,7 @@
           const paidTotal = verifyRes.booking?.totalAmount || calculateOrderPricing(verifyRes.booking?.clothCount || fallbackMeta.clothCount || 1).totalAmount;
           showToast(`Paid ₹${fmtInr(paidTotal)} via Cashfree! Order confirmed.`);
           state.activeView = 'requester';
-          syncUrlForView('home');
+          syncUrlForView('requester', { replace: true });
           await refreshActiveViewData();
           if (state.user && !state.user.hasSubmittedFeedback && !state.feedbackPromptDismissed) {
             openFeedbackModal();
@@ -707,21 +911,20 @@
 
       async function bootstrap() {
         const initialPathView = getViewFromPathname(window.location.pathname);
+        const cachedUser = state.token ? getCachedUser() : null;
         if (!initialPathView) {
           state.activeView = 'notFound';
           state.loading = false;
-        } else {
-          state.activeView = initialPathView;
-        }
-        const cachedUser = state.token ? getCachedUser() : null;
-        if (cachedUser) {
+        } else if (cachedUser) {
           state.user = cachedUser;
-          if (initialPathView === 'home') {
-            state.activeView = defaultViewForUser(cachedUser);
+          state.activeView = resolveViewForState(initialPathView, cachedUser);
+          if (['home', 'login', 'register', 'dashboard'].includes(initialPathView)) {
+            syncUrlForView(state.activeView, { replace: true });
           }
           state.loading = false;
         } else {
-          state.loading = Boolean(initialPathView) && initialPathView === 'home';
+          state.activeView = resolveViewForState(initialPathView, null);
+          state.loading = Boolean(state.token);
         }
         render();
 
@@ -774,11 +977,12 @@
               method: 'POST',
               body: JSON.stringify({ firebaseIdToken }),
             });
+            stopSelfieCamera();
             setToken(loginRes.token);
             state.user = loginRes.user;
             setCachedUser(loginRes.user);
             state.activeView = defaultViewForUser(loginRes.user);
-            syncUrlForView('home');
+            syncUrlForView(state.activeView, { replace: true });
             showToast(`Welcome back, ${loginRes.user.name}!`);
             await refreshActiveViewData();
           } catch (loginErr) {
@@ -1323,11 +1527,7 @@
                   : ''
               }
 
-              <div>
-                <label class="block text-xs font-semibold text-zinc-700 mb-1">LPU Student ID Card Photo (Compressed, Admin-Only)</label>
-                <input id="regPhotoInput" type="file" accept="image/*" class="text-xs text-zinc-600"/>
-                ${f.idCardPhoto ? `<img src="${f.idCardPhoto}" alt="ID Preview" class="mt-2.5 max-h-36 rounded-xl border border-[#e6e4df]"/>` : ''}
-              </div>
+              ${renderSelfieCaptureWidget({ target: 'register', photo: f.idCardPhoto })}
 
               <button type="submit" class="btn-primary w-full py-2.5 text-sm cursor-pointer">Submit Registration</button>
             </form>
@@ -1821,7 +2021,7 @@
                           ${u.isCardHolder ? `<div class="text-xs text-zinc-500 mt-0.5">Card: ${esc(u.laundryCardNumber)} • UPI: <span class="font-mono text-zinc-800">${esc(u.upiId || 'N/A')}</span> • Days: ${(u.depositDays || []).join(', ')}</div>` : ''}
                         </div>
                         <div class="flex flex-wrap gap-2">
-                          <button data-view-id="${u._id}" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">View ID Photo</button>
+                          <button data-view-id="${u._id}" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">View Selfie</button>
                           <button data-approve-user="${u._id}" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer">Approve</button>
                           <button data-delete-user="${u._id}" class="px-3 py-1.5 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-semibold cursor-pointer">Reject</button>
                         </div>
@@ -2302,11 +2502,7 @@
                   : ''
               }
 
-              <div>
-                <label class="block text-xs font-semibold text-zinc-700 mb-1">New LPU Student ID Card Photo (Compressed)</label>
-                <input id="annualPhotoInput" type="file" accept="image/*" class="text-xs text-zinc-600"/>
-                ${state.annualForm.idCardPhoto ? `<img src="${state.annualForm.idCardPhoto}" alt="New ID Preview" class="mt-2.5 max-h-36 rounded-xl border border-[#e6e4df]"/>` : ''}
-              </div>
+              ${renderSelfieCaptureWidget({ target: 'annual', photo: state.annualForm.idCardPhoto, optional: true })}
 
               <button type="submit" class="btn-primary w-full py-2.5 text-sm cursor-pointer">Save New Year Details</button>
             </form>
@@ -2321,7 +2517,7 @@
               <h3 class="text-lg font-extrabold text-zinc-900">Year Reset / Edit — ${esc(u.name)}</h3>
               <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
             </div>
-            <p class="text-xs text-zinc-500 mb-4">Reg No: <strong class="font-mono text-zinc-800">${esc(u.registrationNumber || 'N/A')}</strong> • Update hostel, room, laundry number, or unlock deposit days &amp; ID photo for a new academic year without removing lifetime approval.</p>
+            <p class="text-xs text-zinc-500 mb-4">Reg No: <strong class="font-mono text-zinc-800">${esc(u.registrationNumber || 'N/A')}</strong> • Update hostel, room, laundry number, or unlock deposit days &amp; live selfie for a new academic year without removing lifetime approval.</p>
             <form id="userResetForm" data-user-id="${u._id}" class="space-y-3">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -2796,7 +2992,7 @@
 
             <div class="space-y-2">
               <h2 class="text-base font-semibold text-[#1c1b18]">2. Hostel Isolation &amp; Verification</h2>
-              <p>Only verified students residing in the exact same hostel block may transact with one another. Cross-hostel bookings are strictly prohibited. Accounts require Student ID verification, a mandatory login password, a valid UPI ID for Card Holders, and annual academic updates when hostel room or laundry card numbers change.</p>
+              <p>Only verified students residing in the exact same hostel block may transact with one another. Cross-hostel bookings are strictly prohibited. Accounts require live front-camera selfie verification, a mandatory login password, a valid UPI ID for Card Holders, and annual academic updates when hostel room or laundry card numbers change.</p>
             </div>
 
             <div class="space-y-2">
@@ -2851,7 +3047,7 @@
           `
             <div class="space-y-2">
               <h2 class="text-base font-semibold text-[#1c1b18]">1. Information We Collect</h2>
-              <p>To keep peer laundry sharing safe and hostel-restricted, we collect your name, email, phone number, hostel block, room number, laundry card reference (for Card Holders), UPI ID (mandatory for Card Holder payouts), and a Student ID card photo for verification.</p>
+              <p>To keep peer laundry sharing safe and hostel-restricted, we collect your name, email, phone number, hostel block, room number, laundry card reference (for Card Holders), UPI ID (mandatory for Card Holder payouts), and a live front-camera selfie for verification.</p>
             </div>
 
             <div class="space-y-2">
@@ -2861,7 +3057,7 @@
 
             <div class="space-y-2">
               <h2 class="text-base font-semibold text-[#1c1b18]">3. Payment Security &amp; Data Protection</h2>
-              <p>All online payments are handled via Cashfree Payments over encrypted HTTPS connections. LaundryShare does not store card numbers, CVVs, or UPI PINs on its servers. Student ID photos are accessible exclusively to the platform Administrator for verification and compliance.</p>
+              <p>All online payments are handled via Cashfree Payments over encrypted HTTPS connections. LaundryShare does not store card numbers, CVVs, or UPI PINs on its servers. Student verification selfies are accessible exclusively to the platform Administrator for verification and compliance.</p>
             </div>
 
             <div class="space-y-2">
@@ -2938,29 +3134,30 @@
           if (state.activeView === 'login') main.innerHTML = renderLogin();
           else if (state.activeView === 'register') main.innerHTML = renderRegister();
           else main.innerHTML = renderHome();
-        } else if (state.activeView === 'login') {
-          main.innerHTML = renderLogin();
-        } else if (state.activeView === 'register') {
-          main.innerHTML = renderRegister();
         } else if (user.isBanned) {
           main.innerHTML = `<div class="max-w-md mx-auto mt-10 surface-card p-7 text-center"><h2 class="text-lg font-bold text-red-700">Account Suspended</h2><p class="text-sm text-zinc-500 mt-2">Account suspended by admin.</p></div>`;
         } else if (!user.hasPassword) {
           main.innerHTML = renderSetPasswordGate();
         } else if (!user.isVerified && !user.isAdmin) {
-          main.innerHTML = `<div class="max-w-md mx-auto mt-10 surface-card p-7 text-center"><span class="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">Pending Admin Verification</span><h2 class="text-lg font-bold text-zinc-900 mt-3">Waiting for Approval</h2><p class="text-sm text-zinc-500 mt-1">An admin will verify your student ID shortly before you can browse or accept orders.</p></div>`;
+          main.innerHTML = `<div class="max-w-md mx-auto mt-10 surface-card p-7 text-center"><span class="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">Pending Admin Verification</span><h2 class="text-lg font-bold text-zinc-900 mt-3">Waiting for Approval</h2><p class="text-sm text-zinc-500 mt-1">An admin will verify your live selfie shortly before you can browse or accept orders.</p></div>`;
         } else if (user.needsAnnualUpdate && !user.isAdmin) {
           main.innerHTML = renderAnnualUpdate();
         } else if (state.activeView === 'search') {
           main.innerHTML = renderSearchCardHolders();
         } else if (state.activeView === 'cardHolder') {
           main.innerHTML = renderCardHolderDashboard();
-        } else if (state.activeView === 'admin') {
+        } else if (state.activeView === 'admin' && user.isAdmin) {
           main.innerHTML = renderAdminDashboard();
         } else {
-          main.innerHTML = renderRequesterDashboard();
+          const fallback = defaultViewForUser(user);
+          state.activeView = fallback;
+          if (fallback === 'admin') main.innerHTML = renderAdminDashboard();
+          else if (fallback === 'cardHolder') main.innerHTML = renderCardHolderDashboard();
+          else main.innerHTML = renderRequesterDashboard();
         }
 
         if (window.lucide) window.lucide.createIcons();
+        attachSelfieStreamToDom();
       }
 
       document.addEventListener('click', async (e) => {
@@ -2977,14 +3174,10 @@
         }
 
         if (btn.dataset.nav) {
+          stopSelfieCamera();
           const requested = btn.dataset.nav;
-          if (requested === 'home' && state.user) {
-            state.activeView = defaultViewForUser(state.user);
-            syncUrlForView('home');
-          } else {
-            state.activeView = requested;
-            syncUrlForView(state.activeView);
-          }
+          state.activeView = resolveViewForState(requested, state.user);
+          syncUrlForView(state.activeView);
           window.scrollTo({ top: 0, behavior: 'smooth' });
           if (state.activeView !== 'search') state.paymentError = '';
           if (
@@ -3000,7 +3193,25 @@
           return;
         }
 
+        if (btn.dataset.action === 'start-selfie') {
+          await startSelfieCamera(btn.dataset.selfieTarget || 'register');
+          return;
+        }
+
+        if (btn.dataset.action === 'capture-selfie') {
+          captureSelfieSnapshot(btn.dataset.selfieTarget || 'register');
+          return;
+        }
+
+        if (btn.dataset.action === 'stop-selfie') {
+          syncFormsFromDom();
+          stopSelfieCamera(true);
+          render();
+          return;
+        }
+
         if (btn.dataset.action === 'logout') {
+          stopSelfieCamera();
           setToken('');
           state.user = null;
           state.bookings = [];
@@ -3010,7 +3221,7 @@
           state.failedPayment = null;
           state.feedbackPromptDismissed = false;
           state.activeView = 'home';
-          syncUrlForView('home');
+          syncUrlForView('home', { replace: true });
           render();
           showToast('Signed out', 'info');
           return;
@@ -3273,9 +3484,9 @@
             }
             openModal(`
               <div class="surface-card max-w-md w-full p-5 shadow-2xl fade-in text-center">
-                <h3 class="font-bold text-zinc-900">LPU ID Verification — ${esc(u.name)}</h3>
+                <h3 class="font-bold text-zinc-900">Student Selfie Verification — ${esc(u.name)}</h3>
                 <div class="text-xs font-mono text-zinc-600 mt-0.5 mb-3">Reg No: <strong class="text-zinc-900">${esc(u.registrationNumber || 'N/A')}</strong> • ${esc(u.hostel)} Room ${esc(u.roomNumber)}</div>
-                ${photo ? `<img src="${photo}" alt="Student ID" class="w-full rounded-xl border border-[#e6e4df]"/>` : `<div class="p-6 text-xs text-zinc-500">No ID photo uploaded.</div>`}
+                ${photo ? `<img src="${photo}" alt="Student Selfie" class="w-full rounded-xl border border-[#e6e4df]"/>` : `<div class="p-6 text-xs text-zinc-500">No verification selfie uploaded.</div>`}
                 <button data-close-modal class="btn-secondary mt-4 px-4 py-2 text-xs cursor-pointer">Close</button>
               </div>
             `);
@@ -3502,21 +3713,16 @@
           render();
           return;
         }
-        if (e.target.id === 'regPhotoInput' && e.target.files?.[0]) {
+        if (e.target.id === 'selfieFallbackInput' && e.target.files?.[0]) {
           try {
             syncFormsFromDom();
-            state.registerForm.idCardPhoto = await compressImageFile(e.target.files[0]);
+            const compressed = await compressImageFile(e.target.files[0], 640, 0.78);
+            const target = e.target.dataset.selfieTarget || 'register';
+            if (target === 'annual') state.annualForm.idCardPhoto = compressed;
+            else state.registerForm.idCardPhoto = compressed;
+            stopSelfieCamera(true);
             render();
-          } catch (err) {
-            showToast(err.message, 'error');
-          }
-          return;
-        }
-        if (e.target.id === 'annualPhotoInput' && e.target.files?.[0]) {
-          try {
-            syncFormsFromDom();
-            state.annualForm.idCardPhoto = await compressImageFile(e.target.files[0]);
-            render();
+            showToast('Front-camera selfie captured!');
           } catch (err) {
             showToast(err.message, 'error');
           }
@@ -3549,10 +3755,12 @@
               method: 'POST',
               body: JSON.stringify({ email, password }),
             });
+            stopSelfieCamera();
             setToken(res.token);
             state.user = res.user;
             setCachedUser(res.user);
             state.activeView = defaultViewForUser(res.user);
+            syncUrlForView(state.activeView, { replace: true });
             showToast(`Welcome back, ${res.user.name}!`);
             await refreshActiveViewData();
           } catch (err) {
@@ -3567,6 +3775,10 @@
           const f = state.registerForm;
           if (f.role === 'cardHolder' && f.depositDays.length !== 2) {
             showToast('Card holders must pick exactly 2 deposit days.', 'error');
+            return;
+          }
+          if (!f.idCardPhoto) {
+            showToast('Please take a live selfie using your front camera before submitting.', 'error');
             return;
           }
           try {
@@ -3584,14 +3796,17 @@
                 laundryCardNumber: f.role === 'cardHolder' ? String(fd.get('laundryCardNumber') || '').trim() : '',
                 upiId: f.role === 'cardHolder' ? String(fd.get('upiId') || '').trim() : '',
                 depositDays: f.role === 'cardHolder' ? f.depositDays : [],
+                selfiePhoto: f.idCardPhoto,
                 idCardPhoto: f.idCardPhoto,
                 firebaseIdToken: f.firebaseIdToken || undefined,
               }),
             });
+            stopSelfieCamera();
             setToken(res.token);
             state.user = res.user;
             setCachedUser(res.user);
             state.activeView = defaultViewForUser(res.user);
+            syncUrlForView(state.activeView, { replace: true });
             showToast(res.user.isAdmin ? 'Admin auto-verified!' : 'Registered! Awaiting admin approval.', 'info');
             await refreshActiveViewData();
             if (!res.user.hasPassword) {
@@ -3665,10 +3880,12 @@
               method: 'POST',
               body: JSON.stringify({ firebaseIdToken, newPassword }),
             });
+            stopSelfieCamera();
             setToken(res.token);
             state.user = res.user;
             setCachedUser(res.user);
             state.activeView = defaultViewForUser(res.user);
+            syncUrlForView(state.activeView, { replace: true });
             closeModal();
             showToast('Password reset successfully! Signed in.');
             await refreshActiveViewData();
@@ -3860,6 +4077,7 @@
             roomNumber: String(fd.get('roomNumber') || '').trim(),
           };
           if (state.annualForm.idCardPhoto) {
+            body.selfiePhoto = state.annualForm.idCardPhoto;
             body.idCardPhoto = state.annualForm.idCardPhoto;
           }
           if (u.isCardHolder) {
@@ -3881,7 +4099,9 @@
               method: 'PATCH',
               body: JSON.stringify(body),
             });
+            stopSelfieCamera();
             state.user = res.user;
+            setCachedUser(res.user);
             state.annualForm = { depositDays: [], idCardPhoto: '' };
             showToast('Academic year details updated!');
             await refreshActiveViewData();
