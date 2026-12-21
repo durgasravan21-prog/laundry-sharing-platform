@@ -740,7 +740,7 @@ router.post('/mail-onboarding-all', async (_req, res) => {
         if (!sampleReason) sampleReason = reason;
       }
       if (i < students.length - 1) {
-        await new Promise((r) => setTimeout(r, 350));
+        await new Promise((r) => setTimeout(r, 700));
       }
     }
 

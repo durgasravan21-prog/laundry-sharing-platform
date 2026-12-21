@@ -3679,7 +3679,7 @@
         }
 
         if (btn.dataset.action === 'copy-apps-script') {
-          const scriptCode = `function doPost(e) {\n  var p = JSON.parse(e.postData.contents || '{}');\n  if (!p.to || !p.subject || !p.html) return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'Missing fields' })).setMimeType(ContentService.MimeType.JSON);\n  GmailApp.sendEmail(p.to, p.subject, p.text || '', { htmlBody: p.html, name: p.senderName || 'LaundryShare Service', replyTo: p.replyTo || 'laundryshareservice@gmail.com' });\n  return ContentService.createTextOutput(JSON.stringify({ ok: true })).setMimeType(ContentService.MimeType.JSON);\n}`;
+          const scriptCode = `function doPost(e) {\n  var p = JSON.parse(e.postData.contents || '{}');\n  if (!p.to || !p.subject || (!p.html && !p.text)) return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'Missing fields' })).setMimeType(ContentService.MimeType.JSON);\n  GmailApp.sendEmail(p.to, p.subject, p.text || '', { htmlBody: p.html || undefined, name: p.senderName || 'LaundryShare' });\n  return ContentService.createTextOutput(JSON.stringify({ ok: true })).setMimeType(ContentService.MimeType.JSON);\n}`;
           navigator.clipboard?.writeText(scriptCode).then(() => showToast('Google Apps Script code copied!')).catch(() => showToast('Copy failed — please check permissions.', 'error'));
           return;
         }

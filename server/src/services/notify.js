@@ -150,7 +150,7 @@ async function sendViaAppsScript({ to, subject, html }) {
   return { sent: false, reason: lastReason || 'Apps Script relay failed' };
 }
 
-async function sendViaBrevo({ to, subject, html }) {
+async function sendViaBrevo({ to, subject, html, text }) {
   if (!env.brevoApiKey) return null;
   try {
     const senderEmail = env.gmailUser || SERVICE_SENDER_EMAIL;
@@ -161,10 +161,11 @@ async function sendViaBrevo({ to, subject, html }) {
         'api-key': env.brevoApiKey,
       },
       body: JSON.stringify({
-        sender: { name: 'LaundryShare Service', email: senderEmail },
+        sender: { name: 'LaundryShare', email: senderEmail },
         to: [{ email: to }],
-        replyTo: { email: SERVICE_SENDER_EMAIL, name: 'LaundryShare Service' },
+        replyTo: { email: SERVICE_SENDER_EMAIL, name: 'LaundryShare' },
         subject,
+        textContent: text || stripHtmlToText(html),
         htmlContent: html,
       }),
       signal: AbortSignal.timeout(10000),
@@ -182,9 +183,10 @@ async function sendViaBrevo({ to, subject, html }) {
   }
 }
 
-async function sendServiceEmail({ to, subject, html }) {
+async function sendServiceEmail({ to, subject, html, text }) {
   const cleanTo = String(to || '').trim();
   if (!cleanTo) return { sent: false, reason: 'Missing recipient email' };
+  const plainText = text || stripHtmlToText(html);
 
   const failures = [];
 
@@ -200,7 +202,7 @@ async function sendServiceEmail({ to, subject, html }) {
 
   // 2. HTTPS Brevo REST API (works on Render Free Tier over port 443 without custom domain)
   if (env.brevoApiKey) {
-    const brevoRes = await sendViaBrevo({ to: cleanTo, subject, html });
+    const brevoRes = await sendViaBrevo({ to: cleanTo, subject, html, text: plainText });
     if (brevoRes?.sent) {
       console.log(`[MAIL] Sent (brevo) -> ${cleanTo}`);
       return brevoRes;
@@ -214,14 +216,15 @@ async function sendServiceEmail({ to, subject, html }) {
   const isOwnerRecipient = cleanTo.toLowerCase() === SERVICE_SENDER_EMAIL;
   if (resend && (customDomain || isOwnerRecipient)) {
     const effectiveFrom = customDomain
-      ? `"LaundryShare Service" <${env.notifyFromEmail}>`
-      : 'LaundryShare Service <onboarding@resend.dev>';
+      ? `"LaundryShare" <${env.notifyFromEmail}>`
+      : 'LaundryShare <onboarding@resend.dev>';
     try {
       const result = await resend.emails.send({
         from: effectiveFrom,
         replyTo: SERVICE_SENDER_EMAIL,
         to: cleanTo,
         subject,
+        text: plainText,
         html,
       });
       if (!result?.error) {
@@ -239,10 +242,11 @@ async function sendServiceEmail({ to, subject, html }) {
   if (gmail) {
     try {
       const info = await gmail.transporter.sendMail({
-        from: `"LaundryShare Service" <${gmail.user}>`,
+        from: `"LaundryShare" <${gmail.user}>`,
         replyTo: SERVICE_SENDER_EMAIL,
         to: cleanTo,
         subject,
+        text: plainText,
         html,
       });
       console.log(`[MAIL] Sent (gmail_smtp) -> ${cleanTo}`);
@@ -261,127 +265,76 @@ async function sendServiceEmail({ to, subject, html }) {
   return { sent: false, reason };
 }
 
+function wrapCleanInboxHtml(paragraphsHtml) {
+  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;color:#18181b;max-width:560px;">${paragraphsHtml}</div>`;
+}
+
 export async function sendTestEmail({ to, requestedBy }) {
   const recipient = String(to || env.notifyToEmail || SERVICE_SENDER_EMAIL).trim();
   const status = getMailStatus();
-  const html = `
-    <div style="font-family:Inter,Arial,sans-serif;max-width:540px;margin:0 auto;padding:20px;border:1px solid #d4d4d8;border-radius:14px;">
-      <div style="font-size:11px;font-weight:700;color:#d94e1f;text-transform:uppercase;margin-bottom:8px;">LaundryShare Mail Diagnostics</div>
-      <h2 style="margin:0 0 10px;font-size:18px;">Test Email Delivered</h2>
-      <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">
-        This test email confirms LaundryShare can reach <strong>${escHtml(recipient)}</strong>.
-      </p>
-      <p style="margin:0;color:#71717a;font-size:12px;">
-        Triggered by: ${escHtml(requestedBy || 'Admin')} &bull; Provider status: ${escHtml(status.activeProvider)}
-      </p>
-    </div>
-  `;
+  const html = wrapCleanInboxHtml(`
+    <p>Hi,</p>
+    <p>This is a quick delivery check from LaundryShare confirming emails can reach ${escHtml(recipient)}.</p>
+    <p>Triggered by: ${escHtml(requestedBy || 'Admin')} (provider: ${escHtml(status.activeProvider)})</p>
+    <p>Regards,<br/>LaundryShare</p>
+  `);
   return sendServiceEmail({
     to: recipient,
-    subject: 'LaundryShare Mail Delivery Test',
+    subject: 'LaundryShare mail delivery test',
     html,
   });
-}
-
-function renderKvRow(label, valueHtml) {
-  return `
-    <tr>
-      <td style="width:40%;padding:7px 8px 7px 0;color:#71717a;font-size:13px;vertical-align:top;">${label}</td>
-      <td style="width:60%;padding:7px 0;font-weight:600;font-size:13px;text-align:right;vertical-align:top;word-break:break-word;overflow-wrap:anywhere;">${valueHtml}</td>
-    </tr>
-  `;
 }
 
 export async function sendOnboardingEmail({ email, name, hostel, isCardHolder, depositDays }) {
   const roleLabel = isCardHolder ? 'Card Holder' : 'Requester';
   const daysLine =
     isCardHolder && Array.isArray(depositDays) && depositDays.length
-      ? renderKvRow('Deposit Days', escHtml(depositDays.join(' & ')))
+      ? `<p>Deposit days: <strong>${escHtml(depositDays.join(' and '))}</strong></p>`
       : '';
 
-  const html = `
-    <div style="font-family:Inter,Arial,sans-serif;max-width:560px;width:100%;box-sizing:border-box;margin:0 auto;padding:20px;border:1px solid #d4d4d8;border-radius:14px;">
-      <div style="font-size:11px;font-weight:700;color:#d94e1f;letter-spacing:0.05em;text-transform:uppercase;margin-bottom:8px;">LaundryShare Peer Utility</div>
-      <h2 style="margin:0 0 10px;font-size:20px;line-height:1.3;">Thanks for choosing LaundryShare, ${escHtml(name)}!</h2>
-      <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">
-        Welcome aboard! Your account is <strong>active right away</strong> — you do not need to wait to explore verified hostel peers or place/accept laundry orders.
-      </p>
-      <div style="padding:12px 14px;border-radius:10px;border:1px solid #d4d4d8;margin-bottom:16px;box-sizing:border-box;">
-        <table style="width:100%;table-layout:fixed;border-collapse:collapse;">
-          ${renderKvRow('Role', escHtml(roleLabel))}
-          ${renderKvRow('Hostel Block', escHtml(hostel))}
-          ${daysLine}
-        </table>
-      </div>
-      <p style="margin:0 0 16px;font-size:13px;line-height:1.6;">
-        <strong>Quick Verification Note:</strong> Our Admin team will review your live selfie for safety. Until then you have full access to explore and use LaundryShare. If your selfie is unclear, we will notify you to resubmit a clearer front-camera selfie.
-      </p>
-      <p style="margin:0 0 16px;">
-        <a href="${escHtml(SITE_URL)}" style="display:inline-block;background:#d94e1f;color:#ffffff;text-decoration:none;font-weight:600;font-size:13px;padding:10px 18px;border-radius:8px;">Open LaundryShare Dashboard</a>
-      </p>
-      <hr style="border:none;border-top:1px solid #d4d4d8;margin:16px 0;"/>
-      <p style="margin:0;color:#71717a;font-size:12px;line-height:1.5;">
-        Need help? Reply to this email or contact <a href="mailto:${SERVICE_SENDER_EMAIL}" style="color:#d94e1f;">${SERVICE_SENDER_EMAIL}</a>. Independent student peer utility (not an official LPU app).
-      </p>
-    </div>
-  `;
+  const html = wrapCleanInboxHtml(`
+    <p>Hi ${escHtml(name)},</p>
+    <p>Your LaundryShare student account for <strong>${escHtml(hostel)}</strong> is now active as a <strong>${escHtml(roleLabel)}</strong>. You can explore verified peers in your hostel and place or accept orders right away.</p>
+    ${daysLine}
+    <p>Our team will review your verification selfie in the background. You already have access to use the platform while review is pending.</p>
+    <p>Open your dashboard: <a href="${escHtml(SITE_URL)}" style="color:#b45309;">${escHtml(SITE_URL)}</a></p>
+    <p>Need help? Reply to this email anytime.<br/>Regards,<br/>LaundryShare Student Team</p>
+  `);
 
   return sendServiceEmail({
     to: email,
-    subject: 'Thanks for choosing LaundryShare! Your account is ready',
+    subject: `Your LaundryShare account is active (${hostel || 'Hostel'})`,
     html,
   });
 }
 
 export async function sendVerificationRejectedEmail({ email, name, reason }) {
-  const html = `
-    <div style="font-family:Inter,Arial,sans-serif;max-width:560px;width:100%;box-sizing:border-box;margin:0 auto;padding:20px;border:1px solid #fca5a5;border-radius:14px;">
-      <div style="font-size:11px;font-weight:700;color:#dc2626;letter-spacing:0.05em;text-transform:uppercase;margin-bottom:8px;">Verification Resubmission Needed</div>
-      <h2 style="margin:0 0 10px;font-size:20px;line-height:1.3;">Hi ${escHtml(name)}, please resubmit your live selfie</h2>
-      <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">
-        During our safety review, your verification selfie was rejected. Ordering and hosting access are paused until you submit a clear live front-camera selfie and Admin approves it.
-      </p>
-      <div style="padding:12px 14px;border-radius:10px;border:1px solid #fca5a5;font-size:13px;line-height:1.5;margin-bottom:16px;word-break:break-word;">
-        <strong>Reason:</strong> ${escHtml(reason || 'Selfie was unclear or invalid. Please retake a clear live selfie in good lighting.')}
-      </div>
-      <p style="margin:0 0 16px;">
-        <a href="${escHtml(SITE_URL)}/login" style="display:inline-block;background:#d94e1f;color:#ffffff;text-decoration:none;font-weight:600;font-size:13px;padding:10px 18px;border-radius:8px;">Sign In &amp; Resubmit Selfie</a>
-      </p>
-      <hr style="border:none;border-top:1px solid #d4d4d8;margin:16px 0;"/>
-      <p style="margin:0;color:#71717a;font-size:12px;">
-        Questions? Reply to <a href="mailto:${SERVICE_SENDER_EMAIL}" style="color:#d94e1f;">${SERVICE_SENDER_EMAIL}</a>.
-      </p>
-    </div>
-  `;
+  const html = wrapCleanInboxHtml(`
+    <p>Hi ${escHtml(name)},</p>
+    <p>During our selfie check, we could not verify your photo clearly, so ordering and hosting are paused temporarily.</p>
+    <p><strong>Note:</strong> ${escHtml(reason || 'Please take a clearer front-camera selfie in good lighting.')}</p>
+    <p>Sign in to upload a new selfie: <a href="${escHtml(SITE_URL)}/login" style="color:#b45309;">${escHtml(SITE_URL)}/login</a></p>
+    <p>Regards,<br/>LaundryShare Student Team</p>
+  `);
 
   return sendServiceEmail({
     to: email,
-    subject: 'Action Required: Please resubmit your LaundryShare selfie',
+    subject: 'Please retake your LaundryShare verification selfie',
     html,
   });
 }
 
 export async function sendVerificationApprovedEmail({ email, name }) {
-  const html = `
-    <div style="font-family:Inter,Arial,sans-serif;max-width:560px;width:100%;box-sizing:border-box;margin:0 auto;padding:20px;border:1px solid #86efac;border-radius:14px;">
-      <div style="font-size:11px;font-weight:700;color:#16a34a;letter-spacing:0.05em;text-transform:uppercase;margin-bottom:8px;">Verification Approved</div>
-      <h2 style="margin:0 0 10px;font-size:20px;line-height:1.3;">You are permanently verified, ${escHtml(name)}!</h2>
-      <p style="margin:0 0 16px;font-size:14px;line-height:1.6;">
-        Admin has verified your LaundryShare selfie. Your lifetime account approval is now confirmed.
-      </p>
-      <p style="margin:0 0 16px;">
-        <a href="${escHtml(SITE_URL)}" style="display:inline-block;background:#d94e1f;color:#ffffff;text-decoration:none;font-weight:600;font-size:13px;padding:10px 18px;border-radius:8px;">Go to LaundryShare</a>
-      </p>
-      <hr style="border:none;border-top:1px solid #d4d4d8;margin:16px 0;"/>
-      <p style="margin:0;color:#71717a;font-size:12px;">
-        Sent from <a href="mailto:${SERVICE_SENDER_EMAIL}" style="color:#d94e1f;">${SERVICE_SENDER_EMAIL}</a>.
-      </p>
-    </div>
-  `;
+  const html = wrapCleanInboxHtml(`
+    <p>Hi ${escHtml(name)},</p>
+    <p>Your LaundryShare selfie verification is approved. Your account remains permanently verified unless changed by an admin.</p>
+    <p>Dashboard: <a href="${escHtml(SITE_URL)}" style="color:#b45309;">${escHtml(SITE_URL)}</a></p>
+    <p>Regards,<br/>LaundryShare Student Team</p>
+  `);
 
   return sendServiceEmail({
     to: email,
-    subject: 'Your LaundryShare verification is approved!',
+    subject: 'Your LaundryShare selfie verification is complete',
     html,
   });
 }
@@ -398,94 +351,64 @@ export async function sendAdminPaymentEmail({
   requesterName,
   cardHolderName,
 }) {
-  const html = `
-    <div style="font-family:Inter,Arial,sans-serif;max-width:560px;width:100%;box-sizing:border-box;margin:0 auto;padding:20px;border:1px solid #d4d4d8;border-radius:14px;">
-      <h2 style="margin:0 0 8px;font-size:18px;line-height:1.3;">New Cashfree Payment Received — LaundryShare</h2>
-      <p style="margin:0 0 14px;color:#71717a;font-size:13px;">A student laundry booking payment has been verified by Cashfree.</p>
-      <div style="padding:12px 14px;border-radius:10px;border:1px solid #d4d4d8;box-sizing:border-box;">
-        <table style="width:100%;table-layout:fixed;border-collapse:collapse;">
-          ${renderKvRow('Order ID', `<span style="font-family:monospace;">${escHtml(orderId)}</span>`)}
-          ${renderKvRow('Hostel', escHtml(hostel))}
-          ${renderKvRow('Clothes', String(Number(clothCount || 0)))}
-          ${renderKvRow('Customer Paid', `INR ${Number(totalAmount).toFixed(2)} (Wash INR ${Number(baseAmount).toFixed(2)} + Fee/GST INR ${Number(customerTotalFee).toFixed(2)})`)}
-          ${renderKvRow('Holder Net Payout', `<span style="color:#16a34a;">INR ${Number(cardHolderEarning).toFixed(2)} (${escHtml(cardHolderName || 'Card Holder')})</span>`)}
-          ${renderKvRow('Your Commission', `<span style="color:#d94e1f;">INR ${Number(platformFee).toFixed(2)}</span>`)}
-          ${renderKvRow('Requester', escHtml(requesterName || 'Verified Student'))}
-        </table>
-      </div>
-    </div>
-  `;
+  const html = wrapCleanInboxHtml(`
+    <p><strong>New Cashfree Payment Verified</strong></p>
+    <p>Order ID: ${escHtml(orderId)}<br/>
+    Hostel: ${escHtml(hostel)}<br/>
+    Clothes: ${Number(clothCount || 0)}<br/>
+    Customer Paid: INR ${Number(totalAmount).toFixed(2)} (Wash INR ${Number(baseAmount).toFixed(2)} + Fee/GST INR ${Number(customerTotalFee).toFixed(2)})<br/>
+    Holder Net Payout: INR ${Number(cardHolderEarning).toFixed(2)} (${escHtml(cardHolderName || 'Card Holder')})<br/>
+    Platform Fee: INR ${Number(platformFee).toFixed(2)}<br/>
+    Requester: ${escHtml(requesterName || 'Verified Student')}</p>
+  `);
 
   return sendServiceEmail({
     to: env.notifyToEmail || SERVICE_SENDER_EMAIL,
-    subject: `[LaundryShare] Paid INR ${Number(totalAmount).toFixed(2)} (${Number(clothCount || 0)} clothes, ${escHtml(hostel)})`,
+    subject: `Payment verified INR ${Number(totalAmount).toFixed(2)} (${Number(clothCount || 0)} clothes, ${hostel})`,
     html,
   });
 }
 
 export async function sendBookingConfirmationEmails({ booking, requester, cardHolder }) {
   const orderId = booking.paymentOrderId || String(booking._id);
+  const shortId = orderId.slice(-6);
   const count = Number(booking.clothCount || 0);
   const hostel = booking.hostel || requester?.hostel || '';
   const tasks = [];
 
   if (requester?.email) {
-    const reqHtml = `
-      <div style="font-family:Inter,Arial,sans-serif;max-width:560px;width:100%;box-sizing:border-box;margin:0 auto;padding:20px;border:1px solid #d4d4d8;border-radius:14px;">
-        <div style="font-size:11px;font-weight:700;color:#16a34a;letter-spacing:0.05em;text-transform:uppercase;margin-bottom:8px;">Booking Paid &amp; Confirmed</div>
-        <h2 style="margin:0 0 10px;font-size:20px;line-height:1.3;">Your laundry booking is confirmed, ${escHtml(requester.name)}!</h2>
-        <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">
-          Payment has been verified via Cashfree. Coordinate drop-off with your assigned Card Holder below.
-        </p>
-        <div style="padding:12px 14px;border-radius:10px;border:1px solid #d4d4d8;margin-bottom:16px;box-sizing:border-box;">
-          <table style="width:100%;table-layout:fixed;border-collapse:collapse;">
-            ${renderKvRow('Order ID', `<span style="font-family:monospace;">${escHtml(orderId)}</span>`)}
-            ${renderKvRow('Clothes Booked', `${count} cloth(es) (${escHtml(hostel)})`)}
-            ${renderKvRow('Total Paid', `INR ${Number(booking.totalAmount || 0).toFixed(2)}`)}
-            ${cardHolder ? renderKvRow('Card Holder', `${escHtml(cardHolder.name)} (Rm ${escHtml(cardHolder.roomNumber || '')}, ${escHtml(cardHolder.mobileNumber || '')})`) : ''}
-          </table>
-        </div>
-        <p style="margin:0 0 16px;">
-          <a href="${escHtml(SITE_URL)}/dashboard" style="display:inline-block;background:#d94e1f;color:#ffffff;text-decoration:none;font-weight:600;font-size:13px;padding:10px 18px;border-radius:8px;">View Booking in Dashboard</a>
-        </p>
-        <p style="margin:0;color:#71717a;font-size:12px;">Support: <a href="mailto:${SERVICE_SENDER_EMAIL}" style="color:#d94e1f;">${SERVICE_SENDER_EMAIL}</a></p>
-      </div>
-    `;
+    const reqHtml = wrapCleanInboxHtml(`
+      <p>Hi ${escHtml(requester.name)},</p>
+      <p>Your laundry booking (${count} clothes in ${escHtml(hostel)}) is confirmed after payment verification.</p>
+      <p>Order ID: ${escHtml(orderId)}<br/>
+      Total Paid: INR ${Number(booking.totalAmount || 0).toFixed(2)}<br/>
+      ${cardHolder ? `Card Holder: ${escHtml(cardHolder.name)} (Room ${escHtml(cardHolder.roomNumber || '')}, ${escHtml(cardHolder.mobileNumber || '')})` : ''}</p>
+      <p>View your order: <a href="${escHtml(SITE_URL)}/dashboard" style="color:#b45309;">${escHtml(SITE_URL)}/dashboard</a></p>
+      <p>Regards,<br/>LaundryShare Student Team</p>
+    `);
     tasks.push(
       sendServiceEmail({
         to: requester.email,
-        subject: `Booking Confirmed: ${count} clothes in ${escHtml(hostel)} (${escHtml(orderId)})`,
+        subject: `Laundry booking ${shortId} confirmed (${count} clothes)`,
         html: reqHtml,
       })
     );
   }
 
   if (cardHolder?.email) {
-    const chHtml = `
-      <div style="font-family:Inter,Arial,sans-serif;max-width:560px;width:100%;box-sizing:border-box;margin:0 auto;padding:20px;border:1px solid #d4d4d8;border-radius:14px;">
-        <div style="font-size:11px;font-weight:700;color:#d94e1f;letter-spacing:0.05em;text-transform:uppercase;margin-bottom:8px;">New Paid Laundry Request</div>
-        <h2 style="margin:0 0 10px;font-size:20px;line-height:1.3;">New order assigned to you, ${escHtml(cardHolder.name)}!</h2>
-        <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">
-          A hostel peer has paid for <strong>${count} cloth(es)</strong>. Please collect the clothes, deposit them at the laundry counter, and upload the deposit photo proof.
-        </p>
-        <div style="padding:12px 14px;border-radius:10px;border:1px solid #d4d4d8;margin-bottom:16px;box-sizing:border-box;">
-          <table style="width:100%;table-layout:fixed;border-collapse:collapse;">
-            ${renderKvRow('Order ID', `<span style="font-family:monospace;">${escHtml(orderId)}</span>`)}
-            ${renderKvRow('Clothes Count', `${count} cloth(es) (${escHtml(hostel)})`)}
-            ${renderKvRow('Your Net Payout', `<span style="color:#16a34a;">INR ${Number(booking.cardHolderEarning || 0).toFixed(2)} (to your UPI)</span>`)}
-            ${requester ? renderKvRow('Requester', `${escHtml(requester.name)} (Rm ${escHtml(requester.roomNumber || '')}, ${escHtml(requester.mobileNumber || '')})`) : ''}
-          </table>
-        </div>
-        <p style="margin:0 0 16px;">
-          <a href="${escHtml(SITE_URL)}/dashboard" style="display:inline-block;background:#d94e1f;color:#ffffff;text-decoration:none;font-weight:600;font-size:13px;padding:10px 18px;border-radius:8px;">Open Card Holder Dashboard</a>
-        </p>
-        <p style="margin:0;color:#71717a;font-size:12px;">Support: <a href="mailto:${SERVICE_SENDER_EMAIL}" style="color:#d94e1f;">${SERVICE_SENDER_EMAIL}</a></p>
-      </div>
-    `;
+    const chHtml = wrapCleanInboxHtml(`
+      <p>Hi ${escHtml(cardHolder.name)},</p>
+      <p>A student in ${escHtml(hostel)} booked ${count} clothes on your laundry card. Please coordinate pickup and upload deposit proof once deposited at the counter.</p>
+      <p>Order ID: ${escHtml(orderId)}<br/>
+      Your Net Payout: INR ${Number(booking.cardHolderEarning || 0).toFixed(2)} (to your UPI)<br/>
+      ${requester ? `Requester: ${escHtml(requester.name)} (Room ${escHtml(requester.roomNumber || '')}, ${escHtml(requester.mobileNumber || '')})` : ''}</p>
+      <p>Open dashboard: <a href="${escHtml(SITE_URL)}/dashboard" style="color:#b45309;">${escHtml(SITE_URL)}/dashboard</a></p>
+      <p>Regards,<br/>LaundryShare Student Team</p>
+    `);
     tasks.push(
       sendServiceEmail({
         to: cardHolder.email,
-        subject: `New Paid Laundry Order: ${count} clothes (Earn INR ${Number(booking.cardHolderEarning || 0).toFixed(2)})`,
+        subject: `New laundry request ${shortId} (${count} clothes, ${hostel})`,
         html: chHtml,
       })
     );
@@ -497,43 +420,35 @@ export async function sendBookingConfirmationEmails({ booking, requester, cardHo
 export async function sendBookingStageEmail({ booking, recipient, stage, counterPartyName }) {
   if (!recipient?.email) return { sent: false, reason: 'No recipient email' };
   const orderId = booking.paymentOrderId || String(booking._id);
+  const shortId = orderId.slice(-6);
   const count = Number(booking.clothCount || 0);
   const stageCopy = {
     deposited: {
-      subject: `Clothes Deposited at Counter (${orderId})`,
-      heading: 'Your clothes have been deposited at the laundry counter',
-      body: `${escHtml(counterPartyName || 'Your Card Holder')} uploaded deposit counter proof for your ${count} cloth(es). Expected return is in 3 days.`,
+      subject: `Laundry order ${shortId} deposited at counter`,
+      body: `${escHtml(counterPartyName || 'Your Card Holder')} uploaded deposit proof for your ${count} clothes (order ${escHtml(orderId)}). Expected return is in 3 days.`,
     },
     returned: {
-      subject: `Clothes Ready for Pickup! (${orderId})`,
-      heading: 'Your washed clothes are ready for pickup!',
-      body: `${escHtml(counterPartyName || 'Your Card Holder')} uploaded return proof for your ${count} cloth(es). Please collect them and confirm receipt in your dashboard.`,
+      subject: `Laundry order ${shortId} ready for pickup`,
+      body: `${escHtml(counterPartyName || 'Your Card Holder')} uploaded return proof for your ${count} clothes (order ${escHtml(orderId)}). Please collect them and confirm receipt in your dashboard.`,
     },
     confirmed: {
-      subject: `Pickup Confirmed — Payout INR ${Number(booking.cardHolderEarning || 0).toFixed(2)} Queued`,
-      heading: 'Requester confirmed pickup!',
-      body: `${escHtml(counterPartyName || 'Your peer')} confirmed receiving the ${count} cloth(es) for order ${escHtml(orderId)}. Your net payout of INR ${Number(booking.cardHolderEarning || 0).toFixed(2)} is now queued for UPI settlement.`,
+      subject: `Pickup confirmed for order ${shortId}`,
+      body: `${escHtml(counterPartyName || 'Your peer')} confirmed receiving the ${count} clothes for order ${escHtml(orderId)}. Your net payout of INR ${Number(booking.cardHolderEarning || 0).toFixed(2)} is queued for UPI settlement.`,
     },
     cancelled: {
-      subject: `Booking Cancelled & Refund Initiated (${orderId})`,
-      heading: 'Laundry booking cancelled',
-      body: `Order ${escHtml(orderId)} (${count} cloth(es) in ${escHtml(booking.hostel || '')}) has been cancelled before deposit. Any Cashfree payment will refund to the original payment method.`,
+      subject: `Laundry order ${shortId} cancelled`,
+      body: `Order ${escHtml(orderId)} (${count} clothes in ${escHtml(booking.hostel || '')}) was cancelled before deposit. Paid orders refund automatically to the original payment method.`,
     },
   };
   const copy = stageCopy[stage];
   if (!copy) return { sent: false, reason: 'Unknown stage' };
 
-  const html = `
-    <div style="font-family:Inter,Arial,sans-serif;max-width:560px;width:100%;box-sizing:border-box;margin:0 auto;padding:20px;border:1px solid #d4d4d8;border-radius:14px;">
-      <div style="font-size:11px;font-weight:700;color:#d94e1f;letter-spacing:0.05em;text-transform:uppercase;margin-bottom:8px;">LaundryShare Booking Update</div>
-      <h2 style="margin:0 0 10px;font-size:20px;line-height:1.3;">${copy.heading}</h2>
-      <p style="margin:0 0 16px;font-size:14px;line-height:1.6;">${copy.body}</p>
-      <p style="margin:0 0 16px;">
-        <a href="${escHtml(SITE_URL)}/dashboard" style="display:inline-block;background:#d94e1f;color:#ffffff;text-decoration:none;font-weight:600;font-size:13px;padding:10px 18px;border-radius:8px;">Open Dashboard</a>
-      </p>
-      <p style="margin:0;color:#71717a;font-size:12px;">Sent from <a href="mailto:${SERVICE_SENDER_EMAIL}" style="color:#d94e1f;">${SERVICE_SENDER_EMAIL}</a></p>
-    </div>
-  `;
+  const html = wrapCleanInboxHtml(`
+    <p>Hi ${escHtml(recipient.name || 'Student')},</p>
+    <p>${copy.body}</p>
+    <p>Dashboard: <a href="${escHtml(SITE_URL)}/dashboard" style="color:#b45309;">${escHtml(SITE_URL)}/dashboard</a></p>
+    <p>Regards,<br/>LaundryShare Student Team</p>
+  `);
 
   return sendServiceEmail({
     to: recipient.email,
@@ -546,39 +461,24 @@ export async function sendBookingsDigestEmail({ user, bookings }) {
   if (!user?.email || !Array.isArray(bookings) || bookings.length === 0) {
     return { sent: false, reason: 'No bookings to send' };
   }
-  const cards = bookings
+  const rows = bookings
     .map(
-      (b) => `
-      <div style="padding:12px 14px;border-radius:10px;border:1px solid #d4d4d8;margin-bottom:12px;box-sizing:border-box;">
-        <table style="width:100%;table-layout:fixed;border-collapse:collapse;">
-          ${renderKvRow('Order ID', `<span style="font-family:monospace;font-size:12px;">${escHtml(b.paymentOrderId || String(b._id))}</span>`)}
-          ${renderKvRow('Role', escHtml(b.roleLabel))}
-          ${renderKvRow('Clothes', `${Number(b.clothCount || 0)} (${escHtml(b.hostel || user.hostel)})`)}
-          ${renderKvRow('Status', `<span style="color:#16a34a;">${escHtml(b.statusLabel)}</span>`)}
-          ${renderKvRow('Amount', escHtml(b.amountLabel))}
-        </table>
-      </div>`
+      (b) =>
+        `<p>Order ${escHtml(b.paymentOrderId || String(b._id))}: ${escHtml(b.roleLabel)}, ${Number(b.clothCount || 0)} clothes (${escHtml(b.hostel || user.hostel)}), status ${escHtml(b.statusLabel)}, ${escHtml(b.amountLabel)}</p>`
     )
     .join('');
 
-  const html = `
-    <div style="font-family:Inter,Arial,sans-serif;max-width:560px;width:100%;box-sizing:border-box;margin:0 auto;padding:20px;border:1px solid #d4d4d8;border-radius:14px;">
-      <div style="font-size:11px;font-weight:700;color:#d94e1f;letter-spacing:0.05em;text-transform:uppercase;margin-bottom:8px;">LaundryShare Bookings Summary</div>
-      <h2 style="margin:0 0 10px;font-size:20px;line-height:1.3;">Your LaundryShare Bookings, ${escHtml(user.name)}</h2>
-      <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">
-        Here is a summary of your ${bookings.length} recorded booking(s) on LaundryShare:
-      </p>
-      ${cards}
-      <p style="margin:4px 0 16px;">
-        <a href="${escHtml(SITE_URL)}/dashboard" style="display:inline-block;background:#d94e1f;color:#ffffff;text-decoration:none;font-weight:600;font-size:13px;padding:10px 18px;border-radius:8px;">Open Dashboard</a>
-      </p>
-      <p style="margin:0;color:#71717a;font-size:12px;">Support: <a href="mailto:${SERVICE_SENDER_EMAIL}" style="color:#d94e1f;">${SERVICE_SENDER_EMAIL}</a></p>
-    </div>
-  `;
+  const html = wrapCleanInboxHtml(`
+    <p>Hi ${escHtml(user.name)},</p>
+    <p>Here is a summary of your ${bookings.length} booking(s) on LaundryShare:</p>
+    ${rows}
+    <p>Dashboard: <a href="${escHtml(SITE_URL)}/dashboard" style="color:#b45309;">${escHtml(SITE_URL)}/dashboard</a></p>
+    <p>Regards,<br/>LaundryShare Student Team</p>
+  `);
 
   return sendServiceEmail({
     to: user.email,
-    subject: `Your LaundryShare Bookings Summary (${bookings.length} order${bookings.length === 1 ? '' : 's'})`,
+    subject: `Your LaundryShare bookings summary (${bookings.length})`,
     html,
   });
 }
