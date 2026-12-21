@@ -7,6 +7,7 @@ import {
   LPU_HOSTELS,
   VALID_DAYS,
   env,
+  getServiceScheduleStatus,
   getTodayIST,
   getWeekdayIST,
   isValidImageDataUrl,
@@ -72,11 +73,12 @@ router.get('/config', async (_req, res) => {
         : null,
     };
   });
-  res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=30');
+  res.setHeader('Cache-Control', 'public, max-age=10, stale-while-revalidate=20');
   return res.json({
     ...baseConfig,
     todayIST: getTodayIST(),
     todayWeekdayIST: getWeekdayIST(),
+    schedule: getServiceScheduleStatus(),
   });
 });
 
@@ -128,7 +130,17 @@ router.post('/register', async (req, res) => {
     if (!settings.serviceActive && !isAdmin) {
       return res.status(503).json({
         serviceStopped: true,
+        closedForDay: false,
         error: settings.serviceMessage || 'Service has stopped. Will come back soon.',
+      });
+    }
+    const schedule = getServiceScheduleStatus();
+    if (!schedule.isWithinServiceHours && !isAdmin) {
+      return res.status(503).json({
+        serviceStopped: true,
+        closedForDay: true,
+        error: schedule.serviceClosedMessage,
+        schedule,
       });
     }
 

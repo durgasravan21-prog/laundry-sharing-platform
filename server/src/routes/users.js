@@ -1,5 +1,5 @@
 import express from 'express';
-import { LPU_HOSTELS, VALID_DAYS, getTodayIST, getWeekdayIST, isValidImageDataUrl, isValidUpiId } from '../config/env.js';
+import { LPU_HOSTELS, VALID_DAYS, getServiceScheduleStatus, getTodayIST, getWeekdayIST, isValidImageDataUrl, isValidUpiId } from '../config/env.js';
 import { db } from '../db/store.js';
 import { requireAuth, requirePasswordSet, requireServiceActive, sanitizeUser } from '../middleware/auth.js';
 import { cacheGetOrSet } from '../services/cache.js';
@@ -376,6 +376,7 @@ router.get('/card-holders', requireAuth, requirePasswordSet, requireServiceActiv
       hostel: req.user.hostel,
       todayIST,
       todayWeekdayIST,
+      schedule: getServiceScheduleStatus(),
       cardHolders: eligible,
     });
   } catch (err) {

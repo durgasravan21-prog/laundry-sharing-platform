@@ -124,6 +124,64 @@ export function getSecondWeekdayIST(offsetDays = 3) {
   return getWeekdayIST(target);
 }
 
+export const SERVICE_OPEN_MINUTE_IST = 7 * 60; // 7:00 AM IST
+export const BOOKING_CUTOFF_MINUTE_IST = 18 * 60 + 15; // 6:15 PM IST
+export const SERVICE_CLOSE_MINUTE_IST = 19 * 60; // 7:00 PM IST
+
+export function getISTClock(date = new Date()) {
+  if (process.env.NODE_ENV === 'test' && process.env.TEST_IST_MINUTES !== undefined && process.env.TEST_IST_MINUTES !== '') {
+    const forced = Number(process.env.TEST_IST_MINUTES);
+    if (Number.isFinite(forced) && forced >= 0 && forced < 1440) {
+      const hour = Math.floor(forced / 60);
+      const minute = Math.floor(forced % 60);
+      return { hour, minute, minutesSinceMidnight: hour * 60 + minute };
+    }
+  }
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const hour = Number(parts.find((p) => p.type === 'hour')?.value || 0);
+  const minute = Number(parts.find((p) => p.type === 'minute')?.value || 0);
+  return {
+    hour,
+    minute,
+    minutesSinceMidnight: hour * 60 + minute,
+  };
+}
+
+export function formatISTClock12h(hour, minute) {
+  const period = hour >= 12 ? 'PM' : 'AM';
+  const h12 = hour % 12 === 0 ? 12 : hour % 12;
+  return `${h12}:${String(minute).padStart(2, '0')} ${period} IST`;
+}
+
+export function getServiceScheduleStatus(date = new Date()) {
+  const { hour, minute, minutesSinceMidnight } = getISTClock(date);
+  const isWithinServiceHours =
+    minutesSinceMidnight >= SERVICE_OPEN_MINUTE_IST && minutesSinceMidnight < SERVICE_CLOSE_MINUTE_IST;
+  const isBookingOpenToday =
+    minutesSinceMidnight >= SERVICE_OPEN_MINUTE_IST && minutesSinceMidnight < BOOKING_CUTOFF_MINUTE_IST;
+
+  return {
+    istHour: hour,
+    istMinute: minute,
+    minutesSinceMidnightIST: minutesSinceMidnight,
+    istTimeLabel: formatISTClock12h(hour, minute),
+    openHourLabel: '7:00 AM IST',
+    closeHourLabel: '7:00 PM IST',
+    bookingCutoffLabel: '6:15 PM IST',
+    isWithinServiceHours,
+    isBookingOpenToday,
+    serviceClosedMessage:
+      'Laundry service has closed for today. Please come back in the morning (daily service hours: 7:00 AM – 7:00 PM IST).',
+    bookingCutoffMessage:
+      'Booking of deposit closes at 6:15 PM IST daily. No new bookings can be placed after 6:15 PM — please come back tomorrow at 7:00 AM IST.',
+  };
+}
+
 export const DEFAULT_FEE_SETTINGS = {
   customerGatewayFeePercent: 2.5,
   cardHolderFeePercent: 2.0,

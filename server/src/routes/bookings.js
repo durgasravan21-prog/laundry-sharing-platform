@@ -1,5 +1,11 @@
 import express from 'express';
-import { getTodayIST, getWeekdayIST, isValidImageDataUrl, isValidUpiId } from '../config/env.js';
+import {
+  getServiceScheduleStatus,
+  getTodayIST,
+  getWeekdayIST,
+  isValidImageDataUrl,
+  isValidUpiId,
+} from '../config/env.js';
 import { db } from '../db/store.js';
 import { requireAuth, requirePasswordSet, requireServiceActive } from '../middleware/auth.js';
 import {
@@ -24,6 +30,13 @@ router.post('/', requireAuth, requirePasswordSet, requireServiceActive, async (r
     const { paymentOrderId } = req.body || {};
     if (!req.user.isVerified && !req.user.isAdmin) {
       return res.status(403).json({ error: 'Account pending admin verification.' });
+    }
+    const schedule = getServiceScheduleStatus();
+    if (!schedule.isWithinServiceHours && !req.user.isAdmin) {
+      return res.status(503).json({ serviceStopped: true, closedForDay: true, error: schedule.serviceClosedMessage });
+    }
+    if (!schedule.isBookingOpenToday) {
+      return res.status(403).json({ bookingClosed: true, error: schedule.bookingCutoffMessage });
     }
 
     const cleanOrderId = String(paymentOrderId || '').trim();

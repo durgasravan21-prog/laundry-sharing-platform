@@ -23,7 +23,8 @@ import {
   refreshActiveViewData,
   loadCashfreeSdk,
   defaultViewForUser,
-} from './core.js?v=20261221c';
+  getClientScheduleStatus,
+} from './core.js?v=20261221d';
 
 export       async function verifyAndFinalizeOrder(orderId, fallbackMeta = {}) {
         try {
@@ -173,6 +174,8 @@ export       async function handleCashfreeCheckout(holderId, clothCount) {
 export function renderSearchCardHolders() {
   const currentUser = state.user;
   const todayName = state.config.todayWeekdayIST || VALID_DAYS[new Date().getDay()];
+  const sched = getClientScheduleStatus();
+  const bookingClosed = !sched.isBookingOpenToday;
   const query = String(state.searchFilter || '').trim().toLowerCase();
   const dayFilter = String(state.searchDayFilter || '').trim();
 
@@ -196,10 +199,22 @@ export function renderSearchCardHolders() {
             <span>${esc(currentUser.hostel)} Hostel Only • ${esc(todayName)} (IST)</span>
           </div>
           <h2 class="text-2xl font-extrabold text-zinc-900">Available Card Holders</h2>
-          <p class="text-sm text-zinc-500 mt-0.5">Only verified card holders from <strong>${esc(currentUser.hostel)}</strong> with open slots today are shown. Personal details remain hidden until Cashfree payment &amp; acceptance.</p>
+          <p class="text-sm text-zinc-500 mt-0.5">Only verified card holders from <strong>${esc(currentUser.hostel)}</strong> with open slots today are shown. Personal details remain hidden until Cashfree payment &amp; acceptance. <strong>Deposit booking closes daily at 6:15 PM IST.</strong></p>
         </div>
         <button data-nav="requester" class="btn-secondary px-3.5 py-2 text-sm cursor-pointer">← My Bookings</button>
       </div>
+
+      ${
+        bookingClosed
+          ? `<div class="mb-5 p-4 rounded-xl bg-red-50 border border-red-200 flex items-start gap-3">
+              <i data-lucide="clock" class="w-5 h-5 text-red-700 shrink-0 mt-0.5"></i>
+              <div class="text-xs text-red-900 leading-relaxed">
+                <strong class="block text-sm font-extrabold text-red-800">Deposit Booking Closed After 6:15 PM IST</strong>
+                <span>Booking of deposit closes daily at <strong>6:15 PM IST</strong>. No one can book after 6:15 PM — please come back tomorrow at <strong>7:00 AM IST</strong>. Active orders can still be viewed until 7:00 PM IST.</span>
+              </div>
+            </div>`
+          : ''
+      }
 
       <div class="surface-card p-3.5 mb-5 flex flex-wrap items-center gap-2.5">
         <input
@@ -288,7 +303,7 @@ export function renderSearchCardHolders() {
                         <div class="flex items-center justify-between gap-3 mb-3.5">
                           <div>
                             <label class="block text-xs font-semibold text-zinc-700 mb-1">Clothes (1–${h.remainingSlots})</label>
-                            <select data-cloth-select="${h._id}" class="px-3 py-1.5 rounded-lg border border-[#e6e4df] text-sm bg-white font-semibold tabular-nums">
+                            <select data-cloth-select="${h._id}" ${bookingClosed ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg border border-[#e6e4df] text-sm bg-white font-semibold tabular-nums disabled:opacity-50">
                               ${Array.from({ length: h.remainingSlots }, (_, i) => i + 1)
                                 .map((n) => `<option value="${n}" ${n === count ? 'selected' : ''}>${n} cloth${n > 1 ? 'es' : ''}${offerEligible && n >= 2 ? ' (1st FREE)' : ''}</option>`)
                                 .join('')}
@@ -308,10 +323,10 @@ export function renderSearchCardHolders() {
                         <button
                           data-pay-holder="${h._id}"
                           data-pay-count="${count}"
-                          ${isPaying ? 'disabled' : ''}
+                          ${isPaying || bookingClosed ? 'disabled' : ''}
                           class="btn-primary w-full py-2.5 text-sm cursor-pointer"
                         >
-                          ${isPaying ? 'Opening Cashfree Checkout...' : `Pay ₹${fmtInr(pricing.totalAmount)} &amp; Confirm Booking`}
+                          ${bookingClosed ? 'Booking Closed (6:15 PM IST Cutoff)' : isPaying ? 'Opening Cashfree Checkout...' : `Pay ₹${fmtInr(pricing.totalAmount)} &amp; Confirm Booking`}
                         </button>
                       </div>
                     </div>
@@ -413,20 +428,32 @@ export function renderSearchCardHolders() {
       function renderRequesterDashboard() {
         const user = state.user;
         const myBookings = state.bookings.filter((b) => String(b.requesterId) === String(user._id));
+        const sched = getClientScheduleStatus();
+        const bookingClosed = !sched.isBookingOpenToday;
 
         return `
           <div class="fade-in">
             ${renderSelfieReviewBanner(user)}
             ${renderPasswordSetupBanner()}
             ${renderFirstOrderFeedbackBanner(myBookings)}
+            ${
+              bookingClosed
+                ? `<div class="mb-4 p-4 rounded-xl bg-red-50 border border-red-200 flex items-start gap-3">
+                    <i data-lucide="clock" class="w-4 h-4 text-red-700 shrink-0 mt-0.5"></i>
+                    <div class="text-xs text-red-900 leading-relaxed">
+                      <strong>Deposit Booking Closed After 6:15 PM IST:</strong> Booking of deposit closes daily at <strong>6:15 PM IST</strong>. No one can book after 6:15 PM — please come back tomorrow at <strong>7:00 AM IST</strong>. You can continue tracking existing orders until 7:00 PM IST.
+                    </div>
+                  </div>`
+                : ''
+            }
             <div class="flex flex-wrap items-end justify-between gap-3 mb-6">
               <div>
                 <h2 class="text-2xl font-extrabold text-zinc-900">My Laundry Bookings</h2>
-                <p class="text-sm text-zinc-500 mt-0.5">Track every stage from payment to deposit proof and pickup confirmation.</p>
+                <p class="text-sm text-zinc-500 mt-0.5">Track every stage from payment to deposit proof and pickup confirmation. Daily hours: <strong>7:00 AM – 7:00 PM IST</strong> (deposit booking closes <strong>6:15 PM IST</strong>).</p>
               </div>
               <div class="flex flex-wrap gap-2">
                 <button data-action="open-ticket-modal" class="btn-secondary px-3.5 py-2.5 text-sm cursor-pointer">Raise a Ticket</button>
-                <button data-nav="search" class="btn-primary px-4 py-2.5 text-sm cursor-pointer">+ Find ${esc(user.hostel)} Card Holders</button>
+                <button data-nav="search" class="${bookingClosed ? 'btn-secondary' : 'btn-primary'} px-4 py-2.5 text-sm cursor-pointer">${bookingClosed ? 'Booking Closed After 6:15 PM' : `+ Find ${esc(user.hostel)} Card Holders`}</button>
               </div>
             </div>
 
@@ -434,8 +461,8 @@ export function renderSearchCardHolders() {
               myBookings.length === 0
                 ? `<div class="surface-card p-10 text-center">
                     <h3 class="font-bold text-zinc-900">No bookings yet</h3>
-                    <p class="text-sm text-zinc-500 mt-1 mb-4">Find a verified card holder in ${esc(user.hostel)} to book 1–9 clothes at ₹10/cloth.</p>
-                    <button data-nav="search" class="btn-primary px-4 py-2 text-sm cursor-pointer">Browse Card Holders</button>
+                    <p class="text-sm text-zinc-500 mt-1 mb-4">Find a verified card holder in ${esc(user.hostel)} to book 1–9 clothes at ₹10/cloth (open daily 7:00 AM – 6:15 PM IST).</p>
+                    <button data-nav="search" ${bookingClosed ? 'disabled' : ''} class="btn-primary px-4 py-2 text-sm cursor-pointer">${bookingClosed ? 'Booking Closed (6:15 PM Cutoff)' : 'Browse Card Holders'}</button>
                   </div>`
                 : `<div class="space-y-4">
                     ${myBookings
@@ -550,7 +577,7 @@ export function renderSearchCardHolders() {
             <div class="flex flex-wrap items-end justify-between gap-2">
               <div>
                 <h2 class="text-2xl font-extrabold text-zinc-900">Card Holder Dashboard</h2>
-                <p class="text-sm text-zinc-500 mt-0.5">Serving <strong>${esc(user.hostel)}</strong> students • Card <span class="font-mono text-zinc-700">${esc(user.laundryCardNumber)}</span></p>
+                <p class="text-sm text-zinc-500 mt-0.5">Serving <strong>${esc(user.hostel)}</strong> students • Card <span class="font-mono text-zinc-700">${esc(user.laundryCardNumber)}</span> • Service: <strong>7:00 AM – 7:00 PM IST</strong> (Deposit booking closes <strong>6:15 PM</strong>)</p>
               </div>
               <div class="flex flex-wrap items-center gap-2 text-xs">
                 <span class="px-2.5 py-1 rounded-lg bg-white border border-[#e6e4df] text-zinc-700">

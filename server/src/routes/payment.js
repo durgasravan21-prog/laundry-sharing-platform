@@ -2,6 +2,7 @@ import express from 'express';
 import {
   calculateOrderPricing,
   env,
+  getServiceScheduleStatus,
   getTodayIST,
   getWeekdayIST,
   isValidUpiId,
@@ -24,6 +25,13 @@ const router = express.Router();
 async function validateBookingEligibility(requester, cardHolderId, clothCount) {
   if (!requester.isVerified && !requester.isAdmin) {
     return { status: 403, error: 'Your student account is awaiting admin verification.' };
+  }
+  const schedule = getServiceScheduleStatus();
+  if (!schedule.isWithinServiceHours && !requester.isAdmin) {
+    return { status: 503, error: schedule.serviceClosedMessage };
+  }
+  if (!schedule.isBookingOpenToday) {
+    return { status: 403, error: schedule.bookingCutoffMessage };
   }
   const count = Number(clothCount);
   if (!Number.isInteger(count) || count < 1 || count > 9) {

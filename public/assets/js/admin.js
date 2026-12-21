@@ -11,7 +11,8 @@ import {
   calculateOrderPricing,
   renderSkeletonCards,
   openModal,
-} from './core.js?v=20261221c';
+  getClientScheduleStatus,
+} from './core.js?v=20261221d';
 
 export       function renderAdminDashboard() {
         const pendingUsers = state.adminPendingUsers;
@@ -521,6 +522,13 @@ export       function renderAdminDashboard() {
           </div>`;
         }
 
+        const sched = getClientScheduleStatus();
+        const schedBadge = !sched.isWithinServiceHours
+          ? '<span class="px-2.5 py-1 rounded-lg bg-zinc-100 border border-zinc-300 text-zinc-800 text-xs font-bold">Client Hours: Closed (7 PM–7 AM IST)</span>'
+          : !sched.isBookingOpenToday
+          ? '<span class="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">Client Hours: Open • Booking Closed (&gt;6:15 PM IST)</span>'
+          : '<span class="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">Client Hours: Open (7 AM–7 PM • Booking Until 6:15 PM)</span>';
+
         return `
           <div class="fade-in space-y-5">
             <div class="flex flex-wrap items-center justify-between gap-3">
@@ -528,11 +536,14 @@ export       function renderAdminDashboard() {
                 <h2 class="text-2xl font-extrabold text-zinc-900">Admin Control Center</h2>
                 <p class="text-sm text-zinc-500 mt-0.5">Verified Administrator • ₹2/cloth commission settles in your Cashfree account with payment alerts sent to <span class="font-mono text-zinc-700">laundryshareservice@gmail.com</span>.</p>
               </div>
-              <button data-action="toggle-service" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
-                state.config.serviceActive !== false
-                  ? 'bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100'
-                  : 'bg-red-700 text-white hover:bg-red-800'
-              }">${state.config.serviceActive !== false ? 'Service: ON (Click to Stop)' : 'Service: STOPPED (Click to Resume)'}</button>
+              <div class="flex flex-wrap items-center gap-2">
+                ${schedBadge}
+                <button data-action="toggle-service" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                  state.config.serviceActive !== false
+                    ? 'bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+                    : 'bg-red-700 text-white hover:bg-red-800'
+                }">${state.config.serviceActive !== false ? 'Service: ON (Click to Stop)' : 'Service: STOPPED (Click to Resume)'}</button>
+              </div>
             </div>
 
             <div class="grid grid-cols-2 md:grid-cols-4 gap-3 tabular-nums">

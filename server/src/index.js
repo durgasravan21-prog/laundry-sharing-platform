@@ -5,7 +5,7 @@ import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import express from 'express';
 import cors from 'cors';
-import { env, getTodayIST, getWeekdayIST } from './config/env.js';
+import { env, getServiceScheduleStatus, getTodayIST, getWeekdayIST } from './config/env.js';
 import { db, initDatabase } from './db/store.js';
 import { isCashfreeConfigured } from './services/cashfree.js';
 import { createRateLimiter } from './middleware/rateLimit.js';
@@ -211,6 +211,7 @@ app.get('/health', (_req, res) => {
     cashfreeConfigured: isCashfreeConfigured(),
     todayIST: getTodayIST(),
     todayWeekdayIST: getWeekdayIST(),
+    schedule: getServiceScheduleStatus(),
   });
 });
 

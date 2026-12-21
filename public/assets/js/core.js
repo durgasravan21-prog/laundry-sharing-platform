@@ -299,7 +299,7 @@ export function loadCashfreeSdk() {
 
 export async function ensureChunk(name) {
   if (chunkCache.has(name)) return chunkCache.get(name);
-  const p = import(`./${name}.js?v=20261221c`);
+  const p = import(`./${name}.js?v=20261221d`);
   chunkCache.set(name, p);
   return p;
 }
@@ -586,6 +586,50 @@ export       function setToken(token) {
       }
 
 
+export       function getClientScheduleStatus() {
+        if (state.config?.schedule && typeof state.config.schedule.isWithinServiceHours === 'boolean') {
+          return state.config.schedule;
+        }
+        try {
+          const parts = new Intl.DateTimeFormat('en-US', {
+            timeZone: 'Asia/Kolkata',
+            hour: '2-digit',
+            minute: '2-digit',
+            hourCycle: 'h23',
+          }).formatToParts(new Date());
+          const hour = Number(parts.find((p) => p.type === 'hour')?.value || 0);
+          const minute = Number(parts.find((p) => p.type === 'minute')?.value || 0);
+          const mins = hour * 60 + minute;
+          const period = hour >= 12 ? 'PM' : 'AM';
+          const h12 = hour % 12 === 0 ? 12 : hour % 12;
+          return {
+            istHour: hour,
+            istMinute: minute,
+            minutesSinceMidnightIST: mins,
+            istTimeLabel: `${h12}:${String(minute).padStart(2, '0')} ${period} IST`,
+            openHourLabel: '7:00 AM IST',
+            closeHourLabel: '7:00 PM IST',
+            bookingCutoffLabel: '6:15 PM IST',
+            isWithinServiceHours: mins >= 7 * 60 && mins < 19 * 60,
+            isBookingOpenToday: mins >= 7 * 60 && mins < 18 * 60 + 15,
+            serviceClosedMessage:
+              'Laundry service has closed for today. Please come back in the morning (daily service hours: 7:00 AM – 7:00 PM IST).',
+            bookingCutoffMessage:
+              'Booking of deposit closes at 6:15 PM IST daily. No new bookings can be placed after 6:15 PM — please come back tomorrow at 7:00 AM IST.',
+          };
+        } catch {
+          return {
+            isWithinServiceHours: true,
+            isBookingOpenToday: true,
+            openHourLabel: '7:00 AM IST',
+            closeHourLabel: '7:00 PM IST',
+            bookingCutoffLabel: '6:15 PM IST',
+            serviceClosedMessage: 'Laundry service has closed for today. Please come back in the morning.',
+            bookingCutoffMessage: 'Booking of deposit closes at 6:15 PM IST daily.',
+          };
+        }
+      }
+
 export       async function loadConfig() {
         try {
           const cfg = await api('/api/auth/config');
@@ -605,6 +649,7 @@ export       async function loadConfig() {
         try {
           const res = await api('/api/users/card-holders');
           state.cardHolders = res.cardHolders || [];
+          if (res.schedule) state.config.schedule = res.schedule;
         } finally {
           state.loadingHolders = false;
         }
@@ -718,6 +763,9 @@ export       async function loadConfig() {
             state.activeView = 'home';
           } else if (err.status === 403 && err.data?.needsPasswordSetup) {
             // Handled cleanly by mandatory renderSetPasswordGate()
+          } else if (err.status === 503 && err.data?.serviceStopped) {
+            if (err.data.schedule) state.config.schedule = err.data.schedule;
+            else if (err.data.closedForDay === false) state.config.serviceActive = false;
           } else {
             showToast(err.message, 'error');
           }
@@ -1131,7 +1179,7 @@ export async function render({ force = false } = {}) {
     loadCashfreeSdk().catch(() => {});
     const m = await ensureChunk('dashboard');
     nextHtml = m.renderPaymentFailedPage();
-  } else if (state.config.serviceActive === false && (!user || !user.isAdmin) && state.activeView !== 'login') {
+  } else if ((state.config.serviceActive === false || !getClientScheduleStatus().isWithinServiceHours) && (!user || !user.isAdmin) && state.activeView !== 'login') {
     const m = await ensureChunk('public');
     nextHtml = m.renderServiceStopped();
   } else if (!user) {
@@ -2725,6 +2773,17 @@ export {
   refreshActiveViewData,
   defaultViewForUser,
 };
+
+let lastOpenState = getClientScheduleStatus().isWithinServiceHours;
+let lastBookState = getClientScheduleStatus().isBookingOpenToday;
+setInterval(() => {
+  const s = getClientScheduleStatus();
+  if (s.isWithinServiceHours !== lastOpenState || s.isBookingOpenToday !== lastBookState) {
+    lastOpenState = s.isWithinServiceHours;
+    lastBookState = s.isBookingOpenToday;
+    loadConfig().then(() => render({ force: true })).catch(() => render({ force: true }));
+  }
+}, 30000);
 
 initWebVitalsTracker();
 bootstrap();

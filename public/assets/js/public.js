@@ -12,7 +12,8 @@ import {
   render,
   renderSelfieCaptureWidget,
   defaultViewForUser,
-} from './core.js?v=20261221c';
+  getClientScheduleStatus,
+} from './core.js?v=20261221d';
 
       function openWelcomeOfferModal() {
         const user = state.user;
@@ -47,7 +48,8 @@ import {
 export       function maybeOpenWelcomeOfferModal() {
         try {
           if (sessionStorage.getItem('ls_welcome_offer_seen')) return;
-          if (state.config.serviceActive === false) return;
+          const sched = getClientScheduleStatus();
+          if (state.config.serviceActive === false || !sched.isWithinServiceHours) return;
           if (['paymentFailed', 'notFound', 'login', 'register'].includes(state.activeView)) return;
           const modalRoot = document.getElementById('modalRoot');
           if (modalRoot && !modalRoot.classList.contains('hidden')) return;
@@ -75,6 +77,7 @@ export       function renderHome() {
           ? `Cashfree ${state.config.cashfreeMode === 'production' ? 'Live' : 'Sandbox'} Connected`
           : 'Cashfree Ready (Add Keys)';
         const todayName = state.config.todayWeekdayIST || VALID_DAYS[new Date().getDay()];
+        const sched = getClientScheduleStatus();
 
         return `
           <div class="fade-in space-y-12">
@@ -129,6 +132,10 @@ export       function renderHome() {
                   </span>
                   <span>•</span>
                   <span>${esc(todayName)} (IST)</span>
+                  <span>•</span>
+                  <span>Service: <strong class="text-zinc-700">7:00 AM – 7:00 PM IST</strong></span>
+                  <span>•</span>
+                  <span>${sched.isBookingOpenToday ? 'Deposit Booking Open Until 6:15 PM' : '<strong class="text-red-700">Deposit Booking Closed (6:15 PM Cutoff)</strong>'}</span>
                   <span>•</span>
                   <span>${cfStatus}</span>
                 </div>
@@ -523,16 +530,30 @@ export       function renderRegister() {
 
 
 export       function renderServiceStopped() {
+        const sched = getClientScheduleStatus();
+        const isAdminStopped = state.config.serviceActive === false;
+        const closedForNight = !isAdminStopped && !sched.isWithinServiceHours;
+        const badgeText = closedForNight ? 'Closed for Today (7:00 PM – 7:00 AM IST)' : 'Service Paused';
+        const headingText = closedForNight
+          ? 'Laundry service has closed for today. Please come back in the morning.'
+          : esc(state.config.serviceMessage || 'Service has stopped. Will come back soon.');
+        const subText = closedForNight
+          ? `Daily student service operates between <strong>7:00 AM – 7:00 PM IST</strong> (deposit bookings close at <strong>6:15 PM IST</strong>). Current IST time: <strong>${esc(sched.istTimeLabel || '')}</strong>.`
+          : 'LaundryShare bookings and registrations are temporarily paused by Admin. Approved accounts and history remain safely stored.';
+
         return `
           <div class="max-w-lg mx-auto mt-10 surface-card p-8 text-center space-y-4 fade-in">
-            <div class="w-12 h-12 rounded-2xl bg-red-50 border border-red-200 text-red-700 flex items-center justify-center mx-auto">
-              <i data-lucide="pause-circle" class="w-6 h-6"></i>
+            <div class="w-12 h-12 rounded-2xl ${closedForNight ? 'bg-amber-50 border-amber-200 text-amber-700' : 'bg-red-50 border-red-200 text-red-700'} border flex items-center justify-center mx-auto">
+              <i data-lucide="${closedForNight ? 'moon' : 'pause-circle'}" class="w-6 h-6"></i>
             </div>
-            <div class="inline-flex items-center px-3 py-1 rounded-full bg-red-50 border border-red-200 text-red-800 text-xs font-bold">
-              Service Paused
+            <div class="inline-flex items-center px-3 py-1 rounded-full ${closedForNight ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-red-50 border-red-200 text-red-800'} border text-xs font-bold">
+              ${badgeText}
             </div>
-            <h1 class="text-2xl font-extrabold text-zinc-900">${esc(state.config.serviceMessage || 'Service has stopped. Will come back soon.')}</h1>
-            <p class="text-sm text-zinc-500">LaundryShare bookings and registrations are temporarily paused. Approved accounts and history remain safely stored.</p>
+            <h1 class="text-2xl font-extrabold text-zinc-900">${headingText}</h1>
+            <p class="text-sm text-zinc-500 leading-relaxed">${subText}</p>
+            <div class="pt-2">
+              <button data-nav="login" class="text-xs font-semibold text-zinc-400 hover:text-[#d94e1f] hover:underline cursor-pointer">Admin Sign In</button>
+            </div>
           </div>
         `;
       }

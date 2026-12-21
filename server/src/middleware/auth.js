@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { env, getTodayIST } from '../config/env.js';
+import { env, getServiceScheduleStatus, getTodayIST } from '../config/env.js';
 import { db } from '../db/store.js';
 
 let cachedCerts = null;
@@ -204,7 +204,17 @@ export async function requireServiceActive(req, res, next) {
     if (!settings.serviceActive) {
       return res.status(503).json({
         serviceStopped: true,
+        closedForDay: false,
         error: settings.serviceMessage || 'Service has stopped. Will come back soon.',
+      });
+    }
+    const schedule = getServiceScheduleStatus();
+    if (!schedule.isWithinServiceHours) {
+      return res.status(503).json({
+        serviceStopped: true,
+        closedForDay: true,
+        error: schedule.serviceClosedMessage,
+        schedule,
       });
     }
     next();
