@@ -88,38 +88,66 @@ function escHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+function stripHtmlToText(html) {
+  return String(html || '')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&rsquo;/gi, "'")
+    .replace(/&mdash;/gi, '—')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 async function sendViaAppsScript({ to, subject, html }) {
   if (!env.gmailAppsScriptUrl || !env.gmailAppsScriptUrl.startsWith('https://')) return null;
-  try {
-    const resp = await fetch(env.gmailAppsScriptUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        secret: env.gmailAppsScriptSecret || '',
-        to,
-        subject,
-        html,
-        senderName: 'LaundryShare Service',
-        replyTo: SERVICE_SENDER_EMAIL,
-      }),
-      redirect: 'follow',
-      signal: AbortSignal.timeout(12000),
-    });
-    const text = await resp.text();
-    let data = {};
+  const payload = JSON.stringify({
+    secret: env.gmailAppsScriptSecret || '',
+    to,
+    subject,
+    text: stripHtmlToText(html),
+    html,
+    senderName: 'LaundryShare Service',
+    replyTo: SERVICE_SENDER_EMAIL,
+  });
+
+  let lastReason = '';
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
     try {
-      data = JSON.parse(text);
-    } catch {}
-    if (resp.ok && data.ok !== false) {
-      return { sent: true, provider: 'gmail_apps_script', id: data.id || '' };
+      const resp = await fetch(env.gmailAppsScriptUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+        redirect: 'follow',
+        signal: AbortSignal.timeout(20000),
+      });
+      const text = await resp.text();
+      let data = null;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = null;
+      }
+      if (resp.ok && data && data.ok === true) {
+        return { sent: true, provider: 'gmail_apps_script', id: data.id || '' };
+      }
+      lastReason =
+        (data && data.error) ||
+        `Apps Script HTTP ${resp.status}${text ? `: ${text.replace(/\s+/g, ' ').slice(0, 140)}` : ''}`;
+      console.error(`[MAIL/APPS_SCRIPT] Attempt ${attempt} failed for ${to}:`, lastReason);
+    } catch (err) {
+      lastReason = err.message;
+      console.error(`[MAIL/APPS_SCRIPT] Attempt ${attempt} error for ${to}:`, lastReason);
     }
-    const reason = data.error || `Apps Script relay HTTP ${resp.status}`;
-    console.error('[MAIL/APPS_SCRIPT] Send failed:', reason);
-    return { sent: false, reason };
-  } catch (err) {
-    console.error('[MAIL/APPS_SCRIPT] Send failed:', err.message);
-    return { sent: false, reason: err.message };
+    if (attempt < 2) {
+      await new Promise((r) => setTimeout(r, 1000));
+    }
   }
+  return { sent: false, reason: lastReason || 'Apps Script relay failed' };
 }
 
 async function sendViaBrevo({ to, subject, html }) {

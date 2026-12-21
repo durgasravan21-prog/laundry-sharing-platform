@@ -701,35 +701,56 @@ router.post('/mail-test', async (req, res) => {
 
 router.post('/mail-onboarding-all', async (_req, res) => {
   try {
-    const students = await db.listUsers({ isAdmin: false }, 'email name hostel isCardHolder depositDays');
+    const allStudents = await db.listUsers({ isAdmin: false }, 'email name hostel isCardHolder depositDays');
+    const seen = new Set();
+    const students = [];
+    let skippedCount = 0;
+    for (const u of allStudents) {
+      const email = String(u.email || '').trim().toLowerCase();
+      if (!email || /@(test|example|invalid)\./i.test(email) || seen.has(email)) {
+        skippedCount += 1;
+        continue;
+      }
+      seen.add(email);
+      students.push(u);
+    }
+
     let sentCount = 0;
     let failedCount = 0;
     let sampleReason = '';
-    for (let i = 0; i < students.length; i += 4) {
-      const batch = students.slice(i, i + 4);
-      const outcomes = await Promise.all(
-        batch.map((u) =>
-          sendOnboardingEmail({
-            email: u.email,
-            name: u.name,
-            hostel: u.hostel,
-            isCardHolder: u.isCardHolder,
-            depositDays: u.depositDays,
-          })
-        )
-      );
-      for (const o of outcomes) {
-        if (o?.sent) sentCount += 1;
-        else {
-          failedCount += 1;
-          if (!sampleReason && o?.reason) sampleReason = o.reason;
-        }
+    const sentTo = [];
+    const failed = [];
+
+    for (let i = 0; i < students.length; i += 1) {
+      const u = students[i];
+      const o = await sendOnboardingEmail({
+        email: u.email,
+        name: u.name,
+        hostel: u.hostel,
+        isCardHolder: u.isCardHolder,
+        depositDays: u.depositDays,
+      });
+      if (o?.sent) {
+        sentCount += 1;
+        sentTo.push(u.email);
+      } else {
+        failedCount += 1;
+        const reason = o?.reason || 'Unknown delivery error';
+        failed.push({ email: u.email, reason });
+        if (!sampleReason) sampleReason = reason;
+      }
+      if (i < students.length - 1) {
+        await new Promise((r) => setTimeout(r, 350));
       }
     }
+
     return res.json({
       total: students.length,
+      skippedCount,
       sentCount,
       failedCount,
+      sentTo,
+      failed,
       sampleReason,
       mailStatus: getMailStatus(),
     });

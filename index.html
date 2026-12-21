@@ -2291,11 +2291,24 @@
                       Cashfree: <strong>${esc(state.config.cashfreeMode || 'sandbox')}</strong> (${state.config.cashfreeConfigured ? 'configured' : 'missing keys'}) &bull; Mail Provider: <span class="font-mono text-zinc-800">${esc(ms.activeProvider || 'checking')}</span>
                     </p>
                   </div>
-                  <div class="flex flex-wrap gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <input id="adminTestMailTo" type="email" placeholder="Test email (default: service)" class="px-2.5 py-1.5 rounded-lg border border-[#e6e4df] text-xs min-w-[180px]"/>
                     <button data-action="admin-test-mail" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Send Test Mail</button>
                     <button data-action="admin-resend-onboarding" class="btn-primary px-3 py-1.5 text-xs cursor-pointer">Send Welcome Mail to All Students</button>
                   </div>
                 </div>
+                ${
+                  state.adminMailReport
+                    ? `<div class="p-3.5 rounded-xl border text-xs space-y-1 ${
+                        state.adminMailReport.failedCount > 0 ? 'bg-amber-50 border-amber-200 text-amber-950' : 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                      }">
+                        <div class="font-bold">${esc(state.adminMailReport.summary)}</div>
+                        ${state.adminMailReport.sentTo?.length ? `<div>Delivered (${state.adminMailReport.sentTo.length}): <span class="font-mono">${esc(state.adminMailReport.sentTo.join(', '))}</span></div>` : ''}
+                        ${state.adminMailReport.failed?.length ? `<div class="text-red-800">Failed: ${esc(state.adminMailReport.failed.map((f) => `${f.email} (${f.reason})`).join('; '))}</div>` : ''}
+                        ${state.adminMailReport.skippedCount ? `<div class="text-zinc-600">Skipped ${state.adminMailReport.skippedCount} test/duplicate address(es). If a student does not see it in Primary, ask them to check Updates/Spam and check Sent in <span class="font-mono">laundryshareservice@gmail.com</span>.</div>` : ''}
+                      </div>`
+                    : ''
+                }
                 ${
                   ms.blockedSmtpLikely
                     ? `<div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-2 leading-relaxed">
@@ -3610,9 +3623,22 @@
 
         if (btn.dataset.action === 'admin-test-mail') {
           try {
-            showToast('Testing email delivery...');
-            const res = await api('/api/admin/mail-test', { method: 'POST', body: JSON.stringify({}) });
+            const targetTo = (document.getElementById('adminTestMailTo')?.value || '').trim();
+            showToast(`Testing email delivery${targetTo ? ' to ' + targetTo : ''}...`);
+            const res = await api('/api/admin/mail-test', {
+              method: 'POST',
+              body: JSON.stringify(targetTo ? { to: targetTo } : {}),
+            });
             state.adminMailStatus = res.mailStatus || state.adminMailStatus;
+            state.adminMailReport = {
+              failedCount: res.sent ? 0 : 1,
+              summary: res.sent
+                ? `Test mail sent via ${res.provider}${targetTo ? ' to ' + targetTo : ''}!`
+                : `Test mail failed: ${res.reason || 'Unknown error'}`,
+              sentTo: res.sent ? [targetTo || state.adminMailStatus?.senderEmail || 'laundryshareservice@gmail.com'] : [],
+              failed: res.sent ? [] : [{ email: targetTo || 'service', reason: res.reason || 'Failed' }],
+              skippedCount: 0,
+            };
             if (res.sent) {
               showToast(`Test mail sent via ${res.provider}!`);
             } else {
@@ -3627,13 +3653,23 @@
 
         if (btn.dataset.action === 'admin-resend-onboarding') {
           try {
-            showToast('Sending onboarding mails to students...');
+            showToast('Sending onboarding mails sequentially to students...');
             const res = await api('/api/admin/mail-onboarding-all', { method: 'POST', body: JSON.stringify({}) });
             state.adminMailStatus = res.mailStatus || state.adminMailStatus;
+            state.adminMailReport = {
+              failedCount: res.failedCount || 0,
+              skippedCount: res.skippedCount || 0,
+              sentTo: res.sentTo || [],
+              failed: res.failed || [],
+              summary:
+                res.sentCount > 0 && res.failedCount === 0
+                  ? `Welcome email delivered to all ${res.sentCount} real student account(s)!`
+                  : `Sent ${res.sentCount}/${res.total} (${res.failedCount} failed${res.sampleReason ? ': ' + res.sampleReason : ''})`,
+            };
             if (res.sentCount > 0 && res.failedCount === 0) {
               showToast(`Sent welcome email to all ${res.sentCount} students!`);
             } else {
-              showToast(`Sent ${res.sentCount}/${res.total} (${res.failedCount} failed${res.sampleReason ? ': ' + res.sampleReason : ''})`, res.sentCount > 0 ? 'info' : 'error');
+              showToast(state.adminMailReport.summary, res.sentCount > 0 ? 'info' : 'error');
             }
             render();
           } catch (err) {
@@ -3643,7 +3679,7 @@
         }
 
         if (btn.dataset.action === 'copy-apps-script') {
-          const scriptCode = `function doPost(e) {\n  var p = JSON.parse(e.postData.contents || '{}');\n  if (!p.to || !p.subject || !p.html) return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'Missing fields' }));\n  GmailApp.sendEmail(p.to, p.subject, '', { htmlBody: p.html, name: p.senderName || 'LaundryShare Service', replyTo: p.replyTo || 'laundryshareservice@gmail.com' });\n  return ContentService.createTextOutput(JSON.stringify({ ok: true }));\n}`;
+          const scriptCode = `function doPost(e) {\n  var p = JSON.parse(e.postData.contents || '{}');\n  if (!p.to || !p.subject || !p.html) return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'Missing fields' })).setMimeType(ContentService.MimeType.JSON);\n  GmailApp.sendEmail(p.to, p.subject, p.text || '', { htmlBody: p.html, name: p.senderName || 'LaundryShare Service', replyTo: p.replyTo || 'laundryshareservice@gmail.com' });\n  return ContentService.createTextOutput(JSON.stringify({ ok: true })).setMimeType(ContentService.MimeType.JSON);\n}`;
           navigator.clipboard?.writeText(scriptCode).then(() => showToast('Google Apps Script code copied!')).catch(() => showToast('Copy failed — please check permissions.', 'error'));
           return;
         }
