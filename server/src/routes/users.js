@@ -8,7 +8,7 @@ const router = express.Router();
 
 router.get('/me', requireAuth, async (req, res) => {
   try {
-    const [slotStats, feedback] = await Promise.all([
+    const [slotStats, feedback, hasBooking] = await Promise.all([
       req.user.isCardHolder
         ? getCardHolderSlotStats(req.user)
         : Promise.resolve({
@@ -20,6 +20,7 @@ router.get('/me', requireAuth, async (req, res) => {
             remainingSlots: 0,
           }),
       db.findFeedbackByUserId(String(req.user._id)),
+      db.hasActivePaidBookingForRequester(String(req.user._id)),
     ]);
 
     return res.json({
@@ -31,6 +32,7 @@ router.get('/me', requireAuth, async (req, res) => {
         }),
         ...slotStats,
         hasSubmittedFeedback: Boolean(feedback),
+        isFirstBookingEligible: !hasBooking,
       },
     });
   } catch (err) {

@@ -109,11 +109,22 @@ router.post('/', requireAuth, requirePasswordSet, requireServiceActive, async (r
     }
     const paidPayment = payments.find((p) => p.payment_status === 'SUCCESS') || payments[0];
 
+    if (Number(paymentOrder.freeClothes || 0) > 0) {
+      const alreadyUsed = await db.hasActivePaidBookingForRequester(req.user._id);
+      if (alreadyUsed) {
+        return res.status(409).json({
+          error: 'First-booking free cloth welcome offer has already been used.',
+        });
+      }
+    }
+
     const booking = await db.createBooking({
       requesterId: String(paymentOrder.requesterId),
       cardHolderId: String(holder._id),
       hostel: paymentOrder.hostel || req.user.hostel,
       clothCount: count,
+      freeClothes: Number(paymentOrder.freeClothes || 0),
+      discountAmount: Number(paymentOrder.discountAmount || 0),
       baseAmount: Number(paymentOrder.baseAmount),
       customerFee: Number(paymentOrder.customerFee || 0),
       customerGst: Number(paymentOrder.customerGst || 0),

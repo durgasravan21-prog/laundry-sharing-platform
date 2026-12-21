@@ -90,12 +90,19 @@ async function validateBookingEligibility(requester, cardHolderId, clothCount) {
 router.post('/create-order', requireAuth, requirePasswordSet, requireServiceActive, async (req, res) => {
   try {
     const { cardHolderId, clothCount } = req.body || {};
-    const check = await validateBookingEligibility(req.user, cardHolderId, clothCount);
+    const [check, hasBooking] = await Promise.all([
+      validateBookingEligibility(req.user, cardHolderId, clothCount),
+      db.hasActivePaidBookingForRequester(req.user._id),
+    ]);
     if (!check.ok) {
       return res.status(check.status).json({ error: check.error });
     }
 
-    const pricing = calculateOrderPricing(check.count, check.settings);
+    const firstBookingOffer = !hasBooking;
+    const pricing = calculateOrderPricing(check.count, {
+      ...check.settings,
+      firstBookingOffer,
+    });
     const amount = pricing.totalAmount;
     const orderId = `ls_${String(check.holder._id).slice(-6)}_${Date.now()}`;
 
@@ -120,7 +127,7 @@ router.post('/create-order', requireAuth, requirePasswordSet, requireServiceActi
       customerName: req.user.name,
       customerEmail: req.user.email,
       customerPhone: req.user.mobileNumber,
-      orderNote: `LaundryShare ${check.count} clothes + fee/GST (${req.user.hostel})`,
+      orderNote: `LaundryShare ${check.count} clothes${pricing.freeClothes ? ' (1st Cloth Free)' : ''} (${req.user.hostel})`,
       orderSplits,
       orderTags: {
         requester_id: String(req.user._id),
@@ -138,6 +145,8 @@ router.post('/create-order', requireAuth, requirePasswordSet, requireServiceActi
       cardHolderId: String(check.holder._id),
       hostel: req.user.hostel,
       clothCount: check.count,
+      freeClothes: pricing.freeClothes,
+      discountAmount: pricing.discountAmount,
       baseAmount: pricing.baseAmount,
       customerFee: pricing.customerGatewayFee,
       customerGst: pricing.customerGstAmount,
@@ -188,6 +197,15 @@ router.post('/verify', requireAuth, requirePasswordSet, requireServiceActive, as
     }
     if (String(paymentOrder.requesterId) !== String(req.user._id) && !req.user.isAdmin) {
       return res.status(403).json({ error: 'Order belongs to another user.' });
+    }
+
+    if (Number(paymentOrder.freeClothes || 0) > 0) {
+      const alreadyUsed = await db.hasActivePaidBookingForRequester(req.user._id);
+      if (alreadyUsed) {
+        return res.status(409).json({
+          error: 'First-booking free cloth welcome offer has already been applied to another active booking.',
+        });
+      }
     }
 
     // Parallel Cashfree order & payments API calls
@@ -260,6 +278,8 @@ router.post('/verify', requireAuth, requirePasswordSet, requireServiceActive, as
         cardHolderId: String(paymentOrder.cardHolderId),
         hostel: paymentOrder.hostel || req.user.hostel,
         clothCount: Number(paymentOrder.clothCount),
+        freeClothes: Number(paymentOrder.freeClothes || 0),
+        discountAmount: Number(paymentOrder.discountAmount || 0),
         baseAmount: Number(paymentOrder.baseAmount),
         customerFee: Number(paymentOrder.customerFee || 0),
         customerGst: Number(paymentOrder.customerGst || 0),

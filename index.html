@@ -308,24 +308,31 @@
         };
       }
 
-      function calculateOrderPricing(clothCount) {
+      function calculateOrderPricing(clothCount, { applyFirstOffer = false } = {}) {
         const count = Number(clothCount || 0);
         const rates = getFeeRates();
-        const baseAmount = roundMoney(count * 10);
+        const freeClothes = applyFirstOffer && count >= 2 ? 1 : 0;
+        const billableClothes = Math.max(0, count - freeClothes);
+        const discountAmount = roundMoney(freeClothes * 10);
+
+        const baseAmount = roundMoney(billableClothes * 10);
         const customerGatewayFee = roundMoney(baseAmount * (rates.customerGatewayFeePercent / 100));
         const customerGstAmount = roundMoney(customerGatewayFee * (rates.gstPercent / 100));
         const customerTotalFee = roundMoney(customerGatewayFee + customerGstAmount);
         const totalAmount = roundMoney(baseAmount + customerTotalFee);
 
-        const grossCardHolderEarning = roundMoney(count * 8);
+        const grossCardHolderEarning = roundMoney(billableClothes * 8);
         const cardHolderOrderFee = roundMoney(grossCardHolderEarning * (rates.cardHolderFeePercent / 100));
         const cardHolderGstAmount = roundMoney(cardHolderOrderFee * (rates.gstPercent / 100));
         const cardHolderTotalFee = roundMoney(cardHolderOrderFee + cardHolderGstAmount);
         const cardHolderEarning = roundMoney(Math.max(0, grossCardHolderEarning - cardHolderTotalFee));
-        const platformFee = roundMoney(count * 2);
+        const platformFee = roundMoney(billableClothes * 2);
 
         return {
           clothCount: count,
+          freeClothes,
+          billableClothes,
+          discountAmount,
           baseAmount,
           customerGatewayFee,
           customerGstAmount,
@@ -914,6 +921,58 @@
         }
       }
 
+      function openWelcomeOfferModal() {
+        const user = state.user;
+        const targetView = user ? 'search' : 'register';
+        const ctaLabel = user ? 'Find Card Holders (1 Cloth Free)' : 'Claim 1 Cloth Free & Register';
+        openModal(`
+          <div class="surface-card max-w-md w-full p-6 shadow-2xl fade-in space-y-4 relative overflow-hidden">
+            <div class="flex items-start justify-between gap-2">
+              <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold">
+                <span>🎉 WELCOME OFFER • 1 CLOTH FREE</span>
+              </div>
+              <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
+            </div>
+            <div>
+              <h3 class="text-xl font-extrabold text-zinc-900 leading-snug">Pay Less &amp; Use More on Your First Booking!</h3>
+              <p class="text-sm text-zinc-600 mt-2 leading-relaxed">
+                Why keep your laundry card idle when you aren’t using it? Let it earn back something for you — that’s <strong class="text-zinc-900">LaundryShare</strong>!
+              </p>
+            </div>
+            <div class="p-3.5 rounded-xl bg-[#fdf2ee] border border-[#f5d5c8] space-y-1 text-xs text-zinc-800">
+              <div class="font-bold text-[#be4016]">First Booking Reward: Get 1 Cloth FREE (₹10 value)</div>
+              <div>Book <strong>2 or more clothes</strong> on your first order and pay wash charges for <strong>1 fewer cloth</strong> automatically at Cashfree checkout!</div>
+            </div>
+            <div class="flex flex-wrap justify-end gap-2 pt-1">
+              <button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">Maybe Later</button>
+              <button type="button" data-claim-welcome="${targetView}" class="btn-primary px-4 py-2 text-xs cursor-pointer">${ctaLabel}</button>
+            </div>
+          </div>
+        `);
+      }
+
+      function maybeOpenWelcomeOfferModal() {
+        try {
+          if (sessionStorage.getItem('ls_welcome_offer_seen')) return;
+          if (state.config.serviceActive === false) return;
+          if (['paymentFailed', 'notFound', 'login', 'register'].includes(state.activeView)) return;
+          const modalRoot = document.getElementById('modalRoot');
+          if (modalRoot && !modalRoot.classList.contains('hidden')) return;
+          const user = state.user;
+          const eligible =
+            !user ||
+            (!user.isAdmin &&
+              user.isFirstBookingEligible &&
+              user.isVerified &&
+              user.hasPassword &&
+              !user.needsAnnualUpdate &&
+              !user.isBanned);
+          if (!eligible) return;
+          sessionStorage.setItem('ls_welcome_offer_seen', '1');
+          openWelcomeOfferModal();
+        } catch {}
+      }
+
       async function bootstrap() {
         const initialPathView = getViewFromPathname(window.location.pathname);
         const cachedUser = state.token ? getCachedUser() : null;
@@ -957,6 +1016,8 @@
             state.activeView = 'paymentFailed';
             render();
           }
+        } else {
+          setTimeout(maybeOpenWelcomeOfferModal, 350);
         }
       }
 
@@ -1174,12 +1235,27 @@
                 </div>
 
                 <h1 class="text-4xl sm:text-[42px] font-extrabold text-zinc-900 leading-[1.1]">
-                  Share your hostel laundry card. Help peers &amp; earn.
+                  Why keep your laundry card idle? Let it earn back for you.
                 </h1>
 
                 <p class="text-base text-zinc-600 leading-relaxed max-w-xl">
-                  Book verified student card holders inside your exact hostel at <strong class="text-zinc-900">₹10 per cloth</strong>—or turn unused capacity on your 9-cloth laundry card into <strong class="text-zinc-900">₹8/cloth</strong> earnings on your two fixed deposit days.
+                  Why keep your laundry card idle when you&rsquo;re not using it? Let it earn back something for you &mdash; that&rsquo;s <strong class="text-zinc-900">LaundryShare</strong>! Book verified student card holders in your hostel at <strong class="text-zinc-900">₹10/cloth</strong>, or turn unused 9-cloth card capacity into <strong class="text-zinc-900">₹8/cloth</strong> earnings on your two deposit days.
                 </p>
+
+                <div class="p-4 rounded-2xl bg-gradient-to-r from-[#fdf2ee] via-[#fff7f4] to-[#f4fbf6] border border-[#f5d5c8] flex flex-col sm:flex-row sm:items-center justify-between gap-3 max-w-xl">
+                  <div class="space-y-0.5">
+                    <div class="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-[#be4016]">
+                      <i data-lucide="gift" class="w-3.5 h-3.5"></i>
+                      <span>Welcome Offer &bull; Pay Less, Use More</span>
+                    </div>
+                    <p class="text-sm font-bold text-zinc-900">
+                      Get <span class="text-[#c84b20]">1 Cloth FREE (&minus;₹10)</span> on your first booking (2+ clothes)!
+                    </p>
+                  </div>
+                  <button data-open-welcome="1" class="btn-primary px-4 py-2 text-xs shrink-0 cursor-pointer">
+                    View Offer
+                  </button>
+                </div>
 
                 <div class="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 text-xs text-amber-950 leading-relaxed">
                   <strong>Disclaimer:</strong> LaundryShare is an <strong>independent student-run platform and is NOT an official LPU app</strong> or affiliated with Lovely Professional University. It exists purely to help students who are not using their full laundry services help fellow hostel students and earn some pocket money.
@@ -1248,6 +1324,20 @@
                       <span class="text-zinc-700 font-semibold">Requester pays upfront</span>
                       <span class="font-extrabold text-zinc-900">₹${fmtInr(sim.totalAmount)}</span>
                     </div>
+                    ${(() => {
+                      const firstSim = calculateOrderPricing(count, { applyFirstOffer: true });
+                      if (firstSim.freeClothes > 0) {
+                        return `
+                    <div class="flex justify-between items-center pt-1.5 mt-1 border-t border-dashed border-[#f5d5c8] text-xs">
+                      <span class="font-bold text-[#be4016]">🎁 1st Booking Offer (1st cloth FREE)</span>
+                      <span class="font-extrabold text-[#1f6a48]">₹${fmtInr(firstSim.totalAmount)} <span class="text-[11px] font-semibold text-[#be4016]">(−₹${fmtInr(firstSim.discountAmount)} wash)</span></span>
+                    </div>`;
+                      }
+                      return `
+                    <div class="pt-1.5 mt-1 border-t border-dashed border-[#f5d5c8] text-[11px] font-semibold text-[#be4016]">
+                      🎁 Select 2+ clothes to preview your 1st-booking 1 Cloth FREE (−₹10) offer!
+                    </div>`;
+                    })()}
                     <div class="flex justify-between text-xs pt-1">
                       <span class="text-zinc-500">Card holder net payout (−${sim.rates.cardHolderFeePercent}% &amp; GST)</span>
                       <span class="font-bold text-emerald-700">₹${fmtInr(sim.cardHolderEarning)}</span>
@@ -1560,6 +1650,22 @@
             </div>
 
             ${
+              state.user && state.user.isFirstBookingEligible
+                ? `<div class="surface-card p-4 bg-gradient-to-r from-[#fdf2ee] via-[#fff7f4] to-[#f4fbf6] border-[#f5d5c8] flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                      <span class="w-9 h-9 rounded-xl bg-[#be4016] text-white inline-flex items-center justify-center shrink-0">
+                        <i data-lucide="gift" class="w-4 h-4"></i>
+                      </span>
+                      <div>
+                        <div class="text-xs font-extrabold uppercase tracking-wide text-[#be4016]">Welcome Offer Active &bull; Pay Less, Use More</div>
+                        <div class="text-sm font-bold text-zinc-900">Get <span class="text-[#c84b20]">1 Cloth FREE (&minus;₹10)</span> automatically on your first booking of 2+ clothes!</div>
+                      </div>
+                    </div>
+                  </div>`
+                : ''
+            }
+
+            ${
               state.paymentError
                 ? `<div class="mb-5 p-4 rounded-xl bg-red-50 border border-red-200 flex items-start justify-between gap-3">
                     <div class="text-sm text-red-800"><strong>Payment Error:</strong> ${esc(state.paymentError)}</div>
@@ -1577,8 +1683,10 @@
                 : `<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     ${available
                       .map((h, idx) => {
-                        const count = Math.min(state.selectedClothes[h._id] || Math.min(3, h.remainingSlots), h.remainingSlots);
-                        const pricing = calculateOrderPricing(count);
+                        const offerEligible = Boolean(currentUser && currentUser.isFirstBookingEligible);
+                        const defaultCount = offerEligible && h.remainingSlots >= 2 ? 2 : Math.min(3, h.remainingSlots);
+                        const count = Math.min(state.selectedClothes[h._id] || defaultCount, h.remainingSlots);
+                        const pricing = calculateOrderPricing(count, { applyFirstOffer: offerEligible });
                         const isPaying = state.payingHolderId === h._id;
                         return `
                           <div class="surface-card p-5 flex flex-col justify-between">
@@ -1613,14 +1721,20 @@
                                   <label class="block text-xs font-semibold text-zinc-700 mb-1">Clothes (1–${h.remainingSlots})</label>
                                   <select data-cloth-select="${h._id}" class="px-3 py-1.5 rounded-lg border border-[#e6e4df] text-sm bg-white font-semibold tabular-nums">
                                     ${Array.from({ length: h.remainingSlots }, (_, i) => i + 1)
-                                      .map((n) => `<option value="${n}" ${n === count ? 'selected' : ''}>${n} cloth${n > 1 ? 'es' : ''}</option>`)
+                                      .map((n) => `<option value="${n}" ${n === count ? 'selected' : ''}>${n} cloth${n > 1 ? 'es' : ''}${offerEligible && n >= 2 ? ' (1st FREE)' : ''}</option>`)
                                       .join('')}
                                   </select>
                                 </div>
                                 <div class="text-right tabular-nums">
+                                  ${
+                                    pricing.freeClothes > 0
+                                      ? `<div class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#fdf2ee] border border-[#f5d5c8] text-[#be4016] text-[11px] font-bold mb-1">🎁 1st Cloth FREE (−₹${fmtInr(pricing.discountAmount)})</div>`
+                                      : ''
+                                  }
                                   <div class="text-xs text-zinc-500">Total Payable</div>
                                   <div class="text-2xl font-extrabold text-zinc-900">₹${fmtInr(pricing.totalAmount)}</div>
-                                  <div class="text-[11px] text-zinc-500">Wash ₹${fmtInr(pricing.baseAmount)} + Fee/GST ₹${fmtInr(pricing.customerTotalFee)}</div>
+                                  <div class="text-[11px] text-zinc-500">${pricing.freeClothes > 0 ? `<span class="line-through text-zinc-400 mr-1">₹${fmtInr(count * 10)}</span>` : ''}Wash ₹${fmtInr(pricing.baseAmount)} + Fee/GST ₹${fmtInr(pricing.customerTotalFee)}</div>
+                                  ${offerEligible && count === 1 && h.remainingSlots >= 2 ? `<div class="text-[11px] font-semibold text-[#be4016] mt-0.5">Pick 2+ clothes for 1 Cloth FREE!</div>` : ''}
                                 </div>
                               </div>
                               <button data-book-holder="${h._id}" ${isPaying ? 'disabled' : ''} class="btn-primary w-full py-2.5 text-sm cursor-pointer">
@@ -1755,7 +1869,8 @@
                               <div>
                                 <div class="flex flex-wrap items-center gap-2">
                                   <span class="font-display font-extrabold text-base text-zinc-900 tabular-nums">${b.clothCount} Cloth${b.clothCount > 1 ? 'es' : ''} — ₹${fmtInr(b.totalAmount)}</span>
-                                  ${(b.customerFee || b.customerGst) ? `<span class="text-[11px] text-zinc-500 tabular-nums">(Wash ₹${fmtInr(b.baseAmount || b.clothCount * 10)} + Fee/GST ₹${fmtInr((b.customerFee || 0) + (b.customerGst || 0))})</span>` : ''}
+                                  ${b.freeClothes > 0 ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#fdf2ee] text-[#be4016] border border-[#f5d5c8]">🎁 ${b.freeClothes} Cloth FREE (−₹${fmtInr(b.discountAmount || b.freeClothes * 10)})</span>` : ''}
+                                  ${(b.customerFee || b.customerGst) ? `<span class="text-[11px] text-zinc-500 tabular-nums">(Wash ₹${fmtInr(b.baseAmount !== undefined ? b.baseAmount : (b.clothCount - (b.freeClothes || 0)) * 10)} + Fee/GST ₹${fmtInr((b.customerFee || 0) + (b.customerGst || 0))})</span>` : ''}
                                   <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold border ${meta.bg} ${meta.border} ${meta.text}">${meta.label}</span>
                                   ${b.isOverdue ? `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800">OVERDUE</span>` : ''}
                                 </div>
@@ -1977,7 +2092,8 @@
                               <div>
                                 <div class="flex flex-wrap items-center gap-2">
                                   <span class="font-bold text-zinc-900 tabular-nums">${b.clothCount} Cloth${b.clothCount > 1 ? 'es' : ''} — You Earn ₹${fmtInr(netEarn)}</span>
-                                  ${chFeeSum > 0 ? `<span class="text-[11px] text-zinc-500 tabular-nums">(Gross ₹${fmtInr(b.grossCardHolderEarning || b.clothCount * 8)} − Fee/GST ₹${fmtInr(chFeeSum)})</span>` : ''}
+                                  ${b.freeClothes > 0 ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#fdf2ee] text-[#be4016] border border-[#f5d5c8]">🎁 1st Booking (${b.freeClothes} free)</span>` : ''}
+                                  ${chFeeSum > 0 ? `<span class="text-[11px] text-zinc-500 tabular-nums">(Gross ₹${fmtInr(b.grossCardHolderEarning !== undefined ? b.grossCardHolderEarning : (b.clothCount - (b.freeClothes || 0)) * 8)} − Fee/GST ₹${fmtInr(chFeeSum)})</span>` : ''}
                                   <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold border ${meta.bg} ${meta.border} ${meta.text}">${meta.label}</span>
                                   ${b.isOverdue ? `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800">OVERDUE</span>` : ''}
                                 </div>
@@ -3310,6 +3426,25 @@
         if (btn.dataset.homeSim) {
           state.homeSimClothes = Number(btn.dataset.homeSim);
           render();
+          return;
+        }
+
+        if (btn.dataset.openWelcome) {
+          openWelcomeOfferModal();
+          return;
+        }
+
+        if (btn.dataset.claimWelcome) {
+          closeModal();
+          stopSelfieCamera();
+          state.activeView = resolveViewForState(btn.dataset.claimWelcome, state.user);
+          syncUrlForView(state.activeView);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          if (state.user && !['home', 'login', 'register'].includes(state.activeView)) {
+            await refreshActiveViewData();
+          } else {
+            render();
+          }
           return;
         }
 

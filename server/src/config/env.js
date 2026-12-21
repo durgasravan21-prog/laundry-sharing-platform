@@ -141,22 +141,30 @@ export function calculateOrderPricing(clothCount, settings = {}) {
   const gstPct =
     settings.gstPercent !== undefined ? Number(settings.gstPercent) : DEFAULT_FEE_SETTINGS.gstPercent;
 
-  const baseAmount = roundMoney(count * 10);
+  const freeClothes =
+    settings.firstBookingOffer && count >= 2 ? 1 : Math.min(count, Math.max(0, Number(settings.freeClothes || 0)));
+  const billableClothes = Math.max(0, count - freeClothes);
+  const discountAmount = roundMoney(freeClothes * 10);
+
+  const baseAmount = roundMoney(billableClothes * 10);
   const customerGatewayFee = roundMoney(baseAmount * (custPct / 100));
   const customerGstAmount = roundMoney(customerGatewayFee * (gstPct / 100));
   const customerTotalFee = roundMoney(customerGatewayFee + customerGstAmount);
   const totalAmount = roundMoney(baseAmount + customerTotalFee);
 
-  const grossCardHolderEarning = roundMoney(count * 8);
+  const grossCardHolderEarning = roundMoney(billableClothes * 8);
   const cardHolderOrderFee = roundMoney(grossCardHolderEarning * (chPct / 100));
   const cardHolderGstAmount = roundMoney(cardHolderOrderFee * (gstPct / 100));
   const cardHolderTotalFee = roundMoney(cardHolderOrderFee + cardHolderGstAmount);
   const cardHolderEarning = roundMoney(Math.max(0, grossCardHolderEarning - cardHolderTotalFee));
 
-  const platformFee = roundMoney(count * 2);
+  const platformFee = roundMoney(billableClothes * 2);
 
   return {
     clothCount: count,
+    freeClothes,
+    billableClothes,
+    discountAmount,
     baseAmount,
     customerGatewayFee,
     customerGstAmount,

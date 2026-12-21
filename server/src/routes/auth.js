@@ -22,10 +22,14 @@ import { sendOnboardingEmail } from '../services/notify.js';
 const router = express.Router();
 
 async function buildAuthUserPayload(user) {
-  const feedback = await db.findFeedbackByUserId(user._id);
+  const [feedback, hasBooking] = await Promise.all([
+    db.findFeedbackByUserId(user._id),
+    db.hasActivePaidBookingForRequester(user._id),
+  ]);
   return {
     ...sanitizeUser(user, { includeMobile: true, includeUpi: true, includeSensitiveProfile: true }),
     hasSubmittedFeedback: Boolean(feedback),
+    isFirstBookingEligible: !hasBooking,
   };
 }
 

@@ -79,6 +79,8 @@ function shapeBookingForViewer(booking, requester, cardHolder, viewer) {
     cardHolderId: String(booking.cardHolderId),
     hostel: booking.hostel,
     clothCount: booking.clothCount,
+    freeClothes: Number(booking.freeClothes || 0),
+    discountAmount: Number(booking.discountAmount || 0),
     baseAmount: booking.baseAmount,
     customerFee: booking.customerFee,
     customerGst: booking.customerGst,

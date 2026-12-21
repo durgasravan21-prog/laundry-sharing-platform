@@ -465,6 +465,23 @@ export const db = {
     return clonePlain(memBookings[idx]);
   },
 
+  async hasActivePaidBookingForRequester(requesterId) {
+    const rid = String(requesterId || '');
+    if (!rid) return false;
+    if (usingMongo) {
+      return Boolean(
+        await BookingModel.exists({
+          requesterId: rid,
+          status: { $ne: 'cancelled' },
+          paymentStatus: 'PAID',
+        })
+      );
+    }
+    return memBookings.some(
+      (b) => String(b.requesterId) === rid && b.status !== 'cancelled' && b.paymentStatus === 'PAID'
+    );
+  },
+
   async countBookings() {
     if (usingMongo) {
       return BookingModel.countDocuments();
