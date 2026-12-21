@@ -8,7 +8,45 @@ let cachedGmailTransport = null;
 let cachedGmailCredKey = '';
 
 const SERVICE_SENDER_EMAIL = 'laundryshareservice@gmail.com';
-const SITE_URL = env.clientUrl || 'https://laundry-sharing-platform.onrender.com';
+const SITE_URL =
+  env.clientUrl && !env.clientUrl.includes('vercel.app')
+    ? env.clientUrl.replace(/\/$/, '')
+    : 'https://laundry-sharing-platform.onrender.com';
+
+function isResendCustomDomain() {
+  const addr = String(env.notifyFromEmail || '').trim().toLowerCase();
+  return Boolean(addr && addr.includes('@') && !addr.endsWith('@resend.dev') && !addr.endsWith('@gmail.com'));
+}
+
+export function getMailStatus() {
+  const hasAppsScriptBridge = Boolean(env.gmailAppsScriptUrl && env.gmailAppsScriptUrl.startsWith('https://'));
+  const hasBrevoKey = Boolean(env.brevoApiKey);
+  const hasResendKey = Boolean(env.resendApiKey);
+  const resendCustomDomain = isResendCustomDomain();
+  const hasGmailAppPassword = Boolean(env.gmailAppPassword);
+
+  const canSendToClientsViaHttps = hasAppsScriptBridge || hasBrevoKey || (hasResendKey && resendCustomDomain);
+  let activeProvider = 'none';
+  if (hasAppsScriptBridge) activeProvider = 'gmail_apps_script_https';
+  else if (hasBrevoKey) activeProvider = 'brevo_https';
+  else if (hasResendKey && resendCustomDomain) activeProvider = 'resend_domain_https';
+  else if (hasGmailAppPassword && !env.isRender) activeProvider = 'gmail_smtp';
+  else if (hasResendKey) activeProvider = 'resend_admin_only_sandbox';
+
+  return {
+    canSendToClientsViaHttps,
+    activeProvider,
+    isRender: env.isRender,
+    blockedSmtpLikely: env.isRender && !canSendToClientsViaHttps,
+    hasAppsScriptBridge,
+    hasBrevoKey,
+    hasResendKey,
+    resendCustomDomain,
+    hasGmailAppPassword,
+    senderEmail: env.gmailUser || SERVICE_SENDER_EMAIL,
+    siteUrl: SITE_URL,
+  };
+}
 
 function getGmailTransport() {
   if (!env.gmailAppPassword) return null;
@@ -19,6 +57,10 @@ function getGmailTransport() {
       host: 'smtp.gmail.com',
       port: 465,
       secure: true,
+      family: 4,
+      connectionTimeout: 6000,
+      greetingTimeout: 6000,
+      socketTimeout: 10000,
       auth: {
         user,
         pass: env.gmailAppPassword,
@@ -46,11 +88,125 @@ function escHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+async function sendViaAppsScript({ to, subject, html }) {
+  if (!env.gmailAppsScriptUrl || !env.gmailAppsScriptUrl.startsWith('https://')) return null;
+  try {
+    const resp = await fetch(env.gmailAppsScriptUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        secret: env.gmailAppsScriptSecret || '',
+        to,
+        subject,
+        html,
+        senderName: 'LaundryShare Service',
+        replyTo: SERVICE_SENDER_EMAIL,
+      }),
+      redirect: 'follow',
+      signal: AbortSignal.timeout(12000),
+    });
+    const text = await resp.text();
+    let data = {};
+    try {
+      data = JSON.parse(text);
+    } catch {}
+    if (resp.ok && data.ok !== false) {
+      return { sent: true, provider: 'gmail_apps_script', id: data.id || '' };
+    }
+    const reason = data.error || `Apps Script relay HTTP ${resp.status}`;
+    console.error('[MAIL/APPS_SCRIPT] Send failed:', reason);
+    return { sent: false, reason };
+  } catch (err) {
+    console.error('[MAIL/APPS_SCRIPT] Send failed:', err.message);
+    return { sent: false, reason: err.message };
+  }
+}
+
+async function sendViaBrevo({ to, subject, html }) {
+  if (!env.brevoApiKey) return null;
+  try {
+    const senderEmail = env.gmailUser || SERVICE_SENDER_EMAIL;
+    const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'api-key': env.brevoApiKey,
+      },
+      body: JSON.stringify({
+        sender: { name: 'LaundryShare Service', email: senderEmail },
+        to: [{ email: to }],
+        replyTo: { email: SERVICE_SENDER_EMAIL, name: 'LaundryShare Service' },
+        subject,
+        htmlContent: html,
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok) {
+      return { sent: true, provider: 'brevo', id: data.messageId || '' };
+    }
+    const reason = data.message || `Brevo HTTP ${resp.status}`;
+    console.error('[MAIL/BREVO] Send failed:', reason);
+    return { sent: false, reason };
+  } catch (err) {
+    console.error('[MAIL/BREVO] Send failed:', err.message);
+    return { sent: false, reason: err.message };
+  }
+}
+
 async function sendServiceEmail({ to, subject, html }) {
   const cleanTo = String(to || '').trim();
   if (!cleanTo) return { sent: false, reason: 'Missing recipient email' };
 
-  // 1. Primary: Gmail SMTP from laundryshareservice@gmail.com
+  const failures = [];
+
+  // 1. HTTPS Google Apps Script Gmail Bridge (sends from laundryshareservice@gmail.com over port 443; works on Render Free Tier)
+  if (env.gmailAppsScriptUrl) {
+    const asRes = await sendViaAppsScript({ to: cleanTo, subject, html });
+    if (asRes?.sent) {
+      console.log(`[MAIL] Sent (gmail_apps_script) -> ${cleanTo}`);
+      return asRes;
+    }
+    if (asRes?.reason) failures.push(`AppsScript: ${asRes.reason}`);
+  }
+
+  // 2. HTTPS Brevo REST API (works on Render Free Tier over port 443 without custom domain)
+  if (env.brevoApiKey) {
+    const brevoRes = await sendViaBrevo({ to: cleanTo, subject, html });
+    if (brevoRes?.sent) {
+      console.log(`[MAIL] Sent (brevo) -> ${cleanTo}`);
+      return brevoRes;
+    }
+    if (brevoRes?.reason) failures.push(`Brevo: ${brevoRes.reason}`);
+  }
+
+  // 3. Resend HTTPS API (works for all recipients if custom domain is verified, or for owner/admin email in sandbox)
+  const resend = getResendClient();
+  const customDomain = isResendCustomDomain();
+  const isOwnerRecipient = cleanTo.toLowerCase() === SERVICE_SENDER_EMAIL;
+  if (resend && (customDomain || isOwnerRecipient)) {
+    const effectiveFrom = customDomain
+      ? `"LaundryShare Service" <${env.notifyFromEmail}>`
+      : 'LaundryShare Service <onboarding@resend.dev>';
+    try {
+      const result = await resend.emails.send({
+        from: effectiveFrom,
+        replyTo: SERVICE_SENDER_EMAIL,
+        to: cleanTo,
+        subject,
+        html,
+      });
+      if (!result?.error) {
+        console.log(`[MAIL] Sent (resend) -> ${cleanTo}`);
+        return { sent: true, provider: 'resend', id: result?.data?.id || '' };
+      }
+      failures.push(`Resend: ${result.error.message || 'Send error'}`);
+    } catch (err) {
+      failures.push(`Resend: ${err.message}`);
+    }
+  }
+
+  // 4. Gmail SMTP fallback (works locally or on paid instances; Render Free Tier blocks ports 25/465/587)
   const gmail = getGmailTransport();
   if (gmail) {
     try {
@@ -61,44 +217,42 @@ async function sendServiceEmail({ to, subject, html }) {
         subject,
         html,
       });
+      console.log(`[MAIL] Sent (gmail_smtp) -> ${cleanTo}`);
       return { sent: true, provider: 'gmail', id: info?.messageId || '' };
     } catch (err) {
       console.error('[MAIL/GMAIL] Send failed:', err.message);
-      // Fall through to Resend only if recipient is eligible
+      failures.push(`GmailSMTP: ${err.message}`);
     }
   }
 
-  // 2. Fallback: Resend (only works for external recipients if NOT onboarding@resend.dev, or if recipient is owner email)
-  const resend = getResendClient();
-  if (!resend) {
-    return { sent: false, reason: 'Configure GMAIL_APP_PASSWORD for laundryshareservice@gmail.com' };
-  }
+  const reason =
+    failures.length > 0
+      ? failures.join(' | ')
+      : 'Render Free Tier blocks SMTP ports 465/587 and Resend onboarding@resend.dev cannot send to students without a verified domain. Configure GMAIL_APPS_SCRIPT_URL or BREVO_API_KEY (HTTPS port 443).';
+  console.error(`[MAIL] Failed -> ${cleanTo} (${subject}): ${reason}`);
+  return { sent: false, reason };
+}
 
-  const fromAddr = env.notifyFromEmail || 'onboarding@resend.dev';
-  const usingSandbox = fromAddr.toLowerCase().endsWith('@resend.dev') || fromAddr.toLowerCase() === SERVICE_SENDER_EMAIL;
-  const effectiveFrom = fromAddr.toLowerCase() === SERVICE_SENDER_EMAIL ? 'onboarding@resend.dev' : fromAddr;
-  if (usingSandbox && cleanTo.toLowerCase() !== SERVICE_SENDER_EMAIL) {
-    return {
-      sent: false,
-      reason: 'GMAIL_APP_PASSWORD required to send from laundryshareservice@gmail.com to students.',
-    };
-  }
-
-  try {
-    const result = await resend.emails.send({
-      from: effectiveFrom,
-      replyTo: SERVICE_SENDER_EMAIL,
-      to: cleanTo,
-      subject,
-      html,
-    });
-    if (result?.error) {
-      return { sent: false, reason: result.error.message || 'Resend send failed' };
-    }
-    return { sent: true, provider: 'resend', id: result?.data?.id || '' };
-  } catch (err) {
-    return { sent: false, reason: err.message };
-  }
+export async function sendTestEmail({ to, requestedBy }) {
+  const recipient = String(to || env.notifyToEmail || SERVICE_SENDER_EMAIL).trim();
+  const status = getMailStatus();
+  const html = `
+    <div style="font-family:Inter,Arial,sans-serif;max-width:540px;margin:0 auto;padding:20px;border:1px solid #d4d4d8;border-radius:14px;">
+      <div style="font-size:11px;font-weight:700;color:#d94e1f;text-transform:uppercase;margin-bottom:8px;">LaundryShare Mail Diagnostics</div>
+      <h2 style="margin:0 0 10px;font-size:18px;">Test Email Delivered</h2>
+      <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">
+        This test email confirms LaundryShare can reach <strong>${escHtml(recipient)}</strong>.
+      </p>
+      <p style="margin:0;color:#71717a;font-size:12px;">
+        Triggered by: ${escHtml(requestedBy || 'Admin')} &bull; Provider status: ${escHtml(status.activeProvider)}
+      </p>
+    </div>
+  `;
+  return sendServiceEmail({
+    to: recipient,
+    subject: 'LaundryShare Mail Delivery Test',
+    html,
+  });
 }
 
 function renderKvRow(label, valueHtml) {

@@ -11,7 +11,13 @@ import {
 import { db } from '../db/store.js';
 import { requireAdmin, requireAuth, sanitizeUser } from '../middleware/auth.js';
 import { isCashfreeConfigured, refundCashfreeOrder } from '../services/cashfree.js';
-import { sendVerificationApprovedEmail, sendVerificationRejectedEmail } from '../services/notify.js';
+import {
+  getMailStatus,
+  sendOnboardingEmail,
+  sendTestEmail,
+  sendVerificationApprovedEmail,
+  sendVerificationRejectedEmail,
+} from '../services/notify.js';
 import { formatBookingForViewer, formatBookingsForViewer } from '../services/slots.js';
 
 const router = express.Router();
@@ -107,6 +113,7 @@ router.get('/dashboard', async (req, res) => {
       tickets: enrichedTickets,
       feedbacks: enrichedFeedbacks,
       feedbackMeta: { total: feedbackTotal, averageRating },
+      mailStatus: getMailStatus(),
     });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to load admin dashboard.' });
@@ -673,6 +680,61 @@ router.get('/feedbacks', async (_req, res) => {
     return res.json({ feedbacks, total, averageRating });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to load student feedbacks.' });
+  }
+});
+
+router.post('/mail-test', async (req, res) => {
+  try {
+    const targetEmail = String(req.body?.to || '').trim();
+    const result = await sendTestEmail({
+      to: targetEmail || undefined,
+      requestedBy: req.user?.email || 'Admin',
+    });
+    return res.json({
+      ...result,
+      mailStatus: getMailStatus(),
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Mail test failed.' });
+  }
+});
+
+router.post('/mail-onboarding-all', async (_req, res) => {
+  try {
+    const students = await db.listUsers({ isAdmin: false }, 'email name hostel isCardHolder depositDays');
+    let sentCount = 0;
+    let failedCount = 0;
+    let sampleReason = '';
+    for (let i = 0; i < students.length; i += 4) {
+      const batch = students.slice(i, i + 4);
+      const outcomes = await Promise.all(
+        batch.map((u) =>
+          sendOnboardingEmail({
+            email: u.email,
+            name: u.name,
+            hostel: u.hostel,
+            isCardHolder: u.isCardHolder,
+            depositDays: u.depositDays,
+          })
+        )
+      );
+      for (const o of outcomes) {
+        if (o?.sent) sentCount += 1;
+        else {
+          failedCount += 1;
+          if (!sampleReason && o?.reason) sampleReason = o.reason;
+        }
+      }
+    }
+    return res.json({
+      total: students.length,
+      sentCount,
+      failedCount,
+      sampleReason,
+      mailStatus: getMailStatus(),
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to send onboarding emails.' });
   }
 });
 

@@ -696,6 +696,7 @@
         state.adminTickets = dash.tickets || [];
         state.adminFeedbacks = dash.feedbacks || [];
         state.adminFeedbackMeta = dash.feedbackMeta || { total: 0, averageRating: 0 };
+        state.adminMailStatus = dash.mailStatus || null;
         state.adminLedger = dash.ledger || { totalClothes: 0, platformFees: 0, holderPayouts: 0, pendingPayoutsAmount: 0, paidOutAmount: 0, gatewayFeesCollected: 0 };
         if (dash.settings) {
           state.config.serviceActive = dash.settings.serviceActive !== false;
@@ -1108,6 +1109,27 @@
           });
 
           if (result && result.error) {
+            // Check server order status once in case UPI completed right before modal closed
+            try {
+              const verifiedRes = await api('/api/payment/cashfree/verify', {
+                method: 'POST',
+                body: JSON.stringify({ orderId: createdOrder.orderId }),
+              });
+              if (verifiedRes?.booking) {
+                sessionStorage.removeItem('ls_pending_cf');
+                state.payingHolderId = '';
+                state.paymentError = '';
+                state.failedPayment = null;
+                showToast(`Paid ₹${fmtInr(verifiedRes.booking.totalAmount || createdOrder.amount)} via Cashfree! Order confirmed.`);
+                state.activeView = 'requester';
+                syncUrlForView('requester', { replace: true });
+                await refreshActiveViewData();
+                if (state.user && !state.user.hasSubmittedFeedback && !state.feedbackPromptDismissed) {
+                  openFeedbackModal();
+                }
+                return;
+              }
+            } catch {}
             const rawMsg = result.error.message || 'Cashfree checkout was cancelled or failed.';
             sessionStorage.removeItem('ls_pending_cf');
             state.payingHolderId = '';
@@ -2251,8 +2273,42 @@
           const active = state.config.serviceActive !== false;
           const rates = getFeeRates();
           const preview4 = calculateOrderPricing(4);
+          const ms = state.adminMailStatus || {};
+          const mailOk = Boolean(ms.canSendToClientsViaHttps || (ms.hasGmailAppPassword && !ms.isRender));
           bodyHtml = `
             <div class="space-y-4">
+              <!-- Email Delivery & Cashfree Diagnostics -->
+              <div class="surface-card p-5 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div class="flex items-center gap-2">
+                      <h3 class="text-base font-bold text-zinc-900">Email Delivery &amp; Cashfree Status</h3>
+                      <span class="px-2.5 py-0.5 rounded-full text-xs font-bold border ${
+                        mailOk ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-800'
+                      }">${mailOk ? 'CLIENT EMAILS ACTIVE' : 'ACTION NEEDED FOR CLIENT MAILS'}</span>
+                    </div>
+                    <p class="text-xs text-zinc-500 mt-0.5">
+                      Cashfree: <strong>${esc(state.config.cashfreeMode || 'sandbox')}</strong> (${state.config.cashfreeConfigured ? 'configured' : 'missing keys'}) &bull; Mail Provider: <span class="font-mono text-zinc-800">${esc(ms.activeProvider || 'checking')}</span>
+                    </p>
+                  </div>
+                  <div class="flex flex-wrap gap-2">
+                    <button data-action="admin-test-mail" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Send Test Mail</button>
+                    <button data-action="admin-resend-onboarding" class="btn-primary px-3 py-1.5 text-xs cursor-pointer">Send Welcome Mail to All Students</button>
+                  </div>
+                </div>
+                ${
+                  ms.blockedSmtpLikely
+                    ? `<div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-2 leading-relaxed">
+                        <div><strong>Why client emails failed on Render Free Tier:</strong> Render Free blocks outbound SMTP ports (465/587), so Gmail App Password times out, while Resend's <span class="font-mono">onboarding@resend.dev</span> only delivers to <span class="font-mono">laundryshareservice@gmail.com</span>.</div>
+                        <div class="flex flex-wrap items-center gap-2">
+                          <span>Fix for <strong>₹0</strong> (sends from <span class="font-mono">laundryshareservice@gmail.com</span> over HTTPS 443): deploy the 10-line Google Apps Script under your Gmail and set <span class="font-mono">GMAIL_APPS_SCRIPT_URL</span> on Render (or set <span class="font-mono">BREVO_API_KEY</span>).</span>
+                          <button type="button" data-action="copy-apps-script" class="btn-secondary px-2.5 py-1 text-[11px] cursor-pointer">Copy Apps Script Code</button>
+                        </div>
+                      </div>`
+                    : ''
+                }
+              </div>
+
               <!-- Service On/Off Toggle -->
               <div class="surface-card p-5 space-y-3">
                 <div class="flex flex-wrap items-center justify-between gap-3">
@@ -2581,8 +2637,13 @@
             </div>
             <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
               ${
+                fp.orderId && state.user
+                  ? `<button data-action="recheck-failed-payment" class="btn-primary px-5 py-2.5 text-sm cursor-pointer">Re-check Order Status</button>`
+                  : ''
+              }
+              ${
                 fp.cardHolderId && state.user
-                  ? `<button data-action="retry-failed-payment" class="btn-primary px-5 py-2.5 text-sm cursor-pointer">Retry Payment via Cashfree</button>`
+                  ? `<button data-action="retry-failed-payment" class="${fp.orderId ? 'btn-secondary' : 'btn-primary'} px-5 py-2.5 text-sm cursor-pointer">Retry Payment via Cashfree</button>`
                   : ''
               }
               <button data-nav="${state.user ? 'search' : 'login'}" class="btn-secondary px-4 py-2.5 text-sm cursor-pointer">${state.user ? 'Find Card Holders' : 'Sign In'}</button>
@@ -3530,6 +3591,13 @@
           return;
         }
 
+        if (btn.dataset.action === 'recheck-failed-payment') {
+          if (state.failedPayment?.orderId) {
+            await verifyAndFinalizeOrder(state.failedPayment.orderId, state.failedPayment);
+          }
+          return;
+        }
+
         if (btn.dataset.action === 'retry-failed-payment') {
           if (state.failedPayment?.cardHolderId) {
             await handleCashfreeCheckout(state.failedPayment.cardHolderId, state.failedPayment.clothCount || 1);
@@ -3537,6 +3605,46 @@
             state.activeView = 'search';
             render();
           }
+          return;
+        }
+
+        if (btn.dataset.action === 'admin-test-mail') {
+          try {
+            showToast('Testing email delivery...');
+            const res = await api('/api/admin/mail-test', { method: 'POST', body: JSON.stringify({}) });
+            state.adminMailStatus = res.mailStatus || state.adminMailStatus;
+            if (res.sent) {
+              showToast(`Test mail sent via ${res.provider}!`);
+            } else {
+              showToast(res.reason || 'Test mail failed.', 'error');
+            }
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (btn.dataset.action === 'admin-resend-onboarding') {
+          try {
+            showToast('Sending onboarding mails to students...');
+            const res = await api('/api/admin/mail-onboarding-all', { method: 'POST', body: JSON.stringify({}) });
+            state.adminMailStatus = res.mailStatus || state.adminMailStatus;
+            if (res.sentCount > 0 && res.failedCount === 0) {
+              showToast(`Sent welcome email to all ${res.sentCount} students!`);
+            } else {
+              showToast(`Sent ${res.sentCount}/${res.total} (${res.failedCount} failed${res.sampleReason ? ': ' + res.sampleReason : ''})`, res.sentCount > 0 ? 'info' : 'error');
+            }
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (btn.dataset.action === 'copy-apps-script') {
+          const scriptCode = `function doPost(e) {\n  var p = JSON.parse(e.postData.contents || '{}');\n  if (!p.to || !p.subject || !p.html) return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'Missing fields' }));\n  GmailApp.sendEmail(p.to, p.subject, '', { htmlBody: p.html, name: p.senderName || 'LaundryShare Service', replyTo: p.replyTo || 'laundryshareservice@gmail.com' });\n  return ContentService.createTextOutput(JSON.stringify({ ok: true }));\n}`;
+          navigator.clipboard?.writeText(scriptCode).then(() => showToast('Google Apps Script code copied!')).catch(() => showToast('Copy failed — please check permissions.', 'error'));
           return;
         }
 
@@ -3578,7 +3686,9 @@
           const holderId = btn.dataset.bookHolder;
           const holder = state.cardHolders.find((h) => h._id === holderId);
           if (!holder) return;
-          const count = Math.min(state.selectedClothes[holderId] || Math.min(3, holder.remainingSlots), holder.remainingSlots);
+          const offerEligible = Boolean(state.user && state.user.isFirstBookingEligible);
+          const defaultCount = offerEligible && holder.remainingSlots >= 2 ? 2 : Math.min(3, holder.remainingSlots);
+          const count = Math.min(state.selectedClothes[holderId] || defaultCount, holder.remainingSlots);
           await handleCashfreeCheckout(holderId, count);
           return;
         }

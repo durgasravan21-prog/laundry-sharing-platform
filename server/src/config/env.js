@@ -64,10 +64,14 @@ export const env = {
   firebaseAuthDomain: (process.env.FIREBASE_AUTH_DOMAIN || '').trim(),
   firebaseAppId: (process.env.FIREBASE_APP_ID || '').trim(),
   resendApiKey: (process.env.RESEND_API_KEY || '').trim(),
+  brevoApiKey: (process.env.BREVO_API_KEY || '').trim(),
+  gmailAppsScriptUrl: (process.env.GMAIL_APPS_SCRIPT_URL || '').trim(),
+  gmailAppsScriptSecret: (process.env.GMAIL_APPS_SCRIPT_SECRET || '').trim(),
   gmailUser: (process.env.GMAIL_USER || 'laundryshareservice@gmail.com').trim(),
   gmailAppPassword: (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '').trim(),
   notifyFromEmail: (process.env.NOTIFY_FROM_EMAIL || 'laundryshareservice@gmail.com').trim(),
   notifyToEmail: (process.env.NOTIFY_TO_EMAIL || 'laundryshareservice@gmail.com').trim(),
+  isRender: Boolean(process.env.RENDER || process.env.RENDER_SERVICE_ID),
 };
 
 export function isValidUpiId(upi) {
