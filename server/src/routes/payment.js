@@ -71,6 +71,12 @@ async function validateBookingEligibility(requester, cardHolderId, clothCount) {
       error: `This card holder only deposits on ${holder.depositDays.join(', ')} (today is ${todayWeekdayIST} IST).`,
     };
   }
+  if (holder.selfClothesDate !== todayIST) {
+    return {
+      status: 400,
+      error: 'This card holder has not uploaded/confirmed today\'s cloth count yet (auto-paused to avoid misunderstanding).',
+    };
+  }
 
   const bookedByOthersToday = todayBookings
     .filter((b) => b.status !== 'cancelled')

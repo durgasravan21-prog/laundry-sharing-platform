@@ -24,9 +24,23 @@ router.get('/me', requireAuth, async (req, res) => {
       db.hasActivePaidBookingForRequester(String(req.user._id)),
     ]);
 
+    let currentUser = req.user;
+    if (
+      currentUser.isCardHolder &&
+      currentUser.isAvailable &&
+      (!slotStats.isDepositDayToday || !slotStats.uploadedToday)
+    ) {
+      const resetUser = await db.updateUserById(currentUser._id, { isAvailable: false });
+      if (resetUser) {
+        currentUser = resetUser;
+      } else {
+        currentUser = { ...currentUser, isAvailable: false };
+      }
+    }
+
     return res.json({
       user: {
-        ...sanitizeUser(req.user, {
+        ...sanitizeUser(currentUser, {
           includeMobile: true,
           includeSensitiveProfile: true,
           includeUpi: true,
@@ -210,16 +224,9 @@ router.patch('/:id', requireAuth, requirePasswordSet, async (req, res) => {
 
     const patch = {};
     const todayIST = getTodayIST();
-
-    if (typeof body.isAvailable === 'boolean') {
-      if (!target.isCardHolder) {
-        return res.status(400).json({ error: 'Only Card Holders can toggle availability.' });
-      }
-      if (body.isAvailable && !isValidUpiId(target.upiId)) {
-        return res.status(400).json({ error: 'Add a valid Payout UPI ID before turning availability ON.' });
-      }
-      patch.isAvailable = body.isAvailable;
-    }
+    const todayWeekdayIST = getWeekdayIST();
+    const isDepositDayToday =
+      Array.isArray(target.depositDays) && target.depositDays.includes(todayWeekdayIST);
 
     if (body.upiId !== undefined) {
       if (!target.isCardHolder && !target.isAdmin) {
@@ -233,14 +240,15 @@ router.patch('/:id', requireAuth, requirePasswordSet, async (req, res) => {
       patch.cashfreeVendorId = ''; // reset cached vendor if UPI changes
     }
 
+    const effectiveUpi = patch.upiId !== undefined ? patch.upiId : target.upiId;
+
     let preStats = null;
     if (body.selfClothesToday !== undefined || body.lockSelfClothesToday === true) {
       if (!target.isCardHolder) {
         return res.status(400).json({ error: 'Only Card Holders can set self clothes.' });
       }
 
-      const todayWeekdayIST = getWeekdayIST();
-      if (!Array.isArray(target.depositDays) || !target.depositDays.includes(todayWeekdayIST)) {
+      if (!isDepositDayToday) {
         return res.status(400).json({
           error: `Locked today (${todayWeekdayIST} IST). Unlocks on your deposit days: ${(target.depositDays || []).join(', ')}.`,
         });
@@ -273,6 +281,32 @@ router.patch('/:id', requireAuth, requirePasswordSet, async (req, res) => {
       if (body.lockSelfClothesToday === true) {
         patch.selfClothesLockedDate = todayIST;
       }
+      if (body.isAvailable !== false && isValidUpiId(effectiveUpi)) {
+        patch.isAvailable = true;
+      }
+    }
+
+    if (typeof body.isAvailable === 'boolean') {
+      if (!target.isCardHolder) {
+        return res.status(400).json({ error: 'Only Card Holders can toggle availability.' });
+      }
+      if (body.isAvailable) {
+        if (!isValidUpiId(effectiveUpi)) {
+          return res.status(400).json({ error: 'Add a valid Payout UPI ID before turning availability ON.' });
+        }
+        if (!isDepositDayToday) {
+          return res.status(400).json({
+            error: `Locked today (${todayWeekdayIST} IST). Availability only turns ON on your deposit days (${(target.depositDays || []).join(', ')}).`,
+          });
+        }
+        const uploadedForToday = (patch.selfClothesDate || target.selfClothesDate) === todayIST;
+        if (!uploadedForToday) {
+          return res.status(400).json({
+            error: "Upload or confirm today's cloth count first so Availability turns ON for today.",
+          });
+        }
+      }
+      patch.isAvailable = body.isAvailable;
     }
 
     if (Object.keys(patch).length === 0) {
@@ -285,13 +319,22 @@ router.patch('/:id', requireAuth, requirePasswordSet, async (req, res) => {
       if (preStats) {
         const selfClothesToday =
           updated.selfClothesDate === todayIST ? Number(updated.selfClothesToday || 0) : 0;
+        const uploadedToday = updated.selfClothesDate === todayIST;
+        const updatedIsDepositDay =
+          Array.isArray(updated.depositDays) && updated.depositDays.includes(todayWeekdayIST);
+        const remainingSlots = Math.max(0, 9 - selfClothesToday - preStats.bookedByOthersToday);
         slotStats = {
           todayIST: preStats.todayIST,
           todayWeekdayIST: preStats.todayWeekdayIST,
+          isDepositDayToday: updatedIsDepositDay,
+          uploadedToday,
+          effectiveAvailableToday: Boolean(
+            updated.isAvailable && updatedIsDepositDay && uploadedToday && remainingSlots > 0
+          ),
           selfClothesToday,
           selfClothesLocked: updated.selfClothesLockedDate === todayIST,
           bookedByOthersToday: preStats.bookedByOthersToday,
-          remainingSlots: Math.max(0, 9 - selfClothesToday - preStats.bookedByOthersToday),
+          remainingSlots,
         };
       } else {
         slotStats = await getCardHolderSlotStats(updated);
@@ -344,6 +387,7 @@ router.get('/card-holders', requireAuth, requirePasswordSet, requireServiceActiv
 
       const scheduledHolders = users.filter(
         (holder) =>
+          holder.selfClothesDate === todayIST &&
           isValidUpiId(holder.upiId) &&
           Array.isArray(holder.depositDays) &&
           holder.depositDays.includes(todayWeekdayIST)

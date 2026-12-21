@@ -24,7 +24,7 @@ import {
   loadCashfreeSdk,
   defaultViewForUser,
   getClientScheduleStatus,
-} from './core.js?v=20261221g';
+} from './core.js?v=20261221h';
 
 export       async function verifyAndFinalizeOrder(orderId, fallbackMeta = {}) {
         try {
@@ -561,8 +561,13 @@ export function renderSearchCardHolders() {
         const maxSelfClothes = Math.max(0, 9 - bookedToday);
         const remainingToday = Math.max(0, 9 - selfClothesToday - bookedToday);
         const todayName = user.todayWeekdayIST || state.config.todayWeekdayIST || VALID_DAYS[new Date().getDay()];
+        const todayIST = user.todayIST || state.config.todayIST || '';
         const depositDays = Array.isArray(user.depositDays) ? user.depositDays : [];
         const isDepositDayToday = depositDays.includes(todayName);
+        const uploadedToday = Boolean(
+          user.uploadedToday === true || (todayIST && user.selfClothesDate === todayIST)
+        );
+        const effectiveAvailable = Boolean(user.isAvailable && isDepositDayToday && uploadedToday);
         const depositDaysLabel = depositDays.join(' & ') || 'your deposit days';
         const rates = getFeeRates();
         const earnings = roundMoney(
@@ -623,15 +628,23 @@ export function renderSearchCardHolders() {
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div class="surface-card p-5">
                 <div class="text-xs font-medium text-zinc-500">Availability Status</div>
-                <div class="text-lg font-extrabold text-zinc-900 mt-1">${user.isAvailable ? 'Accepting Bookings' : 'Paused'}</div>
-                <div class="text-xs text-zinc-500 mt-0.5 mb-3.5 tabular-nums">${
-                  isDepositDayToday
-                    ? `${remainingToday}/9 shared slots left today (${esc(todayName)})`
-                    : `Locked today (${esc(todayName)}) • Unlocks on ${esc(depositDaysLabel)}`
-                }</div>
-                <button data-action="toggle-availability" class="${user.isAvailable ? 'btn-secondary' : 'btn-primary'} px-3 py-1.5 text-xs cursor-pointer">
-                  ${user.isAvailable ? 'Turn Availability OFF' : 'Turn Availability ON'}
-                </button>
+                ${
+                  !isDepositDayToday
+                    ? `<div class="text-lg font-extrabold text-zinc-700 mt-1">Auto-Paused (Non-Deposit Day)</div>
+                       <div class="text-xs text-zinc-500 mt-0.5 mb-3.5 tabular-nums">Locked today (${esc(todayName)}) • Unlocks on ${esc(depositDaysLabel)}</div>
+                       <button disabled class="btn-secondary px-3 py-1.5 text-xs opacity-50 cursor-not-allowed">Locked Today</button>`
+                    : !uploadedToday
+                    ? `<div class="text-lg font-extrabold text-amber-700 mt-1">Auto-Paused (Upload Today to Turn ON)</div>
+                       <div class="text-xs text-zinc-500 mt-0.5 mb-3.5">Confirm your own clothes for today below first to avoid accidental bookings.</div>
+                       <button data-action="confirm-today-upload" class="btn-primary px-3 py-1.5 text-xs cursor-pointer">Upload 0 Clothes &amp; Turn ON Today</button>`
+                    : effectiveAvailable
+                    ? `<div class="text-lg font-extrabold text-emerald-700 mt-1">Accepting Bookings (Auto-ON for Today)</div>
+                       <div class="text-xs text-zinc-500 mt-0.5 mb-3.5 tabular-nums">${remainingToday}/9 shared slots left today (${esc(todayName)})</div>
+                       <button data-action="toggle-availability" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Turn Availability OFF</button>`
+                    : `<div class="text-lg font-extrabold text-zinc-900 mt-1">Paused Manually</div>
+                       <div class="text-xs text-zinc-500 mt-0.5 mb-3.5 tabular-nums">Today's count uploaded (${selfClothesToday} own) • ${remainingToday}/9 shared slots left</div>
+                       <button data-action="toggle-availability" class="btn-primary px-3 py-1.5 text-xs cursor-pointer">Turn Availability ON</button>`
+                }
               </div>
 
               <div class="surface-card p-5">
@@ -664,9 +677,11 @@ export function renderSearchCardHolders() {
                 <div>
                   <h3 class="text-sm font-bold text-zinc-900">My Own Clothes Today (9-Cloth Card Limit)</h3>
                   <p class="text-xs text-zinc-500 mt-0.5">${
-                    isDepositDayToday
-                      ? 'Set how many of your own clothes you are depositing today. Resets automatically at midnight IST.'
-                      : `Today (${esc(todayName)}) is not a deposit day. This section unlocks automatically on ${esc(depositDaysLabel)}.`
+                    !isDepositDayToday
+                      ? `Today (${esc(todayName)}) is not a deposit day. This section unlocks automatically on ${esc(depositDaysLabel)}.`
+                      : uploadedToday
+                      ? 'Uploaded for today — availability auto-turns ON for your deposit day and auto-pauses at midnight IST.'
+                      : 'Upload how many of your own clothes you are depositing today (+ / − or Upload 0) to automatically turn Availability ON.'
                   }</p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
@@ -685,6 +700,11 @@ export function renderSearchCardHolders() {
                            <div class="text-[10px] font-semibold text-zinc-500 mt-0.5">my clothes</div>
                          </div>
                          <button data-self-delta="1" ${selfClothesToday >= maxSelfClothes ? 'disabled' : ''} class="btn-secondary w-9 h-9 text-base cursor-pointer disabled:opacity-40">+</button>
+                         ${
+                           !uploadedToday
+                             ? `<button data-action="confirm-today-upload" class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer">Upload ${selfClothesToday} &amp; Turn ON</button>`
+                             : ''
+                         }
                          <button data-action="lock-self-clothes" class="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold cursor-pointer">Fix for Today</button>`
                   }
                 </div>

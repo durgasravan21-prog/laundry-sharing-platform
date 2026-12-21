@@ -89,6 +89,11 @@ router.post('/', requireAuth, requirePasswordSet, requireServiceActive, async (r
     if (!holder.depositDays.includes(todayWeekdayIST)) {
       return res.status(400).json({ error: 'Card holder is not scheduled for deposit today.' });
     }
+    if (!holder.isAvailable || holder.selfClothesDate !== todayIST) {
+      return res.status(400).json({
+        error: 'Card holder has paused availability or not uploaded today\'s cloth count yet.',
+      });
+    }
 
     const bookedByOthersToday = todayBookings
       .filter((b) => b.status !== 'cancelled')

@@ -299,7 +299,7 @@ export function loadCashfreeSdk() {
 
 export async function ensureChunk(name) {
   if (chunkCache.has(name)) return chunkCache.get(name);
-  const p = import(`./${name}.js?v=20261221g`);
+  const p = import(`./${name}.js?v=20261221h`);
   chunkCache.set(name, p);
   return p;
 }
@@ -1718,13 +1718,59 @@ function observeVirtualSentinels() {
         }
 
         if (btn.dataset.action === 'toggle-availability') {
+          const todayName = state.user.todayWeekdayIST || state.config.todayWeekdayIST || VALID_DAYS[new Date().getDay()];
+          const todayIST = state.user.todayIST || state.config.todayIST || '';
+          const depositDays = Array.isArray(state.user.depositDays) ? state.user.depositDays : [];
+          const isDepositDayToday = depositDays.includes(todayName);
+          const uploadedToday = Boolean(
+            state.user.uploadedToday === true || (todayIST && state.user.selfClothesDate === todayIST)
+          );
+          if (!state.user.isAvailable) {
+            if (!isDepositDayToday) {
+              showToast(`Locked today (${todayName}). Unlocks on ${depositDays.join(' & ') || 'your deposit days'}.`, 'info');
+              return;
+            }
+            if (!uploadedToday) {
+              showToast("Upload or confirm today's cloth count first so Availability turns ON for today.", 'info');
+              return;
+            }
+          }
           try {
             const res = await api(`/api/users/${state.user._id}`, {
               method: 'PATCH',
               body: JSON.stringify({ isAvailable: !state.user.isAvailable }),
             });
             state.user = res.user;
-            showToast(state.user.isAvailable ? 'Availability ON.' : 'Availability paused.', 'info');
+            setCachedUser(res.user);
+            showToast(state.user.isAvailable ? 'Availability ON for today.' : 'Availability paused.', 'info');
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (btn.dataset.action === 'confirm-today-upload') {
+          const todayName = state.user.todayWeekdayIST || state.config.todayWeekdayIST || VALID_DAYS[new Date().getDay()];
+          const depositDays = Array.isArray(state.user.depositDays) ? state.user.depositDays : [];
+          if (!depositDays.includes(todayName)) {
+            showToast(`Locked today (${todayName}). Unlocks on ${depositDays.join(' & ') || 'your deposit days'}.`, 'info');
+            return;
+          }
+          const count = Number(state.user.selfClothesToday || 0);
+          try {
+            const res = await api(`/api/users/${state.user._id}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ selfClothesToday: count, isAvailable: true }),
+            });
+            state.user = res.user;
+            setCachedUser(res.user);
+            showToast(
+              res.user.isAvailable
+                ? `Uploaded (${res.user.selfClothesToday} own clothes) — Availability turned ON for today.`
+                : `Uploaded ${res.user.selfClothesToday} own clothes for today.`,
+              'success'
+            );
             render();
           } catch (err) {
             showToast(err.message, 'error');
@@ -1748,6 +1794,13 @@ function observeVirtualSentinels() {
 
           state.user.selfClothesToday = next;
           state.user.remainingSlots = Math.max(0, 9 - next - booked);
+          state.user.uploadedToday = true;
+          if (state.user.todayIST || state.config.todayIST) {
+            state.user.selfClothesDate = state.user.todayIST || state.config.todayIST;
+          }
+          if (state.user.upiId) {
+            state.user.isAvailable = true;
+          }
           setCachedUser(state.user);
           render();
 
@@ -1782,7 +1835,12 @@ function observeVirtualSentinels() {
           }
           clearTimeout(window.__lsSelfTimer);
           const fixedCount = Number(state.user.selfClothesToday || 0);
+          const prevLocked = Boolean(state.user.selfClothesLocked);
+          const prevAvail = Boolean(state.user.isAvailable);
+          const prevUploaded = Boolean(state.user.uploadedToday);
           state.user.selfClothesLocked = true;
+          state.user.uploadedToday = true;
+          if (state.user.upiId) state.user.isAvailable = true;
           render();
           try {
             const res = await api(`/api/users/${state.user._id}`, {
@@ -1794,10 +1852,12 @@ function observeVirtualSentinels() {
             });
             state.user = res.user;
             setCachedUser(res.user);
-            showToast(`Fixed at ${res.user.selfClothesToday} clothes for today. Cannot be edited today.`);
+            showToast(`Fixed at ${res.user.selfClothesToday} clothes & Availability turned ON for today.`);
             render();
           } catch (err) {
-            state.user.selfClothesLocked = false;
+            state.user.selfClothesLocked = prevLocked;
+            state.user.isAvailable = prevAvail;
+            state.user.uploadedToday = prevUploaded;
             render();
             showToast(err.message, 'error');
           }

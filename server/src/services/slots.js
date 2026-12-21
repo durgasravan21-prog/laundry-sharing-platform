@@ -4,6 +4,7 @@ import { sanitizeUser } from '../middleware/auth.js';
 
 export async function getCardHolderSlotStats(holder) {
   const todayIST = getTodayIST();
+  const todayWeekdayIST = getWeekdayIST();
   const todayBookings = await db.listBookings({
     cardHolderId: String(holder._id),
     bookingDateIST: todayIST,
@@ -13,16 +14,30 @@ export async function getCardHolderSlotStats(holder) {
     .filter((b) => b.status !== 'cancelled')
     .reduce((sum, b) => sum + Number(b.clothCount || 0), 0);
 
-  const selfClothesToday =
-    holder.selfClothesDate === todayIST ? Number(holder.selfClothesToday || 0) : 0;
+  const uploadedToday = holder.selfClothesDate === todayIST;
+  const selfClothesToday = uploadedToday ? Number(holder.selfClothesToday || 0) : 0;
   const selfClothesLocked = holder.selfClothesLockedDate === todayIST;
   const remainingSlots = Math.max(0, 9 - selfClothesToday - bookedByOthersToday);
+  const isDepositDayToday =
+    Array.isArray(holder.depositDays) && holder.depositDays.includes(todayWeekdayIST);
+  const effectiveAvailableToday = Boolean(
+    holder.isCardHolder &&
+      holder.isVerified &&
+      !holder.isBanned &&
+      holder.isAvailable &&
+      isDepositDayToday &&
+      uploadedToday &&
+      remainingSlots > 0
+  );
 
   return {
     todayIST,
-    todayWeekdayIST: getWeekdayIST(),
+    todayWeekdayIST,
     selfClothesToday,
     selfClothesLocked,
+    uploadedToday,
+    isDepositDayToday,
+    effectiveAvailableToday,
     bookedByOthersToday,
     remainingSlots,
   };
@@ -44,15 +59,29 @@ export async function getCardHolderSlotStatsMap(holders) {
   for (const holder of holders || []) {
     const hid = String(holder._id);
     const bookedByOthersToday = bookedByHolder.get(hid) || 0;
-    const selfClothesToday =
-      holder.selfClothesDate === todayIST ? Number(holder.selfClothesToday || 0) : 0;
+    const uploadedToday = holder.selfClothesDate === todayIST;
+    const selfClothesToday = uploadedToday ? Number(holder.selfClothesToday || 0) : 0;
     const selfClothesLocked = holder.selfClothesLockedDate === todayIST;
     const remainingSlots = Math.max(0, 9 - selfClothesToday - bookedByOthersToday);
+    const isDepositDayToday =
+      Array.isArray(holder.depositDays) && holder.depositDays.includes(todayWeekdayIST);
+    const effectiveAvailableToday = Boolean(
+      holder.isCardHolder &&
+        holder.isVerified &&
+        !holder.isBanned &&
+        holder.isAvailable &&
+        isDepositDayToday &&
+        uploadedToday &&
+        remainingSlots > 0
+    );
     statsMap.set(hid, {
       todayIST,
       todayWeekdayIST,
       selfClothesToday,
       selfClothesLocked,
+      uploadedToday,
+      isDepositDayToday,
+      effectiveAvailableToday,
       bookedByOthersToday,
       remainingSlots,
     });

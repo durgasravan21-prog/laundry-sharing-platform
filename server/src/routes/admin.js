@@ -409,11 +409,13 @@ router.patch('/users/:id/role', async (req, res) => {
 
     const patch = {
       isCardHolder: true,
-      isAvailable: typeof body.isAvailable === 'boolean' ? body.isAvailable : true,
+      isAvailable: typeof body.isAvailable === 'boolean' ? body.isAvailable : false,
       laundryCardNumber: cleanCard,
       upiId: rawUpi,
       depositDays: nextDays,
       depositDaysLocked: true,
+      selfClothesDate: '',
+      selfClothesToday: 0,
     };
     if (rawUpi !== (user.upiId || '')) {
       patch.cashfreeVendorId = '';
