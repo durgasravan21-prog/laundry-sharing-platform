@@ -13,7 +13,7 @@ import {
   renderSelfieCaptureWidget,
   defaultViewForUser,
   getClientScheduleStatus,
-} from './core.js?v=20261221f';
+} from './core.js?v=20261221g';
 
       function openWelcomeOfferModal() {
         const user = state.user;
@@ -569,9 +569,6 @@ export       function renderServiceStopped() {
             </div>
             <h1 class="text-2xl font-extrabold text-zinc-900">${headingText}</h1>
             <p class="text-sm text-zinc-500 leading-relaxed">${subText}</p>
-            <div class="pt-2">
-              <button data-nav="login" class="text-xs font-semibold text-zinc-400 hover:text-[#d94e1f] hover:underline cursor-pointer">Admin Sign In</button>
-            </div>
           </div>
         `;
       }

@@ -24,7 +24,7 @@ import {
   loadCashfreeSdk,
   defaultViewForUser,
   getClientScheduleStatus,
-} from './core.js?v=20261221f';
+} from './core.js?v=20261221g';
 
 export       async function verifyAndFinalizeOrder(orderId, fallbackMeta = {}) {
         try {
@@ -205,12 +205,20 @@ export function renderSearchCardHolders() {
       </div>
 
       ${
-        bookingClosed
+        !sched.isWithinServiceHours
+          ? `<div class="mb-5 p-4 rounded-xl bg-amber-50 border border-amber-300 flex items-start gap-3">
+              <i data-lucide="moon" class="w-5 h-5 text-amber-700 shrink-0 mt-0.5"></i>
+              <div class="text-xs text-amber-950 leading-relaxed">
+                <strong class="block text-sm font-extrabold text-amber-900">Laundry service has closed for today. Please come back in the morning.</strong>
+                <span>Daily service runs <strong>7:00 AM – 7:00 PM IST</strong> (deposit booking closes <strong>6:15 PM IST</strong>). You can browse availability and view your old bookings anytime, but new bookings cannot be placed until <strong>7:00 AM IST</strong>.</span>
+              </div>
+            </div>`
+          : bookingClosed
           ? `<div class="mb-5 p-4 rounded-xl bg-red-50 border border-red-200 flex items-start gap-3">
               <i data-lucide="clock" class="w-5 h-5 text-red-700 shrink-0 mt-0.5"></i>
               <div class="text-xs text-red-900 leading-relaxed">
                 <strong class="block text-sm font-extrabold text-red-800">Deposit Booking Closed After 6:15 PM IST</strong>
-                <span>Booking of deposit closes daily at <strong>6:15 PM IST</strong>. No one can book after 6:15 PM — please come back tomorrow at <strong>7:00 AM IST</strong>. Active orders can still be viewed until 7:00 PM IST.</span>
+                <span>Booking of deposit closes daily at <strong>6:15 PM IST</strong>. No one can book after 6:15 PM — please come back tomorrow at <strong>7:00 AM IST</strong>. Your existing bookings remain visible in My Bookings.</span>
               </div>
             </div>`
           : ''
@@ -326,7 +334,7 @@ export function renderSearchCardHolders() {
                           ${isPaying || bookingClosed ? 'disabled' : ''}
                           class="btn-primary w-full py-2.5 text-sm cursor-pointer"
                         >
-                          ${bookingClosed ? 'Booking Closed (6:15 PM IST Cutoff)' : isPaying ? 'Opening Cashfree Checkout...' : `Pay ₹${fmtInr(pricing.totalAmount)} &amp; Confirm Booking`}
+                          ${!sched.isWithinServiceHours ? 'Service Closed (Opens 7:00 AM IST)' : bookingClosed ? 'Booking Closed (6:15 PM IST Cutoff)' : isPaying ? 'Opening Cashfree Checkout...' : `Pay ₹${fmtInr(pricing.totalAmount)} &amp; Confirm Booking`}
                         </button>
                       </div>
                     </div>
@@ -437,11 +445,18 @@ export function renderSearchCardHolders() {
             ${renderPasswordSetupBanner()}
             ${renderFirstOrderFeedbackBanner(myBookings)}
             ${
-              bookingClosed
+              !sched.isWithinServiceHours
+                ? `<div class="mb-4 p-4 rounded-xl bg-amber-50 border border-amber-300 flex items-start gap-3">
+                    <i data-lucide="moon" class="w-4 h-4 text-amber-700 shrink-0 mt-0.5"></i>
+                    <div class="text-xs text-amber-950 leading-relaxed">
+                      <strong>Laundry service has closed for today. Please come back in the morning.</strong> Daily hours are <strong>7:00 AM – 7:00 PM IST</strong> (deposit booking closes <strong>6:15 PM IST</strong>). Your old &amp; existing bookings remain visible below.
+                    </div>
+                  </div>`
+                : bookingClosed
                 ? `<div class="mb-4 p-4 rounded-xl bg-red-50 border border-red-200 flex items-start gap-3">
                     <i data-lucide="clock" class="w-4 h-4 text-red-700 shrink-0 mt-0.5"></i>
                     <div class="text-xs text-red-900 leading-relaxed">
-                      <strong>Deposit Booking Closed After 6:15 PM IST:</strong> Booking of deposit closes daily at <strong>6:15 PM IST</strong>. No one can book after 6:15 PM — please come back tomorrow at <strong>7:00 AM IST</strong>. You can continue tracking existing orders until 7:00 PM IST.
+                      <strong>Deposit Booking Closed After 6:15 PM IST:</strong> Booking of deposit closes daily at <strong>6:15 PM IST</strong>. No one can book after 6:15 PM — please come back tomorrow at <strong>7:00 AM IST</strong>. Your existing bookings remain visible below.
                     </div>
                   </div>`
                 : ''
@@ -453,7 +468,7 @@ export function renderSearchCardHolders() {
               </div>
               <div class="flex flex-wrap gap-2">
                 <button data-action="open-ticket-modal" class="btn-secondary px-3.5 py-2.5 text-sm cursor-pointer">Raise a Ticket</button>
-                <button data-nav="search" class="${bookingClosed ? 'btn-secondary' : 'btn-primary'} px-4 py-2.5 text-sm cursor-pointer">${bookingClosed ? 'Booking Closed After 6:15 PM' : `+ Find ${esc(user.hostel)} Card Holders`}</button>
+                <button data-nav="search" class="${bookingClosed ? 'btn-secondary' : 'btn-primary'} px-4 py-2.5 text-sm cursor-pointer">${!sched.isWithinServiceHours ? 'View Slots (Closed Today)' : bookingClosed ? 'Booking Closed After 6:15 PM' : `+ Find ${esc(user.hostel)} Card Holders`}</button>
               </div>
             </div>
 
@@ -462,7 +477,7 @@ export function renderSearchCardHolders() {
                 ? `<div class="surface-card p-10 text-center">
                     <h3 class="font-bold text-zinc-900">No bookings yet</h3>
                     <p class="text-sm text-zinc-500 mt-1 mb-4">Find a verified card holder in ${esc(user.hostel)} to book 1–9 clothes at ₹10/cloth (open daily 7:00 AM – 6:15 PM IST).</p>
-                    <button data-nav="search" ${bookingClosed ? 'disabled' : ''} class="btn-primary px-4 py-2 text-sm cursor-pointer">${bookingClosed ? 'Booking Closed (6:15 PM Cutoff)' : 'Browse Card Holders'}</button>
+                    <button data-nav="search" ${bookingClosed ? 'disabled' : ''} class="btn-primary px-4 py-2 text-sm cursor-pointer">${!sched.isWithinServiceHours ? 'Service Closed (Opens 7:00 AM IST)' : bookingClosed ? 'Booking Closed (6:15 PM Cutoff)' : 'Browse Card Holders'}</button>
                   </div>`
                 : `<div class="space-y-4">
                     ${myBookings
@@ -571,6 +586,23 @@ export function renderSearchCardHolders() {
                       <div class="text-xs text-red-700 mt-0.5">You must set a valid UPI ID before enabling availability or receiving laundry bookings and exact payouts.</div>
                     </div>
                     <button data-action="edit-upi" class="btn-primary px-3.5 py-2 text-xs cursor-pointer">Add Mandatory UPI ID</button>
+                  </div>`
+                : ''
+            }
+            ${
+              !getClientScheduleStatus().isWithinServiceHours
+                ? `<div class="p-4 rounded-xl bg-amber-50 border border-amber-300 flex items-start gap-3">
+                    <i data-lucide="moon" class="w-4 h-4 text-amber-700 shrink-0 mt-0.5"></i>
+                    <div class="text-xs text-amber-950 leading-relaxed">
+                      <strong>Laundry service has closed for today. Please come back in the morning.</strong> Daily hours are <strong>7:00 AM – 7:00 PM IST</strong> (deposit booking closes <strong>6:15 PM IST</strong>). Your existing bookings and earnings remain visible below.
+                    </div>
+                  </div>`
+                : !getClientScheduleStatus().isBookingOpenToday
+                ? `<div class="p-4 rounded-xl bg-red-50 border border-red-200 flex items-start gap-3">
+                    <i data-lucide="clock" class="w-4 h-4 text-red-700 shrink-0 mt-0.5"></i>
+                    <div class="text-xs text-red-900 leading-relaxed">
+                      <strong>Deposit Booking Closed After 6:15 PM IST:</strong> No new deposit bookings can be placed after 6:15 PM IST. Existing orders remain visible below.
+                    </div>
                   </div>`
                 : ''
             }

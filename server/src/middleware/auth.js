@@ -208,19 +208,24 @@ export async function requireServiceActive(req, res, next) {
         error: settings.serviceMessage || 'Service has stopped. Will come back soon.',
       });
     }
-    const schedule = getServiceScheduleStatus();
-    if (!schedule.isWithinServiceHours) {
-      return res.status(503).json({
-        serviceStopped: true,
-        closedForDay: true,
-        error: schedule.serviceClosedMessage,
-        schedule,
-      });
-    }
     next();
   } catch (err) {
     next(err);
   }
+}
+
+export function requireWithinServiceHours(req, res, next) {
+  if (req.user?.isAdmin === true) return next();
+  const schedule = getServiceScheduleStatus();
+  if (!schedule.isWithinServiceHours) {
+    return res.status(503).json({
+      serviceStopped: true,
+      closedForDay: true,
+      error: schedule.serviceClosedMessage,
+      schedule,
+    });
+  }
+  next();
 }
 
 export async function requireAuth(req, res, next) {
