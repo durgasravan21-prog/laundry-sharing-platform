@@ -299,7 +299,7 @@ export function loadCashfreeSdk() {
 
 export async function ensureChunk(name) {
   if (chunkCache.has(name)) return chunkCache.get(name);
-  const p = import(`./${name}.js?v=20261221d`);
+  const p = import(`./${name}.js?v=20261221e`);
   chunkCache.set(name, p);
   return p;
 }
@@ -1374,7 +1374,7 @@ function observeVirtualSentinels() {
 
 
       document.addEventListener('click', async (e) => {
-        const btn = e.target.closest('button, a[data-nav]');
+        const btn = e.target.closest('button, a[data-nav], [data-nav]');
         if (!btn) return;
         if (btn.tagName === 'A' && btn.dataset.nav) {
           e.preventDefault();
@@ -1454,6 +1454,7 @@ function observeVirtualSentinels() {
           syncUrlForView(state.activeView);
           window.scrollTo({ top: 0, behavior: 'smooth' });
           if (state.activeView !== 'search') state.paymentError = '';
+          render();
           if (
             state.user &&
             !['home', 'login', 'register', 'contact', 'terms', 'refunds', 'privacy', 'paymentFailed', 'notFound'].includes(
@@ -1461,8 +1462,6 @@ function observeVirtualSentinels() {
             )
           ) {
             await refreshActiveViewData();
-          } else {
-            render();
           }
           return;
         }

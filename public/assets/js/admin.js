@@ -12,7 +12,7 @@ import {
   renderSkeletonCards,
   openModal,
   getClientScheduleStatus,
-} from './core.js?v=20261221d';
+} from './core.js?v=20261221e';
 
 export       function renderAdminDashboard() {
         const pendingUsers = state.adminPendingUsers;

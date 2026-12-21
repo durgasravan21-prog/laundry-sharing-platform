@@ -13,7 +13,7 @@ import {
   renderSelfieCaptureWidget,
   defaultViewForUser,
   getClientScheduleStatus,
-} from './core.js?v=20261221d';
+} from './core.js?v=20261221e';
 
       function openWelcomeOfferModal() {
         const user = state.user;
@@ -633,13 +633,14 @@ export function openForgotPasswordModal() {
 
       function renderPolicyShell(title, subtitle, bodyHtml) {
         const backTarget = state.user ? defaultViewForUser(state.user) : 'home';
+        const backHref = backTarget === 'admin' ? '/admin' : backTarget === 'home' ? '/' : '/dashboard';
         const backLabel = state.user ? 'Back to Dashboard' : 'Back to LaundryShare Home';
         return `
           <div class="max-w-4xl mx-auto px-4 py-8 space-y-6">
             <div class="flex items-center justify-between gap-4">
-              <button type="button" data-nav="${backTarget}" class="inline-flex items-center gap-2 text-xs font-semibold text-[#1c1b18] hover:text-[#d94e1f] transition-colors cursor-pointer">
+              <a href="${backHref}" data-nav="${backTarget}" class="inline-flex items-center gap-2 text-xs font-semibold text-[#1c1b18] hover:text-[#d94e1f] transition-colors cursor-pointer">
                 <i data-lucide="arrow-left" class="w-4 h-4"></i> ${backLabel}
-              </button>
+              </a>
               <div class="flex flex-wrap items-center gap-3 text-xs font-medium text-zinc-600">
                 <a href="/contact" data-nav="contact" class="hover:text-[#d94e1f]">Contact Us</a>
                 <span>•</span>
