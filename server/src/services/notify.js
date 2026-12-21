@@ -229,3 +229,172 @@ export async function sendAdminPaymentEmail({
     html,
   });
 }
+
+export async function sendBookingConfirmationEmails({ booking, requester, cardHolder }) {
+  const orderId = booking.paymentOrderId || String(booking._id);
+  const count = Number(booking.clothCount || 0);
+  const hostel = booking.hostel || requester?.hostel || '';
+  const tasks = [];
+
+  if (requester?.email) {
+    const reqHtml = `
+      <div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e6e4df;border-radius:14px;background:#ffffff;">
+        <div style="font-size:12px;font-weight:700;color:#15803d;letter-spacing:0.04em;text-transform:uppercase;margin-bottom:8px;">Booking Paid &amp; Confirmed</div>
+        <h2 style="margin:0 0 10px;color:#18181b;">Your laundry booking is confirmed, ${escHtml(requester.name)}!</h2>
+        <p style="margin:0 0 14px;color:#3f3f46;font-size:14px;line-height:1.6;">
+          Payment has been verified via Cashfree. Coordinate drop-off with your assigned Card Holder below.
+        </p>
+        <div style="padding:14px;border-radius:10px;background:#faf9f6;border:1px solid #e6e4df;margin-bottom:16px;">
+          <table style="width:100%;border-collapse:collapse;font-size:13px;">
+            <tr><td style="padding:5px 0;color:#71717a;">Order ID</td><td style="padding:5px 0;font-weight:600;">${escHtml(orderId)}</td></tr>
+            <tr><td style="padding:5px 0;color:#71717a;">Clothes Booked</td><td style="padding:5px 0;font-weight:600;">${count} cloth(es) (${escHtml(hostel)})</td></tr>
+            <tr><td style="padding:5px 0;color:#71717a;">Total Paid</td><td style="padding:5px 0;font-weight:700;color:#18181b;">INR ${Number(booking.totalAmount || 0).toFixed(2)}</td></tr>
+            ${cardHolder ? `<tr><td style="padding:5px 0;color:#71717a;">Card Holder</td><td style="padding:5px 0;font-weight:600;">${escHtml(cardHolder.name)} (Room ${escHtml(cardHolder.roomNumber || '')}, ${escHtml(cardHolder.mobileNumber || '')})</td></tr>` : ''}
+          </table>
+        </div>
+        <p style="margin:0 0 16px;">
+          <a href="${escHtml(SITE_URL)}/dashboard" style="display:inline-block;background:#d94e1f;color:#ffffff;text-decoration:none;font-weight:600;font-size:13px;padding:10px 18px;border-radius:8px;">View Booking in Dashboard</a>
+        </p>
+        <p style="margin:0;color:#71717a;font-size:12px;">Support: <a href="mailto:${SERVICE_SENDER_EMAIL}" style="color:#d94e1f;">${SERVICE_SENDER_EMAIL}</a></p>
+      </div>
+    `;
+    tasks.push(
+      sendServiceEmail({
+        to: requester.email,
+        subject: `Booking Confirmed: ${count} clothes in ${escHtml(hostel)} (${escHtml(orderId)})`,
+        html: reqHtml,
+      })
+    );
+  }
+
+  if (cardHolder?.email) {
+    const chHtml = `
+      <div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e6e4df;border-radius:14px;background:#ffffff;">
+        <div style="font-size:12px;font-weight:700;color:#d94e1f;letter-spacing:0.04em;text-transform:uppercase;margin-bottom:8px;">New Paid Laundry Request</div>
+        <h2 style="margin:0 0 10px;color:#18181b;">New order assigned to you, ${escHtml(cardHolder.name)}!</h2>
+        <p style="margin:0 0 14px;color:#3f3f46;font-size:14px;line-height:1.6;">
+          A hostel peer has paid for <strong>${count} cloth(es)</strong>. Please collect the clothes, deposit them at the laundry counter, and upload the deposit photo proof.
+        </p>
+        <div style="padding:14px;border-radius:10px;background:#faf9f6;border:1px solid #e6e4df;margin-bottom:16px;">
+          <table style="width:100%;border-collapse:collapse;font-size:13px;">
+            <tr><td style="padding:5px 0;color:#71717a;">Order ID</td><td style="padding:5px 0;font-weight:600;">${escHtml(orderId)}</td></tr>
+            <tr><td style="padding:5px 0;color:#71717a;">Clothes Count</td><td style="padding:5px 0;font-weight:600;">${count} cloth(es) (${escHtml(hostel)})</td></tr>
+            <tr><td style="padding:5px 0;color:#71717a;">Your Net Payout</td><td style="padding:5px 0;font-weight:700;color:#15803d;">INR ${Number(booking.cardHolderEarning || 0).toFixed(2)} (to your UPI)</td></tr>
+            ${requester ? `<tr><td style="padding:5px 0;color:#71717a;">Requester</td><td style="padding:5px 0;font-weight:600;">${escHtml(requester.name)} (Room ${escHtml(requester.roomNumber || '')}, ${escHtml(requester.mobileNumber || '')})</td></tr>` : ''}
+          </table>
+        </div>
+        <p style="margin:0 0 16px;">
+          <a href="${escHtml(SITE_URL)}/dashboard" style="display:inline-block;background:#d94e1f;color:#ffffff;text-decoration:none;font-weight:600;font-size:13px;padding:10px 18px;border-radius:8px;">Open Card Holder Dashboard</a>
+        </p>
+        <p style="margin:0;color:#71717a;font-size:12px;">Support: <a href="mailto:${SERVICE_SENDER_EMAIL}" style="color:#d94e1f;">${SERVICE_SENDER_EMAIL}</a></p>
+      </div>
+    `;
+    tasks.push(
+      sendServiceEmail({
+        to: cardHolder.email,
+        subject: `New Paid Laundry Order: ${count} clothes (Earn INR ${Number(booking.cardHolderEarning || 0).toFixed(2)})`,
+        html: chHtml,
+      })
+    );
+  }
+
+  return Promise.all(tasks);
+}
+
+export async function sendBookingStageEmail({ booking, recipient, stage, counterPartyName }) {
+  if (!recipient?.email) return { sent: false, reason: 'No recipient email' };
+  const orderId = booking.paymentOrderId || String(booking._id);
+  const count = Number(booking.clothCount || 0);
+  const stageCopy = {
+    deposited: {
+      subject: `Clothes Deposited at Counter (${orderId})`,
+      heading: 'Your clothes have been deposited at the laundry counter',
+      body: `${escHtml(counterPartyName || 'Your Card Holder')} uploaded deposit counter proof for your ${count} cloth(es). Expected return is in 3 days.`,
+    },
+    returned: {
+      subject: `Clothes Ready for Pickup! (${orderId})`,
+      heading: 'Your washed clothes are ready for pickup!',
+      body: `${escHtml(counterPartyName || 'Your Card Holder')} uploaded return proof for your ${count} cloth(es). Please collect them and confirm receipt in your dashboard.`,
+    },
+    confirmed: {
+      subject: `Pickup Confirmed — Payout INR ${Number(booking.cardHolderEarning || 0).toFixed(2)} Queued`,
+      heading: 'Requester confirmed pickup!',
+      body: `${escHtml(counterPartyName || 'Your peer')} confirmed receiving the ${count} cloth(es) for order ${escHtml(orderId)}. Your net payout of INR ${Number(booking.cardHolderEarning || 0).toFixed(2)} is now queued for UPI settlement.`,
+    },
+    cancelled: {
+      subject: `Booking Cancelled & Refund Initiated (${orderId})`,
+      heading: 'Laundry booking cancelled',
+      body: `Order ${escHtml(orderId)} (${count} cloth(es) in ${escHtml(booking.hostel || '')}) has been cancelled before deposit. Any Cashfree payment will refund to the original payment method.`,
+    },
+  };
+  const copy = stageCopy[stage];
+  if (!copy) return { sent: false, reason: 'Unknown stage' };
+
+  const html = `
+    <div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e6e4df;border-radius:14px;background:#ffffff;">
+      <div style="font-size:12px;font-weight:700;color:#d94e1f;letter-spacing:0.04em;text-transform:uppercase;margin-bottom:8px;">LaundryShare Booking Update</div>
+      <h2 style="margin:0 0 10px;color:#18181b;">${copy.heading}</h2>
+      <p style="margin:0 0 16px;color:#3f3f46;font-size:14px;line-height:1.6;">${copy.body}</p>
+      <p style="margin:0 0 16px;">
+        <a href="${escHtml(SITE_URL)}/dashboard" style="display:inline-block;background:#d94e1f;color:#ffffff;text-decoration:none;font-weight:600;font-size:13px;padding:10px 18px;border-radius:8px;">Open Dashboard</a>
+      </p>
+      <p style="margin:0;color:#71717a;font-size:12px;">Sent from <a href="mailto:${SERVICE_SENDER_EMAIL}" style="color:#d94e1f;">${SERVICE_SENDER_EMAIL}</a></p>
+    </div>
+  `;
+
+  return sendServiceEmail({
+    to: recipient.email,
+    subject: copy.subject,
+    html,
+  });
+}
+
+export async function sendBookingsDigestEmail({ user, bookings }) {
+  if (!user?.email || !Array.isArray(bookings) || bookings.length === 0) {
+    return { sent: false, reason: 'No bookings to send' };
+  }
+  const rows = bookings
+    .map(
+      (b) => `
+      <tr>
+        <td style="padding:8px 6px;border-bottom:1px solid #e6e4df;font-family:monospace;font-size:12px;">${escHtml(b.paymentOrderId || String(b._id))}</td>
+        <td style="padding:8px 6px;border-bottom:1px solid #e6e4df;font-size:12px;">${escHtml(b.roleLabel)}</td>
+        <td style="padding:8px 6px;border-bottom:1px solid #e6e4df;font-size:12px;">${Number(b.clothCount || 0)} (${escHtml(b.hostel || user.hostel)})</td>
+        <td style="padding:8px 6px;border-bottom:1px solid #e6e4df;font-size:12px;font-weight:600;">${escHtml(b.statusLabel)}</td>
+        <td style="padding:8px 6px;border-bottom:1px solid #e6e4df;font-size:12px;">${escHtml(b.amountLabel)}</td>
+      </tr>`
+    )
+    .join('');
+
+  const html = `
+    <div style="font-family:Inter,Arial,sans-serif;max-width:620px;margin:0 auto;padding:24px;border:1px solid #e6e4df;border-radius:14px;background:#ffffff;">
+      <div style="font-size:12px;font-weight:700;color:#d94e1f;letter-spacing:0.04em;text-transform:uppercase;margin-bottom:8px;">LaundryShare Bookings Summary</div>
+      <h2 style="margin:0 0 10px;color:#18181b;">Your LaundryShare Bookings, ${escHtml(user.name)}</h2>
+      <p style="margin:0 0 14px;color:#3f3f46;font-size:14px;line-height:1.6;">
+        Here is a summary of your ${bookings.length} recorded booking(s) on LaundryShare:
+      </p>
+      <table style="width:100%;border-collapse:collapse;text-align:left;margin-bottom:16px;">
+        <thead>
+          <tr style="background:#faf9f6;color:#71717a;font-size:11px;text-transform:uppercase;">
+            <th style="padding:8px 6px;border-bottom:1px solid #e6e4df;">Order ID</th>
+            <th style="padding:8px 6px;border-bottom:1px solid #e6e4df;">Role</th>
+            <th style="padding:8px 6px;border-bottom:1px solid #e6e4df;">Clothes</th>
+            <th style="padding:8px 6px;border-bottom:1px solid #e6e4df;">Status</th>
+            <th style="padding:8px 6px;border-bottom:1px solid #e6e4df;">Amount</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <p style="margin:0 0 16px;">
+        <a href="${escHtml(SITE_URL)}/dashboard" style="display:inline-block;background:#d94e1f;color:#ffffff;text-decoration:none;font-weight:600;font-size:13px;padding:10px 18px;border-radius:8px;">Open Dashboard</a>
+      </p>
+      <p style="margin:0;color:#71717a;font-size:12px;">Support: <a href="mailto:${SERVICE_SENDER_EMAIL}" style="color:#d94e1f;">${SERVICE_SENDER_EMAIL}</a></p>
+    </div>
+  `;
+
+  return sendServiceEmail({
+    to: user.email,
+    subject: `Your LaundryShare Bookings Summary (${bookings.length} order${bookings.length === 1 ? '' : 's'})`,
+    html,
+  });
+}

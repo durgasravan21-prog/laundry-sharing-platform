@@ -15,7 +15,7 @@ import {
   getCashfreeOrderPayments,
   verifyCashfreeWebhookSignature,
 } from '../services/cashfree.js';
-import { sendAdminPaymentEmail } from '../services/notify.js';
+import { sendAdminPaymentEmail, sendBookingConfirmationEmails } from '../services/notify.js';
 import { formatBookingForViewer, getCardHolderSlotStats } from '../services/slots.js';
 
 const router = express.Router();
@@ -310,6 +310,12 @@ router.post('/verify', requireAuth, requirePasswordSet, requireServiceActive, as
       requesterName: req.user.name,
       cardHolderName: check.holder.name,
     }).catch((err) => console.error('Admin payment email error:', err.message));
+
+    sendBookingConfirmationEmails({
+      booking,
+      requester: req.user,
+      cardHolder: check.holder,
+    }).catch((err) => console.error('Participant booking email error:', err.message));
 
     return res.status(201).json({
       booking: await formatBookingForViewer(booking, req.user),
