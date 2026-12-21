@@ -13,7 +13,7 @@ import {
   renderSelfieCaptureWidget,
   defaultViewForUser,
   getClientScheduleStatus,
-} from './core.js?v=20261221e';
+} from './core.js?v=20261221f';
 
       function openWelcomeOfferModal() {
         const user = state.user;
@@ -78,9 +78,27 @@ export       function renderHome() {
           : 'Cashfree Ready (Add Keys)';
         const todayName = state.config.todayWeekdayIST || VALID_DAYS[new Date().getDay()];
         const sched = getClientScheduleStatus();
+        const homeScheduleNotice = !sched.isWithinServiceHours
+          ? `<div class="p-4 rounded-2xl bg-amber-50 border border-amber-300 flex items-start gap-3 text-amber-950">
+              <i data-lucide="moon" class="w-5 h-5 text-amber-700 shrink-0 mt-0.5"></i>
+              <div class="text-xs sm:text-sm leading-relaxed">
+                <strong class="font-extrabold text-amber-900">Laundry service has closed for today. Please come back in the morning.</strong>
+                <div class="text-xs text-amber-800 mt-0.5">Daily service runs <strong>7:00 AM – 7:00 PM IST</strong> (deposit booking closes at <strong>6:15 PM IST</strong>). Current time: <strong>${esc(sched.istTimeLabel || '')}</strong>. You can still sign in or register below.</div>
+              </div>
+            </div>`
+          : !sched.isBookingOpenToday
+          ? `<div class="p-4 rounded-2xl bg-red-50 border border-red-200 flex items-start gap-3 text-red-950">
+              <i data-lucide="clock" class="w-5 h-5 text-red-700 shrink-0 mt-0.5"></i>
+              <div class="text-xs sm:text-sm leading-relaxed">
+                <strong class="font-extrabold text-red-900">Deposit booking has closed for today (6:15 PM IST cutoff).</strong>
+                <div class="text-xs text-red-800 mt-0.5">No new deposit bookings can be placed after 6:15 PM IST. Bookings reopen tomorrow at <strong>7:00 AM IST</strong>.</div>
+              </div>
+            </div>`
+          : '';
 
         return `
           <div class="fade-in space-y-12">
+            ${homeScheduleNotice}
             <!-- Hero Section -->
             <section class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center pt-2">
               <div class="lg:col-span-7 space-y-5">

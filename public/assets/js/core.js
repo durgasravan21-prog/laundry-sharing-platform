@@ -299,7 +299,7 @@ export function loadCashfreeSdk() {
 
 export async function ensureChunk(name) {
   if (chunkCache.has(name)) return chunkCache.get(name);
-  const p = import(`./${name}.js?v=20261221e`);
+  const p = import(`./${name}.js?v=20261221f`);
   chunkCache.set(name, p);
   return p;
 }
@@ -1179,7 +1179,7 @@ export async function render({ force = false } = {}) {
     loadCashfreeSdk().catch(() => {});
     const m = await ensureChunk('dashboard');
     nextHtml = m.renderPaymentFailedPage();
-  } else if ((state.config.serviceActive === false || !getClientScheduleStatus().isWithinServiceHours) && (!user || !user.isAdmin) && state.activeView !== 'login') {
+  } else if (state.config.serviceActive === false && (!user || !user.isAdmin) && state.activeView !== 'login') {
     const m = await ensureChunk('public');
     nextHtml = m.renderServiceStopped();
   } else if (!user) {
@@ -1189,6 +1189,9 @@ export async function render({ force = false } = {}) {
     else nextHtml = m.renderHome();
   } else if (user.isBanned) {
     nextHtml = `<div class="max-w-md mx-auto mt-10 surface-card p-7 text-center"><h2 class="text-lg font-bold text-red-700">Account Suspended</h2><p class="text-sm text-zinc-500 mt-2">Account suspended by admin.</p></div>`;
+  } else if (!getClientScheduleStatus().isWithinServiceHours && !user.isAdmin) {
+    const m = await ensureChunk('public');
+    nextHtml = m.renderServiceStopped();
   } else if (!user.hasPassword) {
     const m = await ensureChunk('dashboard');
     nextHtml = m.renderSetPasswordGate();

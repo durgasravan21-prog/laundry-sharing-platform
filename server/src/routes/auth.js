@@ -134,15 +134,6 @@ router.post('/register', async (req, res) => {
         error: settings.serviceMessage || 'Service has stopped. Will come back soon.',
       });
     }
-    const schedule = getServiceScheduleStatus();
-    if (!schedule.isWithinServiceHours && !isAdmin) {
-      return res.status(503).json({
-        serviceStopped: true,
-        closedForDay: true,
-        error: schedule.serviceClosedMessage,
-        schedule,
-      });
-    }
 
     const wantCardHolder = Boolean(isCardHolder) && !isAdmin;
     const validHostels = Array.isArray(settings.hostels) && settings.hostels.length ? settings.hostels : LPU_HOSTELS;
