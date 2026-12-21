@@ -250,6 +250,7 @@
         adminFeedbackMeta: { total: 0, averageRating: 0 },
         adminRoleDays: [],
         adminResetDays: [],
+        resubmitSelfiePhoto: '',
         adminLedger: { totalClothes: 0, platformFees: 0, holderPayouts: 0, pendingPayoutsAmount: 0, paidOutAmount: 0, gatewayFeesCollected: 0 },
         annualForm: {
           hostel: '',
@@ -537,6 +538,7 @@
 
         syncFormsFromDom();
         if (target === 'annual') state.annualForm.idCardPhoto = dataUrl;
+        else if (target === 'resubmit') state.resubmitSelfiePhoto = dataUrl;
         else state.registerForm.idCardPhoto = dataUrl;
 
         stopSelfieCamera(true);
@@ -680,7 +682,9 @@
         const dash = await api('/api/admin/dashboard');
         const allUsers = dash.users || [];
         state.adminUsers = allUsers;
-        state.adminPendingUsers = allUsers.filter((u) => !u.isVerified && !u.isAdmin);
+        state.adminPendingUsers = allUsers.filter(
+          (u) => !u.isAdmin && ((u.verificationStatus || (u.isVerified ? 'approved' : 'pending_review')) === 'pending_review' || (!u.isVerified && u.verificationStatus !== 'rejected'))
+        );
         state.adminBookings = dash.bookings || [];
         state.adminTickets = dash.tickets || [];
         state.adminFeedbacks = dash.feedbacks || [];
@@ -1633,6 +1637,20 @@
         `;
       }
 
+      function renderSelfieReviewBanner(user) {
+        if (!user || user.isAdmin || !user.isVerified || user.verificationStatus !== 'pending_review') {
+          return '';
+        }
+        return `
+          <div class="mb-4 px-4 py-3 rounded-xl bg-sky-50 border border-sky-200 flex flex-wrap items-center justify-between gap-2 text-xs text-sky-900">
+            <div>
+              <strong>Provisional Access Active:</strong> Thanks for choosing LaundryShare! You can explore &amp; order right away while Admin reviews your live selfie.
+            </div>
+            <span class="px-2 py-0.5 rounded-full bg-white border border-sky-200 text-[10px] font-bold text-sky-800">SELFIE IN REVIEW</span>
+          </div>
+        `;
+      }
+
       function renderPasswordSetupBanner() {
         return '';
       }
@@ -1702,6 +1720,7 @@
 
         return `
           <div class="fade-in">
+            ${renderSelfieReviewBanner(user)}
             ${renderPasswordSetupBanner()}
             ${renderFirstOrderFeedbackBanner(myBookings)}
             <div class="flex flex-wrap items-end justify-between gap-3 mb-6">
@@ -1819,6 +1838,7 @@
 
         return `
           <div class="fade-in space-y-5">
+            ${renderSelfieReviewBanner(user)}
             ${
               !user.upiId
                 ? `<div class="p-4 rounded-2xl bg-red-50 border border-red-200 flex flex-wrap items-center justify-between gap-3">
@@ -2006,7 +2026,7 @@
         if (state.adminTab === 'pending') {
           bodyHtml =
             pendingUsers.length === 0
-              ? `<div class="surface-card p-8 text-center text-sm text-zinc-500">All student registrations are verified.</div>`
+              ? `<div class="surface-card p-8 text-center text-sm text-zinc-500">All student selfies are verified!</div>`
               : `<div class="space-y-3">
                   ${pendingUsers
                     .map(
@@ -2017,6 +2037,11 @@
                             <span>${esc(u.name)}</span>
                             <span class="text-xs font-semibold text-[#be4016]">(${u.isCardHolder ? 'Card Holder' : 'Requester'})</span>
                             <span class="px-2 py-0.5 rounded bg-zinc-100 border border-zinc-200 text-zinc-800 text-[11px] font-mono font-semibold">Reg: ${esc(u.registrationNumber || 'N/A')}</span>
+                            ${
+                              u.isVerified
+                                ? `<span class="px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-800 text-[10px] font-bold">ACTIVE • AWAITING REVIEW</span>`
+                                : `<span class="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">RESUBMITTED • LOCKED UNTIL APPROVED</span>`
+                            }
                           </div>
                           <div class="text-xs text-zinc-500 mt-0.5">${esc(u.email)} • Reg: <span class="font-mono text-zinc-700">${esc(u.registrationNumber || 'N/A')}</span> • ${esc(u.hostel)} Room ${esc(u.roomNumber)} • ${esc(u.mobileNumber)}</div>
                           ${u.isCardHolder ? `<div class="text-xs text-zinc-500 mt-0.5">Card: ${esc(u.laundryCardNumber)} • UPI: <span class="font-mono text-zinc-800">${esc(u.upiId || 'N/A')}</span> • Days: ${(u.depositDays || []).join(', ')}</div>` : ''}
@@ -2024,7 +2049,7 @@
                         <div class="flex flex-wrap gap-2">
                           <button data-view-id="${u._id}" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">View Selfie</button>
                           <button data-approve-user="${u._id}" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer">Approve</button>
-                          <button data-delete-user="${u._id}" class="px-3 py-1.5 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-semibold cursor-pointer">Reject</button>
+                          <button data-open-reject-user="${u._id}" class="px-3 py-1.5 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-semibold cursor-pointer">Reject (Ask Resubmit)</button>
                         </div>
                       </div>
                     `
@@ -2291,9 +2316,13 @@
                       ${
                         u.isAdmin
                           ? `<span class="px-2 py-0.5 rounded bg-[#fdf2ee] text-[#be4016] text-[10px] font-bold">ADMIN</span>`
-                          : u.isVerified
-                          ? `<span class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">APPROVED (LIFETIME)</span>`
-                          : `<span class="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">PENDING</span>`
+                          : u.verificationStatus === 'rejected' || (!u.isVerified && u.verificationStatus === 'rejected')
+                          ? `<span class="px-2 py-0.5 rounded bg-red-50 border border-red-200 text-red-800 text-[10px] font-bold">REJECTED • RESUBMIT NEEDED</span>`
+                          : !u.isVerified
+                          ? `<span class="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">RESUBMITTED • LOCKED</span>`
+                          : u.verificationStatus === 'pending_review'
+                          ? `<span class="px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-800 text-[10px] font-bold">ACTIVE • REVIEW PENDING</span>`
+                          : `<span class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">APPROVED (LIFETIME)</span>`
                       }
                       ${u.needsAnnualUpdate ? `<span class="px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-800 text-[10px] font-bold">NEEDS YEAR UPDATE</span>` : ''}
                       ${u.isBanned ? `<span class="px-2 py-0.5 rounded bg-red-100 text-red-800 text-[10px] font-bold">BANNED</span>` : ''}
@@ -2308,10 +2337,12 @@
                           <button data-open-role-modal="${u._id}" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">${u.isCardHolder ? 'Switch to Requester' : 'Make Card Holder'}</button>
                           <button data-open-user-reset="${u._id}" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Hostel / Days / Reset</button>
                           <button data-open-reset-pwd="${u._id}" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Reset Pass</button>
+                          <button data-view-id="${u._id}" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Selfie</button>
                           ${
-                            u.isVerified
-                              ? `<button data-revoke-user="${u._id}" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Revoke</button>`
-                              : `<button data-approve-user="${u._id}" class="px-2.5 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-semibold cursor-pointer">Approve</button>`
+                            u.isVerified && u.verificationStatus === 'approved'
+                              ? `<button data-open-reject-user="${u._id}" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Reject / Ask Resubmit</button>`
+                              : `<button data-approve-user="${u._id}" class="px-2.5 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-semibold cursor-pointer">Approve</button>
+                                 ${u.verificationStatus !== 'rejected' ? `<button data-open-reject-user="${u._id}" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Reject</button>` : ''}`
                           }
                           <button data-ban-user="${u._id}" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                             u.isBanned ? 'bg-emerald-700 text-white' : 'bg-amber-700 text-white'
@@ -2352,7 +2383,7 @@
                 <div class="text-2xl font-extrabold text-emerald-700 mt-1">₹${fmtInr(state.adminLedger.pendingPayoutsAmount || 0)}</div>
               </div>
               <div class="surface-card p-4">
-                <div class="text-xs text-zinc-500">Pending Approvals</div>
+                <div class="text-xs text-zinc-500">Approvals Queue</div>
                 <div class="text-2xl font-extrabold text-zinc-900 mt-1">${pendingUsers.length}</div>
               </div>
               <div class="surface-card p-4">
@@ -2362,7 +2393,7 @@
             </div>
 
             <div class="flex flex-wrap gap-2">
-              ${tabBtn('pending', `Pending Users (${pendingUsers.length})`)}
+              ${tabBtn('pending', `Approvals (${pendingUsers.length})`)}
               ${tabBtn('payouts', `UPI Payouts (${pendingPayoutCount})`)}
               ${tabBtn('tickets', `Tickets (${openTicketsCount})`)}
               ${tabBtn('feedbacks', `Feedbacks (${state.adminFeedbacks.length})`)}
@@ -2866,6 +2897,53 @@
         `);
       }
 
+      function openRejectUserModal(u) {
+        openModal(`
+          <div class="surface-card max-w-md w-full p-6 shadow-2xl fade-in">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-lg font-extrabold text-zinc-900">Reject Selfie &amp; Ask Resubmit</h3>
+              <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
+            </div>
+            <p class="text-xs text-zinc-500 mb-3">
+              Student: <strong class="text-zinc-900">${esc(u.name)}</strong> (<span class="font-mono">${esc(u.registrationNumber || 'N/A')}</span>) • Ordering &amp; hosting access will pause immediately and an email will be sent from <span class="font-mono">laundryshareservice@gmail.com</span> asking them to resubmit a clear selfie.
+            </p>
+            <form id="rejectUserForm" data-user-id="${u._id}" class="space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">Reason for Rejection (shown to student)</label>
+                <textarea name="reason" rows="3" required placeholder="e.g. Selfie is blurry or dark. Please take a clear front-camera selfie in good lighting." class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm">Selfie was unclear or face was not clearly visible. Please take a clear front-camera selfie and resubmit.</textarea>
+              </div>
+              <div class="flex justify-end gap-2 pt-1">
+                <button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">Cancel</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs font-semibold cursor-pointer">Reject &amp; Request Resubmit</button>
+              </div>
+            </form>
+          </div>
+        `);
+      }
+
+      function renderSelfieResubmitGate(user) {
+        return `
+          <div class="max-w-lg mx-auto mt-6 surface-card p-7 fade-in space-y-4">
+            <div class="inline-flex items-center px-2.5 py-1 rounded-md bg-red-50 border border-red-200 text-red-800 text-xs font-bold">
+              Selfie Rejected — Resubmission Required
+            </div>
+            <h2 class="text-xl font-extrabold text-zinc-900">Please Resubmit Your Live Selfie</h2>
+            <p class="text-xs text-zinc-600 leading-relaxed">
+              Your verification selfie was not approved by Admin. Browsing and ordering are paused until you capture a clear front-camera selfie and Admin verifies it.
+            </p>
+            ${
+              user.rejectionReason
+                ? `<div class="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900"><strong>Admin Note:</strong> ${esc(user.rejectionReason)}</div>`
+                : ''
+            }
+            <form id="resubmitSelfieForm" class="space-y-4">
+              ${renderSelfieCaptureWidget({ target: 'resubmit', photo: state.resubmitSelfiePhoto })}
+              <button type="submit" class="btn-primary w-full py-2.5 text-sm cursor-pointer">Resubmit Selfie for Admin Approval</button>
+            </form>
+          </div>
+        `;
+      }
+
       function openAdminResetPasswordModal(u) {
         openModal(`
           <div class="surface-card max-w-md w-full p-6 shadow-2xl fade-in">
@@ -3197,7 +3275,11 @@
         } else if (!user.hasPassword) {
           main.innerHTML = renderSetPasswordGate();
         } else if (!user.isVerified && !user.isAdmin) {
-          main.innerHTML = `<div class="max-w-md mx-auto mt-10 surface-card p-7 text-center"><span class="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">Pending Admin Verification</span><h2 class="text-lg font-bold text-zinc-900 mt-3">Waiting for Approval</h2><p class="text-sm text-zinc-500 mt-1">An admin will verify your live selfie shortly before you can browse or accept orders.</p></div>`;
+          if (user.verificationStatus === 'rejected') {
+            main.innerHTML = renderSelfieResubmitGate(user);
+          } else {
+            main.innerHTML = `<div class="max-w-md mx-auto mt-10 surface-card p-7 text-center"><span class="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">Resubmitted Selfie Under Review</span><h2 class="text-lg font-bold text-zinc-900 mt-3">Waiting for Admin Re-Verification</h2><p class="text-sm text-zinc-500 mt-1">We received your updated live selfie! An admin will verify it shortly before access resumes.</p></div>`;
+          }
         } else if (user.needsAnnualUpdate && !user.isAdmin) {
           main.innerHTML = renderAnnualUpdate();
         } else if (state.activeView === 'search') {
@@ -3564,6 +3646,12 @@
           return;
         }
 
+        if (btn.dataset.openRejectUser) {
+          const u = state.adminPendingUsers.find((x) => x._id === btn.dataset.openRejectUser) || state.adminUsers.find((x) => x._id === btn.dataset.openRejectUser);
+          if (u) openRejectUserModal(u);
+          return;
+        }
+
         if (btn.dataset.approveUser) {
           try {
             await api(`/api/admin/users/${btn.dataset.approveUser}/verify`, { method: 'PATCH' });
@@ -3790,6 +3878,7 @@
             const compressed = await compressImageFile(e.target.files[0], 640, 0.78);
             const target = e.target.dataset.selfieTarget || 'register';
             if (target === 'annual') state.annualForm.idCardPhoto = compressed;
+            else if (target === 'resubmit') state.resubmitSelfiePhoto = compressed;
             else state.registerForm.idCardPhoto = compressed;
             stopSelfieCamera(true);
             render();
@@ -3817,6 +3906,50 @@
       });
 
       document.addEventListener('submit', async (e) => {
+        if (e.target.id === 'resubmitSelfieForm') {
+          e.preventDefault();
+          if (!state.resubmitSelfiePhoto) {
+            showToast('Please capture a clear live selfie with your front camera first.', 'error');
+            return;
+          }
+          try {
+            const res = await api('/api/users/resubmit-selfie', {
+              method: 'PATCH',
+              body: JSON.stringify({
+                selfiePhoto: state.resubmitSelfiePhoto,
+                idCardPhoto: state.resubmitSelfiePhoto,
+              }),
+            });
+            stopSelfieCamera();
+            state.resubmitSelfiePhoto = '';
+            state.user = res.user;
+            setCachedUser(res.user);
+            showToast('New selfie submitted! Admin will review it shortly.', 'info');
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (e.target.id === 'rejectUserForm') {
+          e.preventDefault();
+          const userId = e.target.dataset.userId;
+          const reason = e.target.reason.value.trim();
+          try {
+            await api(`/api/admin/users/${userId}/reject`, {
+              method: 'PATCH',
+              body: JSON.stringify({ reason }),
+            });
+            closeModal();
+            showToast('Student verification rejected — asked to resubmit selfie.', 'info');
+            await refreshActiveViewData();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
         if (e.target.id === 'loginForm') {
           e.preventDefault();
           try {
@@ -3878,7 +4011,12 @@
             setCachedUser(res.user);
             state.activeView = defaultViewForUser(res.user);
             syncUrlForView(state.activeView, { replace: true });
-            showToast(res.user.isAdmin ? 'Admin auto-verified!' : 'Registered! Awaiting admin approval.', 'info');
+            showToast(
+              res.user.isAdmin
+                ? 'Admin auto-verified!'
+                : 'Thanks for choosing LaundryShare! Account active right away — selfie queued for review.',
+              'info'
+            );
             await refreshActiveViewData();
             if (!res.user.hasPassword) {
               openSetPasswordModal({ afterGoogleLogin: true });

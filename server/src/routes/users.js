@@ -38,6 +38,46 @@ router.get('/me', requireAuth, async (req, res) => {
   }
 });
 
+router.patch('/resubmit-selfie', requireAuth, requirePasswordSet, requireServiceActive, async (req, res) => {
+  try {
+    if (req.user.isBanned) {
+      return res.status(403).json({ error: 'Account suspended.' });
+    }
+    if (req.user.isVerified && req.user.verificationStatus !== 'rejected') {
+      return res.status(400).json({ error: 'Your verification is already active.' });
+    }
+
+    const { selfiePhoto, idCardPhoto } = req.body || {};
+    const verificationPhoto = selfiePhoto || idCardPhoto;
+    if (!verificationPhoto || !isValidImageDataUrl(verificationPhoto)) {
+      return res.status(400).json({ error: 'Please capture a clear live selfie photo (PNG/JPG/WEBP).' });
+    }
+
+    // Security invariant: once rejected, keep isVerified false until Admin explicitly approves the new selfie
+    const updated = await db.updateUserById(req.user._id, {
+      idCardPhoto: String(verificationPhoto).trim(),
+      verificationStatus: 'pending_review',
+      rejectionReason: '',
+      selfieSubmittedAt: new Date(),
+      isVerified: false,
+    });
+
+    const slotStats = updated.isCardHolder ? await getCardHolderSlotStats(updated) : {};
+    return res.json({
+      user: {
+        ...sanitizeUser(updated, {
+          includeMobile: true,
+          includeSensitiveProfile: true,
+          includeUpi: true,
+        }),
+        ...slotStats,
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to resubmit selfie.' });
+  }
+});
+
 router.patch('/:id/annual-update', requireAuth, requirePasswordSet, requireServiceActive, async (req, res) => {
   try {
     const targetId = String(req.params.id);
@@ -144,6 +184,11 @@ router.patch('/:id', requireAuth, requirePasswordSet, async (req, res) => {
     const target = await db.findUserById(targetId);
     if (!target) {
       return res.status(404).json({ error: 'User not found.' });
+    }
+    if (!target.isVerified && !target.isAdmin && req.user.isAdmin !== true) {
+      return res.status(403).json({
+        error: 'Verification rejected or awaiting admin review. Resubmit your selfie to continue.',
+      });
     }
 
     const body = req.body || {};

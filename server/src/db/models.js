@@ -16,6 +16,14 @@ const userSchema = new mongoose.Schema(
     isAdmin: { type: Boolean, default: false },
     isBanned: { type: Boolean, default: false },
     isVerified: { type: Boolean, default: false },
+    verificationStatus: {
+      type: String,
+      enum: ['pending_review', 'approved', 'rejected'],
+      default: 'approved',
+      index: true,
+    },
+    rejectionReason: { type: String, default: '', trim: true },
+    selfieSubmittedAt: { type: Date, default: null },
     isAvailable: { type: Boolean, default: false },
     depositDays: {
       type: [String],

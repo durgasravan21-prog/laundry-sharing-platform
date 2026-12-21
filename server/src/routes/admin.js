@@ -11,6 +11,7 @@ import {
 import { db } from '../db/store.js';
 import { requireAdmin, requireAuth, sanitizeUser } from '../middleware/auth.js';
 import { isCashfreeConfigured, refundCashfreeOrder } from '../services/cashfree.js';
+import { sendVerificationApprovedEmail, sendVerificationRejectedEmail } from '../services/notify.js';
 import { formatBookingForViewer, formatBookingsForViewer } from '../services/slots.js';
 
 const router = express.Router();
@@ -195,9 +196,12 @@ router.delete('/hostels/:name', async (req, res) => {
 
 router.get('/pending-users', async (_req, res) => {
   try {
-    const users = await db.listUsers({ isVerified: false, isAdmin: false });
+    const allStudents = await db.listUsers({ isAdmin: false });
+    const pending = allStudents.filter(
+      (u) => u.verificationStatus === 'pending_review' || (!u.isVerified && u.verificationStatus !== 'rejected')
+    );
     return res.json({
-      users: users.map((u) =>
+      users: pending.map((u) =>
         sanitizeUser(u, { includeIdPhoto: true, includeMobile: true, includeSensitiveProfile: true, includeUpi: true })
       ),
     });
@@ -225,7 +229,7 @@ router.get('/users/:id/photo', async (req, res) => {
     if (!user) return res.status(404).json({ error: 'User not found.' });
     return res.json({ idCardPhoto: user.idCardPhoto || '' });
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'Failed to load student ID photo.' });
+    return res.status(500).json({ error: err.message || 'Failed to load student selfie.' });
   }
 });
 
@@ -234,13 +238,53 @@ router.patch('/users/:id/verify', async (req, res) => {
     const user = await db.findUserById(req.params.id);
     if (!user) return res.status(404).json({ error: 'User not found.' });
 
-    // Lifetime approval saved permanently in DB until removed/revoked by admin
-    const updated = await db.updateUserById(user._id, { isVerified: true });
+    // Lifetime approval saved permanently in DB until rejected/revoked/removed by admin
+    const updated = await db.updateUserById(user._id, {
+      isVerified: true,
+      verificationStatus: 'approved',
+      rejectionReason: '',
+    });
+    if (!updated.isAdmin && user.verificationStatus !== 'approved') {
+      sendVerificationApprovedEmail({ email: updated.email, name: updated.name }).catch((err) => {
+        console.error('[MAIL] Verify email error:', err?.message || err);
+      });
+    }
     return res.json({
       user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeSensitiveProfile: true, includeUpi: true }),
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to verify user.' });
+  }
+});
+
+router.patch('/users/:id/reject', async (req, res) => {
+  try {
+    const user = await db.findUserById(req.params.id);
+    if (!user) return res.status(404).json({ error: 'User not found.' });
+    if (user.isAdmin) {
+      return res.status(400).json({ error: 'Cannot reject an admin account.' });
+    }
+
+    const reason =
+      String(req.body?.reason || '').trim().slice(0, 300) ||
+      'Verification selfie was unclear or invalid. Please retake a clear live front-camera selfie and resubmit.';
+
+    const updated = await db.updateUserById(user._id, {
+      isVerified: false,
+      verificationStatus: 'rejected',
+      isAvailable: false,
+      rejectionReason: reason,
+    });
+
+    sendVerificationRejectedEmail({ email: updated.email, name: updated.name, reason }).catch((err) => {
+      console.error('[MAIL] Reject email error:', err?.message || err);
+    });
+
+    return res.json({
+      user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeSensitiveProfile: true, includeUpi: true }),
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to reject user.' });
   }
 });
 
@@ -252,7 +296,15 @@ router.patch('/users/:id/revoke', async (req, res) => {
       return res.status(400).json({ error: 'Cannot revoke admin verification.' });
     }
 
-    const updated = await db.updateUserById(user._id, { isVerified: false });
+    const reason =
+      String(req.body?.reason || '').trim().slice(0, 300) ||
+      'Verification was revoked by Admin. Please submit a clear live front-camera selfie.';
+    const updated = await db.updateUserById(user._id, {
+      isVerified: false,
+      verificationStatus: 'rejected',
+      isAvailable: false,
+      rejectionReason: reason,
+    });
     return res.json({
       user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeSensitiveProfile: true, includeUpi: true }),
     });

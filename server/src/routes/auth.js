@@ -17,6 +17,7 @@ import {
 import { db } from '../db/store.js';
 import { requireAuth, sanitizeUser, signAuthToken, verifyFirebaseIdToken } from '../middleware/auth.js';
 import { isCashfreeConfigured } from '../services/cashfree.js';
+import { sendOnboardingEmail } from '../services/notify.js';
 
 const router = express.Router();
 
@@ -166,7 +167,7 @@ router.post('/register', async (req, res) => {
 
     const passwordHash = await bcrypt.hash(String(password), 10);
 
-    // Never trust client-sent isAdmin/isVerified flags; derive strictly from ADMIN_EMAIL
+    // Provisional instant access so students can explore & order immediately while queued for Admin selfie review
     const user = await db.createUser({
       email: cleanEmail,
       passwordHash,
@@ -178,7 +179,10 @@ router.post('/register', async (req, res) => {
       roomNumber: cleanRoom,
       isCardHolder: wantCardHolder,
       isAdmin,
-      isVerified: isAdmin,
+      isVerified: true,
+      verificationStatus: isAdmin ? 'approved' : 'pending_review',
+      rejectionReason: '',
+      selfieSubmittedAt: new Date(),
       isBanned: false,
       isAvailable: wantCardHolder,
       depositDays: cleanDepositDays,
@@ -191,6 +195,18 @@ router.post('/register', async (req, res) => {
       reportCount: 0,
       idCardPhoto: String(verificationPhoto || ''),
     });
+
+    if (!isAdmin) {
+      sendOnboardingEmail({
+        email: user.email,
+        name: user.name,
+        hostel: user.hostel,
+        isCardHolder: user.isCardHolder,
+        depositDays: user.depositDays,
+      }).catch((mailErr) => {
+        console.error('[MAIL] Onboarding email error:', mailErr?.message || mailErr);
+      });
+    }
 
     const token = signAuthToken(user);
     return res.status(201).json({

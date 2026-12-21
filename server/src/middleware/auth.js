@@ -154,6 +154,9 @@ export function sanitizeUser(
     };
   }
 
+  const verificationStatus =
+    user.verificationStatus || (user.isAdmin || user.isVerified ? 'approved' : 'pending_review');
+
   return {
     _id: String(user._id),
     email: includeSensitiveProfile ? user.email : null,
@@ -166,6 +169,8 @@ export function sanitizeUser(
     isAdmin: Boolean(user.isAdmin),
     isBanned: Boolean(user.isBanned),
     isVerified: Boolean(user.isVerified),
+    verificationStatus,
+    rejectionReason: user.isVerified ? '' : String(user.rejectionReason || ''),
     isAvailable: Boolean(user.isAvailable),
     depositDays: Array.isArray(user.depositDays) ? user.depositDays : [],
     depositDaysLocked: Boolean(user.depositDaysLocked),

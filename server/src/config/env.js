@@ -64,7 +64,9 @@ export const env = {
   firebaseAuthDomain: (process.env.FIREBASE_AUTH_DOMAIN || '').trim(),
   firebaseAppId: (process.env.FIREBASE_APP_ID || '').trim(),
   resendApiKey: (process.env.RESEND_API_KEY || '').trim(),
-  notifyFromEmail: (process.env.NOTIFY_FROM_EMAIL || 'onboarding@resend.dev').trim(),
+  gmailUser: (process.env.GMAIL_USER || 'laundryshareservice@gmail.com').trim(),
+  gmailAppPassword: (process.env.GMAIL_APP_PASSWORD || '').trim(),
+  notifyFromEmail: (process.env.NOTIFY_FROM_EMAIL || 'laundryshareservice@gmail.com').trim(),
   notifyToEmail: (process.env.NOTIFY_TO_EMAIL || 'laundryshareservice@gmail.com').trim(),
 };
 
