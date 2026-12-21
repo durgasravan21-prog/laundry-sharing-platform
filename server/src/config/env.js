@@ -71,6 +71,8 @@ export const env = {
   gmailAppPassword: (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '').trim(),
   notifyFromEmail: (process.env.NOTIFY_FROM_EMAIL || 'laundryshareservice@gmail.com').trim(),
   notifyToEmail: (process.env.NOTIFY_TO_EMAIL || 'laundryshareservice@gmail.com').trim(),
+  redisUrl: (process.env.REDIS_URL || '').trim(),
+  otelSlowMs: Number(process.env.OTEL_SLOW_MS || 250),
   isRender: Boolean(process.env.RENDER || process.env.RENDER_SERVICE_ID),
 };
 

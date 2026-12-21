@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import express from 'express';
@@ -9,6 +10,7 @@ import { db, initDatabase } from './db/store.js';
 import { isCashfreeConfigured } from './services/cashfree.js';
 import { createRateLimiter } from './middleware/rateLimit.js';
 import { sanitizeInputsMiddleware } from './middleware/sanitize.js';
+import { parseTraceparent, recordWebVital, startSpan } from './services/telemetry.js';
 import authRoutes from './routes/auth.js';
 import userRoutes from './routes/users.js';
 import bookingRoutes from './routes/bookings.js';
@@ -25,36 +27,87 @@ import {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const rootIndexHtml = path.resolve(__dirname, '..', '..', 'index.html');
+const projectRoot = path.resolve(__dirname, '..', '..');
+const rootIndexHtml = path.join(projectRoot, 'index.html');
+const publicDir = path.join(projectRoot, 'public');
+
 const rawIndexHtml = fs.readFileSync(rootIndexHtml);
+const indexHtmlEtag = `"${crypto.createHash('sha1').update(rawIndexHtml).digest('hex').slice(0, 16)}"`;
 const gzippedIndexHtml = zlib.gzipSync(rawIndexHtml);
+const brotliIndexHtml = zlib.brotliCompressSync(rawIndexHtml, {
+  params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6 },
+});
+
+const staticAssetCache = new Map();
+const MIME_TYPES = {
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.woff2': 'font/woff2',
+  '.svg': 'image/svg+xml',
+  '.webp': 'image/webp',
+  '.png': 'image/png',
+  '.json': 'application/json; charset=utf-8',
+};
+
+function getPrecompressedStaticAsset(relPath) {
+  const safePath = path.normalize(relPath).replace(/^(\.\.(\/|\\|$))+/, '');
+  if (staticAssetCache.has(safePath)) return staticAssetCache.get(safePath);
+  const fullPath = path.join(publicDir, safePath);
+  if (!fullPath.startsWith(publicDir) || !fs.existsSync(fullPath)) return null;
+  const stat = fs.statSync(fullPath);
+  if (!stat.isFile()) return null;
+  const ext = path.extname(fullPath).toLowerCase();
+  const mime = MIME_TYPES[ext] || 'application/octet-stream';
+  const raw = fs.readFileSync(fullPath);
+  const etag = `"${crypto.createHash('sha1').update(raw).digest('hex').slice(0, 16)}"`;
+  const shouldCompress = ext === '.css' || ext === '.js' || ext === '.mjs' || ext === '.svg' || ext === '.json';
+  const entry = {
+    raw,
+    mime,
+    etag,
+    isFont: ext === '.woff2',
+    gzip: shouldCompress ? zlib.gzipSync(raw) : null,
+    br: shouldCompress
+      ? zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6 } })
+      : null,
+  };
+  staticAssetCache.set(safePath, entry);
+  return entry;
+}
 
 const app = express();
 app.set('trust proxy', 1);
 
-// Built-in lightweight gzip compression for fast HTML & JSON delivery
+// Brotli (preferred) + Gzip compression for fast API JSON & HTML delivery
 app.use((req, res, next) => {
   const accept = String(req.headers['accept-encoding'] || '');
-  if (!accept.includes('gzip') || req.method === 'HEAD') return next();
+  const useBr = accept.includes('br');
+  const useGzip = accept.includes('gzip');
+  if ((!useBr && !useGzip) || req.method === 'HEAD') return next();
   const origSend = res.send.bind(res);
   res.send = (body) => {
-    if (res.headersSent) return origSend(body);
+    if (res.headersSent || res.getHeader('Content-Encoding')) return origSend(body);
     const type = String(res.getHeader('Content-Type') || '');
     const isCompressible =
       typeof body === 'string' ||
       Buffer.isBuffer(body) ||
       type.includes('json') ||
       type.includes('text') ||
+      type.includes('javascript') ||
+      type.includes('css') ||
       type.includes('xml');
     if (!isCompressible) return origSend(body);
     const raw = Buffer.isBuffer(body) ? body : Buffer.from(String(body));
-    if (raw.length < 1024) return origSend(body);
+    if (raw.length < 768) return origSend(body);
     try {
-      const zipped = zlib.gzipSync(raw);
-      res.setHeader('Content-Encoding', 'gzip');
+      const compressed = useBr
+        ? zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } })
+        : zlib.gzipSync(raw);
+      res.setHeader('Content-Encoding', useBr ? 'br' : 'gzip');
       res.setHeader('Vary', 'Accept-Encoding');
-      res.setHeader('Content-Length', zipped.length);
-      return res.end(zipped);
+      res.setHeader('Content-Length', compressed.length);
+      return res.end(compressed);
     } catch {
       return origSend(body);
     }
@@ -94,9 +147,51 @@ app.use(
   })
 );
 
+// Serve self-hosted fonts & split JS/CSS assets with aggressive CDN/browser caching & Brotli
+function serveStaticSubtree(prefixDir, { immutableAlways = false } = {}) {
+  return (req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    const rel = `${prefixDir}${req.path}`;
+    const asset = getPrecompressedStaticAsset(rel);
+    if (!asset) return res.status(404).end();
+
+    res.setHeader('Content-Type', asset.mime);
+    res.setHeader('ETag', asset.etag);
+    const hasVersion = Boolean(req.query?.v);
+    if (immutableAlways || asset.isFont || hasVersion) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    } else {
+      res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+    }
+    res.setHeader('Vary', 'Accept-Encoding');
+
+    if (req.headers['if-none-match'] === asset.etag) {
+      return res.status(304).end();
+    }
+
+    const accept = String(req.headers['accept-encoding'] || '');
+    if (asset.br && accept.includes('br')) {
+      res.setHeader('Content-Encoding', 'br');
+      res.setHeader('Content-Length', asset.br.length);
+      return req.method === 'HEAD' ? res.status(200).end() : res.end(asset.br);
+    }
+    if (asset.gzip && accept.includes('gzip')) {
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Content-Length', asset.gzip.length);
+      return req.method === 'HEAD' ? res.status(200).end() : res.end(asset.gzip);
+    }
+    res.setHeader('Content-Length', asset.raw.length);
+    return req.method === 'HEAD' ? res.status(200).end() : res.end(asset.raw);
+  };
+}
+
+app.use('/fonts', serveStaticSubtree('fonts', { immutableAlways: true }));
+app.use('/assets', serveStaticSubtree('assets', { immutableAlways: false }));
+
 app.use(
   express.json({
     limit: '10mb',
+    type: ['application/json', 'text/plain'],
     verify: (req, _res, buf) => {
       req.rawBody = buf.toString('utf8');
     },
@@ -106,6 +201,7 @@ app.use(sanitizeInputsMiddleware);
 
 const authLimiter = createRateLimiter({ windowMs: 60000, max: 40, keyPrefix: 'auth' });
 const paymentLimiter = createRateLimiter({ windowMs: 60000, max: 30, keyPrefix: 'pay' });
+const vitalsLimiter = createRateLimiter({ windowMs: 60000, max: 120, keyPrefix: 'vitals' });
 
 app.get('/health', (_req, res) => {
   res.json({
@@ -119,19 +215,53 @@ app.get('/health', (_req, res) => {
 });
 
 app.use('/api', (req, res, next) => {
-  const start = Date.now();
   const pathUrl = req.originalUrl.split('?')[0];
-  console.log(`[API ->] ${req.method} ${pathUrl}`);
+  const incoming = parseTraceparent(req.headers['traceparent']);
+  const span = startSpan(`${req.method} ${pathUrl}`, {
+    traceId: incoming?.traceId,
+    parentSpanId: incoming?.parentSpanId,
+    attributes: {
+      'http.method': req.method,
+      'http.route': pathUrl,
+    },
+  });
+  res.setHeader('X-Trace-Id', span.traceId);
+  res.setHeader('traceparent', `00-${span.traceId}-${span.spanId}-01`);
+
+  if (pathUrl !== '/api/metrics/vitals') {
+    console.log(`[API ->] ${req.method} ${pathUrl}`);
+  }
   res.on('finish', () => {
-    const ms = Date.now() - start;
-    console.log(`[API <-] ${req.method} ${pathUrl} ${res.statusCode} (${ms}ms)`);
+    const finished = span.end({ statusCode: res.statusCode });
+    if (pathUrl !== '/api/metrics/vitals') {
+      console.log(`[API <-] ${req.method} ${pathUrl} ${res.statusCode} (${finished.durationMs}ms)`);
+    }
   });
   next();
+});
+
+app.post('/api/metrics/vitals', vitalsLimiter, (req, res) => {
+  try {
+    const body = req.body || {};
+    const list = Array.isArray(body.metrics) ? body.metrics : [body];
+    let accepted = 0;
+    for (const item of list.slice(0, 10)) {
+      if (recordWebVital({ name: item?.name, value: item?.value, path: item?.path })) {
+        accepted += 1;
+      }
+    }
+    return res.json({ ok: true, accepted });
+  } catch {
+    return res.status(400).json({ ok: false });
+  }
 });
 
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
 app.use('/api/auth/reset-password-google', authLimiter);
+app.use('/api/auth/send-otp', authLimiter);
+app.use('/api/auth/verify-otp-login', authLimiter);
+app.use('/api/auth/reset-password-otp', authLimiter);
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/bookings', bookingRoutes);
@@ -226,6 +356,7 @@ app.get('/robots.txt', (req, res) => {
   const host = req.get('host');
   const proto = req.get('x-forwarded-proto') || req.protocol || 'https';
   const baseUrl = host ? `${proto}://${host}` : 'https://laundry-sharing-platform.onrender.com';
+  res.setHeader('Cache-Control', 'public, max-age=86400');
   res.type('text/plain').send(
     `User-agent: *\nAllow: /\nAllow: /contact\nAllow: /terms\nAllow: /refunds\nAllow: /privacy\nSitemap: ${baseUrl}/sitemap.xml\n`
   );
@@ -242,16 +373,26 @@ app.get('/sitemap.xml', (req, res) => {
         `  <url>\n    <loc>${baseUrl}${p}</loc>\n    <changefreq>weekly</changefreq>\n    <priority>${p === '/' ? '1.0' : '0.8'}</priority>\n  </url>`
     )
     .join('\n')}\n</urlset>\n`;
+  res.setHeader('Cache-Control', 'public, max-age=86400');
   res.type('application/xml').send(xml);
 });
 
 app.get('*', (req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('ETag', indexHtmlEtag);
+  res.setHeader('Vary', 'Accept-Encoding');
+  if (req.headers['if-none-match'] === indexHtmlEtag) {
+    return res.status(304).end();
+  }
   const accept = String(req.headers['accept-encoding'] || '');
+  if (accept.includes('br')) {
+    res.setHeader('Content-Encoding', 'br');
+    res.setHeader('Content-Length', brotliIndexHtml.length);
+    return res.end(brotliIndexHtml);
+  }
   if (accept.includes('gzip')) {
     res.setHeader('Content-Encoding', 'gzip');
-    res.setHeader('Vary', 'Accept-Encoding');
     res.setHeader('Content-Length', gzippedIndexHtml.length);
     return res.end(gzippedIndexHtml);
   }

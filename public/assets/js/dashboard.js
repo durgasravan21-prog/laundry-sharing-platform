@@ -1,0 +1,1050 @@
+import {
+  VALID_DAYS,
+  STEPS,
+  STATUS_META,
+  TICKET_STATUS_META,
+  state,
+  esc,
+  fmtInr,
+  roundMoney,
+  getHostels,
+  getFeeRates,
+  calculateOrderPricing,
+  makeProofSvg,
+  api,
+  setCachedUser,
+  showToast,
+  openModal,
+  closeModal,
+  render,
+  renderSkeletonCards,
+  renderSelfieCaptureWidget,
+  syncUrlForView,
+  refreshActiveViewData,
+  loadCashfreeSdk,
+  defaultViewForUser,
+} from './core.js?v=20261221c';
+
+export       async function verifyAndFinalizeOrder(orderId, fallbackMeta = {}) {
+        try {
+          const verifyRes = await api('/api/payment/cashfree/verify', {
+            method: 'POST',
+            body: JSON.stringify({ orderId }),
+          });
+          sessionStorage.removeItem('ls_pending_cf');
+          state.paymentError = '';
+          state.failedPayment = null;
+          const paidTotal = verifyRes.booking?.totalAmount || calculateOrderPricing(verifyRes.booking?.clothCount || fallbackMeta.clothCount || 1).totalAmount;
+          showToast(`Paid ₹${fmtInr(paidTotal)} via Cashfree! Order confirmed.`);
+          state.activeView = 'requester';
+          syncUrlForView('requester', { replace: true });
+          await refreshActiveViewData();
+          if (state.user && !state.user.hasSubmittedFeedback && !state.feedbackPromptDismissed) {
+            openFeedbackModal();
+          }
+          return true;
+        } catch (err) {
+          sessionStorage.removeItem('ls_pending_cf');
+          state.paymentError = err.message || 'Cashfree verification failed.';
+          state.failedPayment = {
+            orderId,
+            cardHolderId: err.data?.cardHolderId || fallbackMeta.cardHolderId || '',
+            clothCount: Number(err.data?.clothCount || fallbackMeta.clothCount || 1),
+            amount: Number(err.data?.amount || fallbackMeta.amount || 0),
+            status: err.data?.status || 'FAILED',
+            error: state.paymentError,
+          };
+          state.activeView = 'paymentFailed';
+          syncUrlForView('paymentFailed');
+          showToast(state.paymentError, 'error');
+          render();
+          return false;
+        }
+      }
+
+
+export       async function handleCashfreeCheckout(holderId, clothCount) {
+        if (!holderId) {
+          showToast('Please select a verified card holder to book.', 'error');
+          state.activeView = 'search';
+          render();
+          return;
+        }
+        state.paymentError = '';
+        state.payingHolderId = holderId;
+        render();
+
+        let createdOrder = null;
+        try {
+          createdOrder = await api('/api/payment/cashfree/create-order', {
+            method: 'POST',
+            body: JSON.stringify({ cardHolderId: holderId, clothCount }),
+          });
+
+          await loadCashfreeSdk();
+
+          sessionStorage.setItem(
+            'ls_pending_cf',
+            JSON.stringify({
+              orderId: createdOrder.orderId,
+              cardHolderId: holderId,
+              clothCount,
+              amount: createdOrder.amount,
+            })
+          );
+
+          const cashfree = window.Cashfree({ mode: createdOrder.mode || state.config.cashfreeMode || 'sandbox' });
+          const result = await cashfree.checkout({
+            paymentSessionId: createdOrder.paymentSessionId,
+            redirectTarget: '_modal',
+          });
+
+          if (result && result.error) {
+            // Check server order status once in case UPI completed right before modal closed
+            try {
+              const verifiedRes = await api('/api/payment/cashfree/verify', {
+                method: 'POST',
+                body: JSON.stringify({ orderId: createdOrder.orderId }),
+              });
+              if (verifiedRes?.booking) {
+                sessionStorage.removeItem('ls_pending_cf');
+                state.payingHolderId = '';
+                state.paymentError = '';
+                state.failedPayment = null;
+                showToast(`Paid ₹${fmtInr(verifiedRes.booking.totalAmount || createdOrder.amount)} via Cashfree! Order confirmed.`);
+                state.activeView = 'requester';
+                syncUrlForView('requester', { replace: true });
+                await refreshActiveViewData();
+                if (state.user && !state.user.hasSubmittedFeedback && !state.feedbackPromptDismissed) {
+                  openFeedbackModal();
+                }
+                return;
+              }
+            } catch {}
+            const rawMsg = result.error.message || 'Cashfree checkout was cancelled or failed.';
+            sessionStorage.removeItem('ls_pending_cf');
+            state.payingHolderId = '';
+            state.paymentError = /whitelist|enabled|approved|domain/i.test(rawMsg)
+              ? `${rawMsg} — Add ${window.location.origin} in Cashfree Merchant Dashboard > Developers > Whitelisting.`
+              : rawMsg;
+            state.failedPayment = {
+              orderId: createdOrder.orderId,
+              cardHolderId: holderId,
+              clothCount,
+              amount: createdOrder.amount,
+              status: 'CANCELLED_OR_FAILED',
+              error: state.paymentError,
+            };
+            state.activeView = 'paymentFailed';
+            syncUrlForView('paymentFailed');
+            showToast(state.paymentError, 'error');
+            render();
+            return;
+          }
+
+          state.payingHolderId = '';
+          await verifyAndFinalizeOrder(createdOrder.orderId, {
+            cardHolderId: holderId,
+            clothCount,
+            amount: createdOrder.amount,
+          });
+        } catch (err) {
+          sessionStorage.removeItem('ls_pending_cf');
+          state.payingHolderId = '';
+          state.paymentError = err.message || 'Payment could not be completed.';
+          if (createdOrder?.orderId) {
+            state.failedPayment = {
+              orderId: createdOrder.orderId,
+              cardHolderId: holderId,
+              clothCount,
+              amount: createdOrder.amount,
+              status: 'FAILED',
+              error: state.paymentError,
+            };
+            state.activeView = 'paymentFailed';
+            syncUrlForView('paymentFailed');
+          }
+          showToast(state.paymentError, 'error');
+          render();
+        }
+      }
+
+
+export function renderSearchCardHolders() {
+  const currentUser = state.user;
+  const todayName = state.config.todayWeekdayIST || VALID_DAYS[new Date().getDay()];
+  const query = String(state.searchFilter || '').trim().toLowerCase();
+  const dayFilter = String(state.searchDayFilter || '').trim();
+
+  const filtered = state.cardHolders.filter((h) => {
+    if (dayFilter && !(h.depositDays || []).includes(dayFilter)) return false;
+    if (!query) return true;
+    const hay = `${h.hostel || ''} ${(h.depositDays || []).join(' ')} ${h.remainingSlots}`.toLowerCase();
+    return hay.includes(query);
+  });
+
+  const visibleLimit = Math.max(12, Number(state.searchVisibleCount || 12));
+  const visible = filtered.slice(0, visibleLimit);
+  const remainingMore = Math.max(0, filtered.length - visible.length);
+
+  return `
+    <div class="fade-in">
+      <div class="flex flex-wrap items-end justify-between gap-3 mb-5">
+        <div>
+          <div class="inline-flex items-center gap-1.5 text-xs font-semibold text-[#be4016] bg-[#fdf2ee] border border-[#f5d5c8] px-2.5 py-0.5 rounded-md mb-2">
+            <i data-lucide="building-2" class="w-3.5 h-3.5"></i>
+            <span>${esc(currentUser.hostel)} Hostel Only • ${esc(todayName)} (IST)</span>
+          </div>
+          <h2 class="text-2xl font-extrabold text-zinc-900">Available Card Holders</h2>
+          <p class="text-sm text-zinc-500 mt-0.5">Only verified card holders from <strong>${esc(currentUser.hostel)}</strong> with open slots today are shown. Personal details remain hidden until Cashfree payment &amp; acceptance.</p>
+        </div>
+        <button data-nav="requester" class="btn-secondary px-3.5 py-2 text-sm cursor-pointer">← My Bookings</button>
+      </div>
+
+      <div class="surface-card p-3.5 mb-5 flex flex-wrap items-center gap-2.5">
+        <input
+          id="searchHolderInput"
+          type="search"
+          value="${esc(state.searchFilter || '')}"
+          placeholder="Filter by deposit day or slot count (e.g. Mon, 5)..."
+          class="flex-1 min-w-[200px] px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm focus:outline-none focus:border-[#d94e1f]"
+        />
+        <select id="searchDaySelect" class="px-3 py-2 rounded-xl border border-[#e6e4df] text-xs font-semibold bg-white">
+          <option value="">All Days Today</option>
+          ${VALID_DAYS.map((d) => `<option value="${d}" ${dayFilter === d ? 'selected' : ''}>${d}</option>`).join('')}
+        </select>
+        <span class="text-xs text-zinc-500 tabular-nums">${filtered.length} holder(s)</span>
+      </div>
+
+      ${
+        state.user && state.user.isFirstBookingEligible
+          ? `<div class="surface-card p-4 mb-5 bg-gradient-to-r from-[#fdf2ee] via-[#fff7f4] to-[#f4fbf6] border-[#f5d5c8] flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-3">
+                <span class="w-9 h-9 rounded-xl bg-[#be4016] text-white inline-flex items-center justify-center shrink-0">
+                  <i data-lucide="gift" class="w-4 h-4"></i>
+                </span>
+                <div>
+                  <div class="text-xs font-extrabold uppercase tracking-wide text-[#be4016]">Welcome Offer Active &bull; Pay Less, Use More</div>
+                  <div class="text-sm font-bold text-zinc-900">Get <span class="text-[#c84b20]">1 Cloth FREE (&minus;₹10)</span> automatically on your first booking of 2+ clothes!</div>
+                </div>
+              </div>
+            </div>`
+          : ''
+      }
+
+      ${
+        state.paymentError
+          ? `<div class="mb-5 p-4 rounded-xl bg-red-50 border border-red-200 flex items-start justify-between gap-3">
+              <div class="text-sm text-red-800"><strong>Payment Error:</strong> ${esc(state.paymentError)}</div>
+              <button data-action="clear-payment-error" class="text-red-700 font-bold text-base leading-none cursor-pointer">&times;</button>
+            </div>`
+          : ''
+      }
+
+      ${
+        state.loadingHolders && state.cardHolders.length === 0
+          ? renderSkeletonCards(4)
+          : filtered.length === 0
+          ? `<div class="surface-card p-10 text-center">
+              <h3 class="font-bold text-zinc-900">No Matching Open Slots in ${esc(currentUser.hostel)}</h3>
+              <p class="text-sm text-zinc-500 mt-1">All active ${esc(todayName)} card holders matching your filter currently have 0 remaining slots or paused availability.</p>
+            </div>`
+          : `<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              ${visible
+                .map((h, idx) => {
+                  const offerEligible = Boolean(currentUser && currentUser.isFirstBookingEligible);
+                  const defaultCount = offerEligible && h.remainingSlots >= 2 ? 2 : Math.min(3, h.remainingSlots);
+                  const count = Math.min(state.selectedClothes[h._id] || defaultCount, h.remainingSlots);
+                  const pricing = calculateOrderPricing(count, { applyFirstOffer: offerEligible });
+                  const isPaying = state.payingHolderId === h._id;
+                  return `
+                    <div class="surface-card p-5 flex flex-col justify-between">
+                      <div>
+                        <div class="flex items-start justify-between gap-3">
+                          <div>
+                            <h3 class="font-bold text-base text-zinc-900">Verified Card Holder #${idx + 1}</h3>
+                            <p class="text-xs text-zinc-500 mt-0.5">${esc(h.hostel)} • ID-Verified Student</p>
+                          </div>
+                          <span class="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold tabular-nums">${h.remainingSlots}/9 open</span>
+                        </div>
+
+                        <div class="mt-3.5 text-xs text-zinc-600">
+                          Deposit Days: <strong class="text-zinc-900">${(h.depositDays || []).join(', ')}</strong>
+                        </div>
+
+                        <div class="mt-2 flex flex-wrap gap-1.5 text-[11px] tabular-nums">
+                          <span class="px-2 py-0.5 rounded bg-zinc-100 text-zinc-700 font-medium">Holder's own: ${h.selfClothesToday}</span>
+                          <span class="px-2 py-0.5 rounded bg-[#fdf2ee] text-[#be4016] font-medium">Booked: ${h.bookedByOthersToday}</span>
+                          <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-semibold">Open: ${h.remainingSlots} / 9</span>
+                        </div>
+
+                        <div class="mt-2.5 flex items-center gap-1.5 text-xs text-zinc-400">
+                          <i data-lucide="lock" class="w-3.5 h-3.5"></i>
+                          <span>Name, room &amp; phone unlock only after payment &amp; acceptance</span>
+                        </div>
+                      </div>
+
+                      <div class="mt-4 pt-4 border-t border-[#e6e4df]">
+                        <div class="flex items-center justify-between gap-3 mb-3.5">
+                          <div>
+                            <label class="block text-xs font-semibold text-zinc-700 mb-1">Clothes (1–${h.remainingSlots})</label>
+                            <select data-cloth-select="${h._id}" class="px-3 py-1.5 rounded-lg border border-[#e6e4df] text-sm bg-white font-semibold tabular-nums">
+                              ${Array.from({ length: h.remainingSlots }, (_, i) => i + 1)
+                                .map((n) => `<option value="${n}" ${n === count ? 'selected' : ''}>${n} cloth${n > 1 ? 'es' : ''}${offerEligible && n >= 2 ? ' (1st FREE)' : ''}</option>`)
+                                .join('')}
+                            </select>
+                          </div>
+                          <div class="text-right tabular-nums">
+                            ${
+                              pricing.freeClothes > 0
+                                ? `<div class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#fdf2ee] border border-[#f5d5c8] text-[#be4016] text-[11px] font-bold mb-1">🎁 1st Cloth FREE (−₹${fmtInr(pricing.discountAmount)})</div>`
+                                : ''
+                            }
+                            <div class="text-xs text-zinc-500">Wash: ₹${fmtInr(pricing.baseAmount)} + Fee &amp; GST: ₹${fmtInr(pricing.customerGatewayTotal)}</div>
+                            <div class="text-lg font-extrabold text-zinc-900">Pay ₹${fmtInr(pricing.totalAmount)}</div>
+                          </div>
+                        </div>
+
+                        <button
+                          data-pay-holder="${h._id}"
+                          data-pay-count="${count}"
+                          ${isPaying ? 'disabled' : ''}
+                          class="btn-primary w-full py-2.5 text-sm cursor-pointer"
+                        >
+                          ${isPaying ? 'Opening Cashfree Checkout...' : `Pay ₹${fmtInr(pricing.totalAmount)} &amp; Confirm Booking`}
+                        </button>
+                      </div>
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+            ${
+              remainingMore > 0
+                ? `<div class="mt-5 text-center" data-virtual-sentinel="search">
+                    <button data-action="load-more-holders" class="btn-secondary px-5 py-2.5 text-xs font-bold cursor-pointer">
+                      Show More Card Holders (${remainingMore} remaining)
+                    </button>
+                  </div>`
+                : ''
+            }`
+      }
+    </div>
+  `;
+}
+
+      function renderSelfieReviewBanner(user) {
+        if (!user || user.isAdmin || !user.isVerified || user.verificationStatus !== 'pending_review') {
+          return '';
+        }
+        return `
+          <div class="mb-4 px-4 py-3 rounded-xl bg-sky-50 border border-sky-200 flex flex-wrap items-center justify-between gap-2 text-xs text-sky-900">
+            <div>
+              <strong>Provisional Access Active:</strong> Thanks for choosing LaundryShare! You can explore &amp; order right away while Admin reviews your live selfie.
+            </div>
+            <span class="px-2 py-0.5 rounded-full bg-white border border-sky-200 text-[10px] font-bold text-sky-800">SELFIE IN REVIEW</span>
+          </div>
+        `;
+      }
+
+      function renderPasswordSetupBanner() {
+        return '';
+      }
+
+      function renderFirstOrderFeedbackBanner(myBookings) {
+        if (!state.user || state.user.hasSubmittedFeedback || !Array.isArray(myBookings) || myBookings.length === 0) {
+          return '';
+        }
+        return `
+          <div class="mb-5 p-4 rounded-2xl bg-[#fdf2ee] border border-[#f5d5c8] flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="text-xs font-bold text-[#be4016]">First Order Feedback — Help Us Improve LaundryShare</div>
+              <div class="text-xs text-zinc-700 mt-0.5">Thanks for placing your laundry booking! Share a quick rating and tell us what we should improve.</div>
+            </div>
+            <button data-action="open-feedback-modal" class="btn-primary px-3.5 py-2 text-xs cursor-pointer">Give Feedback</button>
+          </div>
+        `;
+      }
+
+      function renderSupportTicketsSection() {
+        const tickets = state.tickets || [];
+        return `
+          <div class="mt-8 pt-6 border-t border-[#e6e4df] space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-base font-bold text-zinc-900">Help &amp; Support Tickets</h3>
+                <p class="text-xs text-zinc-500 mt-0.5">Need help with a payment, refund, laundry order, or account change? Raise a ticket directly to the admin.</p>
+              </div>
+              <button data-action="open-ticket-modal" class="btn-secondary px-3.5 py-2 text-xs font-semibold cursor-pointer">+ Raise a Ticket</button>
+            </div>
+            ${
+              tickets.length === 0
+                ? `<div class="surface-card p-6 text-center text-xs text-zinc-500">No support tickets raised yet.</div>`
+                : `<div class="space-y-2.5">
+                    ${tickets
+                      .map((t) => {
+                        const tMeta = TICKET_STATUS_META[t.status] || TICKET_STATUS_META.open;
+                        return `
+                          <div class="surface-card p-4 space-y-2">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                              <div class="flex flex-wrap items-center gap-2">
+                                <span class="font-bold text-sm text-zinc-900">${esc(t.subject)}</span>
+                                <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${tMeta.bg} ${tMeta.border} ${tMeta.text}">${tMeta.label}</span>
+                                <span class="text-[11px] text-zinc-500">${esc(t.category)}</span>
+                              </div>
+                              <span class="text-[11px] text-zinc-400 tabular-nums">${new Date(t.createdAt).toLocaleDateString()}</span>
+                            </div>
+                            <p class="text-xs text-zinc-600">${esc(t.description)}</p>
+                            ${
+                              t.adminReply
+                                ? `<div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900"><strong>Admin Reply:</strong> ${esc(t.adminReply)}</div>`
+                                : ''
+                            }
+                          </div>
+                        `;
+                      })
+                      .join('')}
+                  </div>`
+            }
+          </div>
+        `;
+      }
+
+      function renderRequesterDashboard() {
+        const user = state.user;
+        const myBookings = state.bookings.filter((b) => String(b.requesterId) === String(user._id));
+
+        return `
+          <div class="fade-in">
+            ${renderSelfieReviewBanner(user)}
+            ${renderPasswordSetupBanner()}
+            ${renderFirstOrderFeedbackBanner(myBookings)}
+            <div class="flex flex-wrap items-end justify-between gap-3 mb-6">
+              <div>
+                <h2 class="text-2xl font-extrabold text-zinc-900">My Laundry Bookings</h2>
+                <p class="text-sm text-zinc-500 mt-0.5">Track every stage from payment to deposit proof and pickup confirmation.</p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button data-action="open-ticket-modal" class="btn-secondary px-3.5 py-2.5 text-sm cursor-pointer">Raise a Ticket</button>
+                <button data-nav="search" class="btn-primary px-4 py-2.5 text-sm cursor-pointer">+ Find ${esc(user.hostel)} Card Holders</button>
+              </div>
+            </div>
+
+            ${
+              myBookings.length === 0
+                ? `<div class="surface-card p-10 text-center">
+                    <h3 class="font-bold text-zinc-900">No bookings yet</h3>
+                    <p class="text-sm text-zinc-500 mt-1 mb-4">Find a verified card holder in ${esc(user.hostel)} to book 1–9 clothes at ₹10/cloth.</p>
+                    <button data-nav="search" class="btn-primary px-4 py-2 text-sm cursor-pointer">Browse Card Holders</button>
+                  </div>`
+                : `<div class="space-y-4">
+                    ${myBookings
+                      .map((b) => {
+                        const ch = b.cardHolder || {};
+                        const meta = STATUS_META[b.status] || STATUS_META.accepted;
+                        const rawStep = b.status === 'pending' ? 0 : STEPS.indexOf(b.status);
+                        const stepIdx = rawStep;
+
+                        return `
+                          <div class="surface-card p-5">
+                            <div class="flex flex-wrap items-start justify-between gap-3">
+                              <div>
+                                <div class="flex flex-wrap items-center gap-2">
+                                  <span class="font-display font-extrabold text-base text-zinc-900 tabular-nums">${b.clothCount} Cloth${b.clothCount > 1 ? 'es' : ''} — ₹${fmtInr(b.totalAmount)}</span>
+                                  ${b.freeClothes > 0 ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#fdf2ee] text-[#be4016] border border-[#f5d5c8]">🎁 ${b.freeClothes} Cloth FREE (−₹${fmtInr(b.discountAmount || b.freeClothes * 10)})</span>` : ''}
+                                  ${(b.customerFee || b.customerGst) ? `<span class="text-[11px] text-zinc-500 tabular-nums">(Wash ₹${fmtInr(b.baseAmount !== undefined ? b.baseAmount : (b.clothCount - (b.freeClothes || 0)) * 10)} + Fee/GST ₹${fmtInr((b.customerFee || 0) + (b.customerGst || 0))})</span>` : ''}
+                                  <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold border ${meta.bg} ${meta.border} ${meta.text}">${meta.label}</span>
+                                  ${b.isOverdue ? `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800">OVERDUE</span>` : ''}
+                                </div>
+                                <div class="text-xs text-zinc-600 mt-1.5">
+                                  Card Holder: <strong class="text-zinc-900">${esc(ch.name)}</strong> (${esc(ch.hostel)}${ch.roomNumber ? `, Room ${esc(ch.roomNumber)}` : ''})
+                                </div>
+                                <div class="text-xs text-zinc-600 mt-0.5">
+                                  Phone: ${ch.mobileNumber ? `<strong class="text-zinc-900 tabular-nums">${esc(ch.mobileNumber)}</strong>` : `<em class="text-zinc-400">Hidden until paid</em>`}
+                                </div>
+                              </div>
+
+                              <div class="text-right text-xs text-zinc-500 space-y-0.5 tabular-nums">
+                                <div>Booked: ${new Date(b.createdAt).toLocaleDateString()}</div>
+                                ${b.expectedReturnDate ? `<div>Return By: <strong class="text-zinc-900">${new Date(b.expectedReturnDate).toLocaleDateString()}</strong> (${b.extendCount}/2 ext.)</div>` : ''}
+                                <div>Cashfree: <span class="font-semibold ${b.paymentStatus === 'PAID' ? 'text-emerald-700' : 'text-zinc-700'}">${esc(b.paymentStatus)}</span></div>
+                              </div>
+                            </div>
+
+                            ${
+                              stepIdx >= 0
+                                ? `<div class="grid grid-cols-4 gap-1.5 mt-4">
+                                    ${STEPS.map((s, idx) => `
+                                      <div class="text-center py-1.5 px-1 rounded-lg text-[11px] font-semibold capitalize border ${
+                                        idx <= stepIdx ? 'bg-[#fdf2ee] text-[#be4016] border-[#f5d5c8]' : 'bg-[#f9f8f6] text-zinc-400 border-[#e6e4df]'
+                                      }">${s === 'accepted' ? 'paid & confirmed' : s}</div>
+                                    `).join('')}
+                                  </div>`
+                                : ''
+                            }
+
+                            ${
+                              b.depositPhoto || b.returnPhoto
+                                ? `<div class="flex flex-wrap gap-3 mt-4">
+                                    ${b.depositPhoto ? `<div><div class="text-[11px] font-semibold text-zinc-500 mb-1">Deposit Proof</div><img loading="lazy" decoding="async" src="${b.depositPhoto}" alt="Deposit proof" class="h-24 rounded-lg border border-[#e6e4df]"/></div>` : ''}
+                                    ${b.returnPhoto ? `<div><div class="text-[11px] font-semibold text-zinc-500 mb-1">Return Proof</div><img loading="lazy" decoding="async" src="${b.returnPhoto}" alt="Return proof" class="h-24 rounded-lg border border-[#e6e4df]"/></div>` : ''}
+                                  </div>`
+                                : ''
+                            }
+
+                            ${b.reportReason ? `<div class="mt-3 p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800"><strong>Dispute:</strong> ${esc(b.reportReason)}</div>` : ''}
+
+                            <div class="flex flex-wrap gap-2 mt-4">
+                              ${b.status === 'returned' ? `<button data-confirm-receipt="${b._id}" class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer">Confirm Receipt (Paid via Cashfree)</button>` : ''}
+                              ${(b.status === 'deposited' || b.status === 'returned') && b.extendCount < 2 ? `<button data-extend-booking="${b._id}" class="btn-secondary px-3 py-2 text-xs cursor-pointer">Extend Return (+2 Days)</button>` : ''}
+                              ${b.status === 'pending' || b.status === 'accepted' ? `<button data-cancel-booking="${b._id}" class="btn-secondary px-3 py-2 text-xs cursor-pointer">Cancel &amp; Refund</button>` : ''}
+                              ${b.status !== 'disputed' && b.status !== 'cancelled' ? `<button data-report-booking="${b._id}" class="px-3 py-2 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs font-semibold cursor-pointer">Report Issue</button>` : ''}
+                            </div>
+                          </div>
+                        `;
+                      })
+                      .join('')}
+                  </div>`
+            }
+            ${renderSupportTicketsSection()}
+          </div>
+        `;
+      }
+
+      function renderCardHolderDashboard() {
+        const user = state.user;
+        const myRequests = state.bookings.filter((b) => String(b.cardHolderId) === String(user._id));
+        const bookedToday = Number(user.bookedByOthersToday || 0);
+        const selfClothesToday = Number(user.selfClothesToday || 0);
+        const maxSelfClothes = Math.max(0, 9 - bookedToday);
+        const remainingToday = Math.max(0, 9 - selfClothesToday - bookedToday);
+        const todayName = user.todayWeekdayIST || state.config.todayWeekdayIST || VALID_DAYS[new Date().getDay()];
+        const depositDays = Array.isArray(user.depositDays) ? user.depositDays : [];
+        const isDepositDayToday = depositDays.includes(todayName);
+        const depositDaysLabel = depositDays.join(' & ') || 'your deposit days';
+        const rates = getFeeRates();
+        const earnings = roundMoney(
+          myRequests
+            .filter((b) => b.status === 'confirmed' || b.paymentStatus === 'PAID')
+            .reduce(
+              (sum, b) =>
+                sum + Number(b.cardHolderEarning !== undefined ? b.cardHolderEarning : Number(b.clothCount || 0) * 8),
+              0
+            )
+        );
+
+        return `
+          <div class="fade-in space-y-5">
+            ${renderSelfieReviewBanner(user)}
+            ${
+              !user.upiId
+                ? `<div class="p-4 rounded-2xl bg-red-50 border border-red-200 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div class="text-xs font-bold text-red-800">UPI ID Required for Card Holders</div>
+                      <div class="text-xs text-red-700 mt-0.5">You must set a valid UPI ID before enabling availability or receiving laundry bookings and exact payouts.</div>
+                    </div>
+                    <button data-action="edit-upi" class="btn-primary px-3.5 py-2 text-xs cursor-pointer">Add Mandatory UPI ID</button>
+                  </div>`
+                : ''
+            }
+            <div class="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h2 class="text-2xl font-extrabold text-zinc-900">Card Holder Dashboard</h2>
+                <p class="text-sm text-zinc-500 mt-0.5">Serving <strong>${esc(user.hostel)}</strong> students • Card <span class="font-mono text-zinc-700">${esc(user.laundryCardNumber)}</span></p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span class="px-2.5 py-1 rounded-lg bg-white border border-[#e6e4df] text-zinc-700">
+                  Payout UPI: <strong class="font-mono text-zinc-900">${esc(user.upiId || 'Not set')}</strong>
+                </span>
+                <button data-action="edit-upi" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">${user.upiId ? 'Change UPI' : 'Add UPI ID'}</button>
+                <button data-action="open-ticket-modal" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Raise a Ticket</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div class="surface-card p-5">
+                <div class="text-xs font-medium text-zinc-500">Availability Status</div>
+                <div class="text-lg font-extrabold text-zinc-900 mt-1">${user.isAvailable ? 'Accepting Bookings' : 'Paused'}</div>
+                <div class="text-xs text-zinc-500 mt-0.5 mb-3.5 tabular-nums">${
+                  isDepositDayToday
+                    ? `${remainingToday}/9 shared slots left today (${esc(todayName)})`
+                    : `Locked today (${esc(todayName)}) • Unlocks on ${esc(depositDaysLabel)}`
+                }</div>
+                <button data-action="toggle-availability" class="${user.isAvailable ? 'btn-secondary' : 'btn-primary'} px-3 py-1.5 text-xs cursor-pointer">
+                  ${user.isAvailable ? 'Turn Availability OFF' : 'Turn Availability ON'}
+                </button>
+              </div>
+
+              <div class="surface-card p-5">
+                <div class="text-xs font-medium text-zinc-500">Net Earnings (₹8/cloth − ${rates.cardHolderFeePercent}% &amp; GST)</div>
+                <div class="text-3xl font-extrabold text-emerald-700 mt-1 tabular-nums">₹${fmtInr(earnings)}</div>
+                <div class="text-xs text-zinc-500 mt-1">Paid to <span class="font-mono text-zinc-700">${esc(user.upiId || 'your UPI ID')}</span></div>
+              </div>
+
+              <div class="surface-card p-5">
+                <div class="flex items-center justify-between gap-2 mb-2.5">
+                  <div class="text-xs font-semibold text-zinc-700">2 Weekly Deposit Days</div>
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-100 text-zinc-700 text-[10px] font-bold">
+                    <i data-lucide="lock" class="w-3 h-3"></i> Fixed
+                  </span>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  ${VALID_DAYS.map((day) => {
+                    const sel = depositDays.includes(day);
+                    return `<span class="px-2.5 py-1 rounded-full text-xs font-semibold border ${
+                      sel ? 'bg-[#d94e1f] text-white border-[#d94e1f]' : 'bg-[#f9f8f6] text-zinc-400 border-[#e6e4df]'
+                    }">${day.slice(0, 3)}</span>`;
+                  }).join('')}
+                </div>
+                <div class="text-[11px] text-zinc-400 mt-2">Permanently locked once fixed.</div>
+              </div>
+            </div>
+
+            <div class="surface-card p-5">
+              <div class="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h3 class="text-sm font-bold text-zinc-900">My Own Clothes Today (9-Cloth Card Limit)</h3>
+                  <p class="text-xs text-zinc-500 mt-0.5">${
+                    isDepositDayToday
+                      ? 'Set how many of your own clothes you are depositing today. Resets automatically at midnight IST.'
+                      : `Today (${esc(todayName)}) is not a deposit day. This section unlocks automatically on ${esc(depositDaysLabel)}.`
+                  }</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  ${
+                    !isDepositDayToday
+                      ? `<span class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-100 border border-zinc-200 text-xs font-bold text-zinc-700">
+                          <i data-lucide="lock" class="w-3.5 h-3.5"></i> Locked Today (${esc(todayName)}) — Unlocks on ${esc(depositDaysLabel)}
+                        </span>`
+                      : user.selfClothesLocked
+                      ? `<span class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-100 border border-zinc-200 text-xs font-bold text-zinc-700">
+                          <i data-lucide="lock" class="w-3.5 h-3.5"></i> Fixed at ${selfClothesToday} clothes for ${esc(todayName)} (Cannot Edit)
+                        </span>`
+                      : `<button data-self-delta="-1" ${selfClothesToday <= 0 ? 'disabled' : ''} class="btn-secondary w-9 h-9 text-base cursor-pointer disabled:opacity-40">−</button>
+                         <div class="min-w-[82px] text-center px-3 py-1.5 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] tabular-nums">
+                           <div class="text-lg font-extrabold text-zinc-900 leading-none">${selfClothesToday}</div>
+                           <div class="text-[10px] font-semibold text-zinc-500 mt-0.5">my clothes</div>
+                         </div>
+                         <button data-self-delta="1" ${selfClothesToday >= maxSelfClothes ? 'disabled' : ''} class="btn-secondary w-9 h-9 text-base cursor-pointer disabled:opacity-40">+</button>
+                         <button data-action="lock-self-clothes" class="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold cursor-pointer">Fix for Today</button>`
+                  }
+                </div>
+              </div>
+
+              <div class="mt-4">
+                <div class="grid grid-cols-9 gap-1.5">
+                  ${Array.from({ length: 9 }, (_, idx) => {
+                    if (idx < selfClothesToday) return `<div title="Your own cloth" class="h-2.5 rounded-full bg-zinc-800"></div>`;
+                    if (idx < selfClothesToday + bookedToday) return `<div title="Booked by requester" class="h-2.5 rounded-full bg-[#d94e1f]"></div>`;
+                    return `<div title="Open for sharing" class="h-2.5 rounded-full bg-emerald-500"></div>`;
+                  }).join('')}
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2 mt-2.5 text-xs tabular-nums">
+                  <div class="flex flex-wrap items-center gap-3 text-zinc-600">
+                    <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-zinc-800"></span>My Clothes: <strong>${selfClothesToday}</strong></span>
+                    <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#d94e1f]"></span>Booked: <strong>${bookedToday}</strong></span>
+                    <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>Open: <strong class="text-emerald-700">${remainingToday}</strong></span>
+                  </div>
+                  ${
+                    !isDepositDayToday
+                      ? `<span class="text-zinc-500 font-medium">Locked today (${esc(todayName)}) — unlocks on ${esc(depositDaysLabel)}</span>`
+                      : remainingToday === 0
+                      ? `<span class="text-amber-700 font-semibold">0 slots left — hidden from search</span>`
+                      : `<span class="text-zinc-500">Up to ${remainingToday} clothes shown to ${esc(user.hostel)}</span>`
+                  }
+                </div>
+              </div>
+            </div>
+
+            <div class="space-y-3">
+              <h3 class="text-base font-bold text-zinc-900">Incoming &amp; Active Orders</h3>
+              ${
+                myRequests.length === 0
+                  ? `<div class="surface-card p-8 text-center text-sm text-zinc-500">No orders yet.</div>`
+                  : myRequests
+                      .map((b) => {
+                        const req = b.requester || {};
+                        const meta = STATUS_META[b.status] || STATUS_META.accepted;
+                        const netEarn = b.cardHolderEarning !== undefined ? b.cardHolderEarning : b.clothCount * 8;
+                        const settledAmt = b.payoutAmount && b.payoutAmount > 0 ? b.payoutAmount : netEarn;
+                        const chFeeSum = roundMoney((b.cardHolderFee || 0) + (b.cardHolderGst || 0));
+                        return `
+                          <div class="surface-card p-5">
+                            <div class="flex flex-wrap items-start justify-between gap-2">
+                              <div>
+                                <div class="flex flex-wrap items-center gap-2">
+                                  <span class="font-bold text-zinc-900 tabular-nums">${b.clothCount} Cloth${b.clothCount > 1 ? 'es' : ''} — You Earn ₹${fmtInr(netEarn)}</span>
+                                  ${b.freeClothes > 0 ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#fdf2ee] text-[#be4016] border border-[#f5d5c8]">🎁 1st Booking (${b.freeClothes} free)</span>` : ''}
+                                  ${chFeeSum > 0 ? `<span class="text-[11px] text-zinc-500 tabular-nums">(Gross ₹${fmtInr(b.grossCardHolderEarning !== undefined ? b.grossCardHolderEarning : (b.clothCount - (b.freeClothes || 0)) * 8)} − Fee/GST ₹${fmtInr(chFeeSum)})</span>` : ''}
+                                  <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold border ${meta.bg} ${meta.border} ${meta.text}">${meta.label}</span>
+                                  ${b.isOverdue ? `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800">OVERDUE</span>` : ''}
+                                </div>
+                                <div class="text-xs text-zinc-600 mt-1">Requester: <strong>${esc(req.name)}</strong> (${esc(req.hostel)}${req.roomNumber ? `, Room ${esc(req.roomNumber)}` : ''})</div>
+                                <div class="text-xs text-zinc-600 mt-0.5">Contact: ${req.mobileNumber ? `<strong class="text-zinc-900 tabular-nums">${esc(req.mobileNumber)}</strong>` : `<em class="text-zinc-400">Hidden until paid</em>`}</div>
+                              </div>
+                              <div class="text-right text-xs text-zinc-500 tabular-nums">
+                                <div>Cashfree: <strong class="text-emerald-700">${esc(b.paymentStatus)}</strong></div>
+                                <div>Payout: <strong class="${b.payoutStatus === 'PAID_OUT' ? 'text-emerald-700' : 'text-amber-700'}">${b.payoutStatus === 'PAID_OUT' ? `Paid ₹${fmtInr(settledAmt)} to UPI` : b.payoutStatus === 'REFUNDED' ? 'Refunded' : 'After confirmation'}</strong></div>
+                                ${b.expectedReturnDate ? `<div>Return by: ${new Date(b.expectedReturnDate).toLocaleDateString()}</div>` : ''}
+                              </div>
+                            </div>
+
+                            <div class="flex flex-wrap gap-2 mt-4">
+                              ${(b.status === 'pending' || b.status === 'accepted') ? `<button data-open-proof="deposited" data-booking-id="${b._id}" class="btn-primary px-3.5 py-2 text-xs cursor-pointer">Upload Deposit Photo &amp; Mark Deposited</button><button data-cancel-booking="${b._id}" class="btn-secondary px-3 py-2 text-xs cursor-pointer">Cancel Before Deposit &amp; Refund</button>` : ''}
+                              ${b.status === 'deposited' ? `<button data-open-proof="returned" data-booking-id="${b._id}" class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer">Upload Return Photo &amp; Mark Ready</button>` : ''}
+                              ${b.status !== 'disputed' && b.status !== 'cancelled' ? `<button data-report-booking="${b._id}" class="px-3 py-2 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs font-semibold cursor-pointer">Report Issue</button>` : ''}
+                            </div>
+                          </div>
+                        `;
+                      })
+                      .join('')
+              }
+            </div>
+            ${renderSupportTicketsSection()}
+          </div>
+        `;
+      }
+
+
+      function renderSetPasswordGate() {
+        return `
+          <div class="max-w-md mx-auto mt-6 surface-card p-7 fade-in space-y-4">
+            <div class="inline-flex items-center px-2.5 py-1 rounded-md bg-red-50 border border-red-200 text-red-800 text-xs font-bold">
+              Mandatory Security Step — Cannot Skip
+            </div>
+            <h2 class="text-xl font-extrabold text-zinc-900">Set Your Login Password</h2>
+            <p class="text-xs text-zinc-600 leading-relaxed">A password is required for every account so you can always sign in cleanly with Email &amp; Password without cross-tab delays or Google auth failures.</p>
+            <form id="setPasswordForm" class="space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">New Password * (min 6 chars)</label>
+                <input name="newPassword" type="password" minlength="6" required placeholder="Create password" class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">Confirm Password *</label>
+                <input name="confirmPassword" type="password" minlength="6" required placeholder="Re-enter password" class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+              </div>
+              <button type="submit" class="btn-primary w-full py-2.5 text-sm cursor-pointer">Save Mandatory Password &amp; Continue</button>
+            </form>
+          </div>
+        `;
+      }
+
+      function renderPaymentFailedPage() {
+        const fp = state.failedPayment || {};
+        return `
+          <div class="max-w-lg mx-auto mt-8 surface-card p-8 text-center space-y-4 fade-in">
+            <div class="w-12 h-12 rounded-2xl bg-red-50 border border-red-200 text-red-700 flex items-center justify-center mx-auto">
+              <i data-lucide="alert-circle" class="w-6 h-6"></i>
+            </div>
+            <div class="inline-flex items-center px-3 py-1 rounded-full bg-red-50 border border-red-200 text-red-800 text-xs font-bold">
+              Payment Not Completed
+            </div>
+            <h1 class="text-2xl font-extrabold text-zinc-900">Payment Failed or Cancelled</h1>
+            <p class="text-sm text-zinc-600">${esc(fp.error || 'Your Cashfree payment was not verified. No laundry booking was created.')}</p>
+            <div class="p-4 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] text-xs text-left space-y-1.5 tabular-nums">
+              ${fp.orderId ? `<div>Order ID: <span class="font-mono font-semibold text-zinc-900">${esc(fp.orderId)}</span></div>` : ''}
+              ${fp.amount ? `<div>Amount: <strong class="text-zinc-900">₹${fmtInr(fp.amount)}</strong> (${fp.clothCount || 1} cloth${Number(fp.clothCount) > 1 ? 'es' : ''})</div>` : ''}
+              <div>Server Status: <strong class="text-red-700">${esc(fp.status || 'FAILED')}</strong></div>
+              <div class="text-zinc-500 pt-1">If money was debited by UPI/bank for a failed order, Cashfree automatically refunds within 5–7 business days.</div>
+            </div>
+            <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              ${
+                fp.orderId && state.user
+                  ? `<button data-action="recheck-failed-payment" class="btn-primary px-5 py-2.5 text-sm cursor-pointer">Re-check Order Status</button>`
+                  : ''
+              }
+              ${
+                fp.cardHolderId && state.user
+                  ? `<button data-action="retry-failed-payment" class="${fp.orderId ? 'btn-secondary' : 'btn-primary'} px-5 py-2.5 text-sm cursor-pointer">Retry Payment via Cashfree</button>`
+                  : ''
+              }
+              <button data-nav="${state.user ? 'search' : 'login'}" class="btn-secondary px-4 py-2.5 text-sm cursor-pointer">${state.user ? 'Find Card Holders' : 'Sign In'}</button>
+              <button data-nav="${state.user ? defaultViewForUser(state.user) : 'home'}" class="btn-secondary px-4 py-2.5 text-sm cursor-pointer">${state.user ? 'My Dashboard' : 'Home'}</button>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderAnnualUpdate() {
+        const user = state.user;
+        const af = state.annualForm;
+        const hostelVal = af.hostel || user.hostel;
+        const roomVal = af.roomNumber || user.roomNumber;
+        const cardVal = af.laundryCardNumber || user.laundryCardNumber;
+        const upiVal = af.upiId || user.upiId || '';
+        const days = af.depositDays.length ? af.depositDays : (user.depositDays || []);
+        return `
+          <div class="max-w-xl mx-auto surface-card p-7 fade-in">
+            <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-sky-50 border border-sky-200 text-sky-800 text-xs font-bold mb-3">
+              New Academic Year Update • Lifetime Approval Kept
+            </div>
+            <h2 class="text-xl font-extrabold text-zinc-900">Update Your Hostel, Room &amp; Student ID</h2>
+            <p class="text-sm text-zinc-500 mt-1 mb-5">Your lifetime approval remains active. Update your current year details below to continue.</p>
+
+            <form id="annualUpdateForm" class="space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-zinc-700 mb-1">Current Hostel</label>
+                  <select name="hostel" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white">
+                    ${getHostels().map((h) => `<option value="${h}" ${hostelVal === h ? 'selected' : ''}>${esc(h)}</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-zinc-700 mb-1">Current Room Number</label>
+                  <input name="roomNumber" required value="${esc(roomVal)}" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+                </div>
+              </div>
+
+              ${
+                user.isCardHolder
+                  ? `
+                <div class="p-4 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] space-y-3">
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label class="block text-xs font-semibold text-zinc-700 mb-1">New Laundry Card Number</label>
+                      <input name="laundryCardNumber" required value="${esc(cardVal)}" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white"/>
+                    </div>
+                    <div>
+                      <label class="block text-xs font-semibold text-zinc-700 mb-1">Payout UPI ID</label>
+                      <input name="upiId" required value="${esc(upiVal)}" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white"/>
+                    </div>
+                  </div>
+                  ${
+                    !user.depositDaysLocked
+                      ? `<div>
+                          <label class="block text-xs font-semibold text-zinc-700 mb-1.5">Pick 2 Deposit Days for This Year (${days.length}/2)</label>
+                          <div class="flex flex-wrap gap-1.5">
+                            ${VALID_DAYS.map((day) => {
+                              const sel = days.includes(day);
+                              return `<button type="button" data-annual-day="${day}" class="px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer ${
+                                sel ? 'bg-[#d94e1f] text-white border-[#d94e1f]' : 'bg-white text-zinc-700 border-[#e6e4df]'
+                              }">${day.slice(0, 3)}</button>`;
+                            }).join('')}
+                          </div>
+                        </div>`
+                      : `<div class="text-xs text-zinc-500">Deposit Days: <strong>${(user.depositDays || []).join(', ')}</strong> (locked)</div>`
+                  }
+                </div>
+              `
+                  : ''
+              }
+
+              ${renderSelfieCaptureWidget({ target: 'annual', photo: state.annualForm.idCardPhoto, optional: true })}
+
+              <button type="submit" class="btn-primary w-full py-2.5 text-sm cursor-pointer">Save New Year Details</button>
+            </form>
+          </div>
+        `;
+      }
+
+
+      function openSetPasswordModal({ afterGoogleLogin = false } = {}) {
+        const hasPwd = Boolean(state.user?.hasPassword);
+        const mandatory = !hasPwd;
+        openModal(`
+          <div class="surface-card max-w-md w-full p-6 shadow-2xl fade-in">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-lg font-extrabold text-zinc-900">${hasPwd ? 'Change / Reset Password' : 'Set Mandatory Password'}</h3>
+              ${mandatory ? '' : '<button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>'}
+            </div>
+            <p class="text-xs text-zinc-500 mb-4">${
+              mandatory
+                ? 'A password is required for every account before continuing so you can always sign in quickly with Email & Password.'
+                : 'Update your email login password.'
+            }</p>
+            <form id="setPasswordForm" class="space-y-3">
+              ${
+                hasPwd
+                  ? `<div>
+                      <label class="block text-xs font-semibold text-zinc-700 mb-1">Current Password</label>
+                      <input name="currentPassword" type="password" required placeholder="Current password" class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+                    </div>`
+                  : ''
+              }
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">New Password (min 6 chars)</label>
+                <input name="newPassword" type="password" minlength="6" required placeholder="Enter new password" class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">Confirm New Password</label>
+                <input name="confirmPassword" type="password" minlength="6" required placeholder="Re-enter new password" class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+              </div>
+              <div class="flex justify-end gap-2 pt-2">
+                ${mandatory ? '' : '<button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">Cancel</button>'}
+                <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">Save Password</button>
+              </div>
+            </form>
+          </div>
+        `);
+      }
+
+      function renderFeedbackStarButtons() {
+        const current = Number(state.feedbackRating || 5);
+        return [1, 2, 3, 4, 5]
+          .map(
+            (n) => `<button type="button" data-feedback-rating="${n}" class="px-3 py-1.5 rounded-lg border text-sm font-bold cursor-pointer ${
+              n <= current ? 'bg-amber-50 border-amber-300 text-amber-600' : 'bg-white border-[#e6e4df] text-zinc-400'
+            }">${n <= current ? '★' : '☆'} ${n}</button>`
+          )
+          .join('');
+      }
+
+      function openFeedbackModal() {
+        state.feedbackRating = 5;
+        openModal(`
+          <div class="surface-card max-w-md w-full p-6 shadow-2xl fade-in">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-lg font-extrabold text-zinc-900">How was your first order?</h3>
+              <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
+            </div>
+            <p class="text-xs text-zinc-500 mb-4">Your feedback helps us improve LaundryShare for hostel students. Tell us what worked well or what we should change!</p>
+            <form id="feedbackForm" class="space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1.5">Overall Rating *</label>
+                <div id="feedbackStarsWrap" class="flex flex-wrap gap-1.5">${renderFeedbackStarButtons()}</div>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">What can we improve? *</label>
+                <textarea name="comment" required minlength="3" rows="3" placeholder="Share your thoughts on speed, pricing, card holder availability, or UX..." class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm"></textarea>
+              </div>
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" data-action="dismiss-feedback-modal" class="btn-secondary px-4 py-2 text-xs cursor-pointer">Maybe Later</button>
+                <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">Submit Feedback</button>
+              </div>
+            </form>
+          </div>
+        `);
+      }
+
+
+      function openRaiseTicketModal() {
+        const myBookings = state.bookings || [];
+        openModal(`
+          <div class="surface-card max-w-lg w-full p-6 shadow-2xl fade-in">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-lg font-extrabold text-zinc-900">Raise a Support Ticket</h3>
+              <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
+            </div>
+            <p class="text-xs text-zinc-500 mb-4">Your ticket goes straight to the LaundryShare Support Team (<a href="mailto:laundryshareservice@gmail.com" class="font-mono text-[#d94e1f] hover:underline">laundryshareservice@gmail.com</a>) for prompt resolution.</p>
+            <form id="raiseTicketForm" class="space-y-3">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-zinc-700 mb-1">Category</label>
+                  <select name="category" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white">
+                    <option value="Payment / Refund">Payment / Refund</option>
+                    <option value="Laundry Quality / Damage">Laundry Quality / Damage</option>
+                    <option value="Slot / Delay Issue">Slot / Delay Issue</option>
+                    <option value="Account / Role / Hostel">Account / Role / Hostel</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-zinc-700 mb-1">Related Booking (optional)</label>
+                  <select name="bookingId" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white">
+                    <option value="">None / General</option>
+                    ${myBookings
+                      .map(
+                        (b) =>
+                          `<option value="${b._id}">${b.clothCount} clothes • ₹${fmtInr(b.totalAmount)} (${esc(b.status)})</option>`
+                      )
+                      .join('')}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">Subject *</label>
+                <input name="subject" required minlength="3" maxlength="140" placeholder="Short summary of your issue" class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">Description *</label>
+                <textarea name="description" rows="3" required minlength="5" maxlength="2000" placeholder="Describe what happened, including order ID or hostel details..." class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"></textarea>
+              </div>
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">Cancel</button>
+                <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">Submit Ticket</button>
+              </div>
+            </form>
+          </div>
+        `);
+      }
+
+
+      function renderSelfieResubmitGate(user) {
+        return `
+          <div class="max-w-lg mx-auto mt-6 surface-card p-7 fade-in space-y-4">
+            <div class="inline-flex items-center px-2.5 py-1 rounded-md bg-red-50 border border-red-200 text-red-800 text-xs font-bold">
+              Selfie Rejected — Resubmission Required
+            </div>
+            <h2 class="text-xl font-extrabold text-zinc-900">Please Resubmit Your Live Selfie</h2>
+            <p class="text-xs text-zinc-600 leading-relaxed">
+              Your verification selfie was not approved by Admin. Browsing and ordering are paused until you capture a clear front-camera selfie and Admin verifies it.
+            </p>
+            ${
+              user.rejectionReason
+                ? `<div class="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900"><strong>Admin Note:</strong> ${esc(user.rejectionReason)}</div>`
+                : ''
+            }
+            <form id="resubmitSelfieForm" class="space-y-4">
+              ${renderSelfieCaptureWidget({ target: 'resubmit', photo: state.resubmitSelfiePhoto })}
+              <button type="submit" class="btn-primary w-full py-2.5 text-sm cursor-pointer">Resubmit Selfie for Admin Approval</button>
+            </form>
+          </div>
+        `;
+      }
+
+
+      function openProofUploadModal(bookingId, stage) {
+        const isDeposit = stage === 'deposited';
+        openModal(`
+          <div class="surface-card max-w-md w-full p-6 shadow-2xl fade-in">
+            <h3 class="text-lg font-extrabold text-zinc-900">${isDeposit ? 'Upload Counter Deposit Photo' : 'Upload Return Ready Photo'}</h3>
+            <p class="text-xs text-zinc-500 mt-1">${isDeposit ? 'Starts the 3-day return countdown.' : 'Notifies the requester that clothes are ready for pickup.'}</p>
+            <form id="proofUploadForm" data-booking-id="${bookingId}" data-stage="${stage}" class="mt-4 space-y-3">
+              <input id="proofFileInput" type="file" accept="image/*" class="text-xs text-zinc-600 w-full"/>
+              <input id="proofPhotoData" type="hidden" value=""/>
+              <div id="proofPreviewWrap" class="hidden">
+                <img loading="lazy" decoding="async" id="proofPreviewImg" alt="Proof preview" class="max-h-40 rounded-xl border border-[#e6e4df]"/>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+                <button type="button" data-use-sample-proof="${stage}" class="btn-secondary px-3 py-2 text-xs cursor-pointer">Use Sample Proof</button>
+                <div class="flex gap-2">
+                  <button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">Cancel</button>
+                  <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">Submit</button>
+                </div>
+              </div>
+            </form>
+          </div>
+        `);
+      }
+
+      function openDisputeModal(bookingId) {
+        openModal(`
+          <div class="surface-card max-w-md w-full p-6 shadow-2xl fade-in">
+            <h3 class="text-lg font-extrabold text-zinc-900">Report Booking Issue</h3>
+            <p class="text-xs text-zinc-500 mt-1">Admin will review both parties' details and resolve the dispute.</p>
+            <form id="disputeForm" data-booking-id="${bookingId}" class="mt-4 space-y-3">
+              <textarea name="reason" required rows="3" placeholder="Describe the issue clearly..." class="w-full p-3 rounded-xl border border-[#e6e4df] text-sm focus:outline-none focus:border-red-600"></textarea>
+              <div class="flex justify-end gap-2">
+                <button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">Cancel</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs font-semibold cursor-pointer">Submit Dispute</button>
+              </div>
+            </form>
+          </div>
+        `);
+      }
+
+
+export {
+  renderRequesterDashboard,
+  renderCardHolderDashboard,
+  renderSetPasswordGate,
+  renderPaymentFailedPage,
+  renderAnnualUpdate,
+  renderSelfieResubmitGate,
+  openSetPasswordModal,
+  renderFeedbackStarButtons,
+  openFeedbackModal,
+  openRaiseTicketModal,
+  openProofUploadModal,
+  openDisputeModal,
+};

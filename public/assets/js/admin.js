@@ -1,0 +1,813 @@
+import {
+  VALID_DAYS,
+  STATUS_META,
+  TICKET_STATUS_META,
+  state,
+  esc,
+  fmtInr,
+  roundMoney,
+  getHostels,
+  getFeeRates,
+  calculateOrderPricing,
+  renderSkeletonCards,
+  openModal,
+} from './core.js?v=20261221c';
+
+export       function renderAdminDashboard() {
+        const pendingUsers = state.adminPendingUsers;
+        const disputedCount = state.adminBookings.filter((b) => b.status === 'disputed').length;
+        const openTicketsCount = state.adminTickets.filter((t) => t.status === 'open' || t.status === 'in_progress').length;
+        const payoutQueue = state.adminBookings.filter(
+          (b) => b.paymentStatus === 'PAID' && b.status === 'confirmed'
+        );
+        const pendingPayoutCount = payoutQueue.filter((b) => b.payoutStatus !== 'PAID_OUT').length;
+  const userSearch = String(state.adminUserQuery || '').trim().toLowerCase();
+  const bookingSearch = String(state.adminBookingQuery || '').trim().toLowerCase();
+  const filteredUsers = userSearch
+    ? state.adminUsers.filter((u) => `${u.name} ${u.email} ${u.registrationNumber} ${u.hostel} ${u.mobileNumber}`.toLowerCase().includes(userSearch))
+    : state.adminUsers;
+  const filteredBookings = bookingSearch
+    ? state.adminBookings.filter((b) => {
+        const rq = b.requester || {};
+        const ch = b.cardHolder || {};
+        return `${b.paymentOrderId} ${rq.name} ${rq.registrationNumber} ${ch.name} ${ch.registrationNumber} ${b.status}`.toLowerCase().includes(bookingSearch);
+      })
+    : state.adminBookings;
+  const usersLimit = Math.max(25, Number(state.adminUsersVisibleCount || 25));
+  const bookingsLimit = Math.max(25, Number(state.adminBookingsVisibleCount || 25));
+
+        const tabBtn = (id, label) => `
+          <button data-admin-tab="${id}" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
+            state.adminTab === id ? 'bg-[#d94e1f] text-white' : 'btn-secondary'
+          }">${label}</button>
+        `;
+
+        let bodyHtml = '';
+        if (state.adminTab === 'pending') {
+          bodyHtml =
+            pendingUsers.length === 0
+              ? `<div class="surface-card p-8 text-center space-y-3">
+                  <div class="text-sm text-zinc-500">All student selfies are verified!</div>
+                  <button data-action="admin-send-approval-report" class="btn-secondary px-3.5 py-1.5 text-xs cursor-pointer">Send Approval Report to durgasravan21@gmail.com</button>
+                </div>`
+              : `<div class="space-y-3">
+                  <div class="surface-card p-4 flex flex-wrap items-center justify-between gap-2 bg-[#fdf2ee]/60 border-[#f5d5c8]">
+                    <div class="text-xs text-zinc-700">
+                      <strong>${pendingUsers.length} waiting</strong> &bull; Morning (9:00 AM IST) &amp; Evening (7:00 PM IST) reports sent to <span class="font-mono">durgasravan21@gmail.com</span>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                      <button data-action="admin-send-approval-report" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Email Approval List to Me</button>
+                      <button data-action="admin-approve-all" class="px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer">One-Click Approve All (${pendingUsers.length})</button>
+                    </div>
+                  </div>
+                  ${pendingUsers
+                    .map(
+                      (u) => `
+                      <div class="surface-card p-4 flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <div class="font-bold text-zinc-900 flex flex-wrap items-center gap-1.5">
+                            <span>${esc(u.name)}</span>
+                            <span class="text-xs font-semibold text-[#be4016]">(${u.isCardHolder ? 'Card Holder' : 'Requester'})</span>
+                            <span class="px-2 py-0.5 rounded bg-zinc-100 border border-zinc-200 text-zinc-800 text-[11px] font-mono font-semibold">Reg: ${esc(u.registrationNumber || 'N/A')}</span>
+                            ${
+                              u.isVerified
+                                ? `<span class="px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-800 text-[10px] font-bold">ACTIVE • AWAITING REVIEW</span>`
+                                : `<span class="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">RESUBMITTED • LOCKED UNTIL APPROVED</span>`
+                            }
+                          </div>
+                          <div class="text-xs text-zinc-500 mt-0.5">${esc(u.email)} • Reg: <span class="font-mono text-zinc-700">${esc(u.registrationNumber || 'N/A')}</span> • ${esc(u.hostel)} Room ${esc(u.roomNumber)} • ${esc(u.mobileNumber)}</div>
+                          ${u.isCardHolder ? `<div class="text-xs text-zinc-500 mt-0.5">Card: ${esc(u.laundryCardNumber)} • UPI: <span class="font-mono text-zinc-800">${esc(u.upiId || 'N/A')}</span> • Days: ${(u.depositDays || []).join(', ')}</div>` : ''}
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                          <button data-view-id="${u._id}" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">View Selfie</button>
+                          <button data-approve-user="${u._id}" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer">Approve</button>
+                          <button data-open-reject-user="${u._id}" class="px-3 py-1.5 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-semibold cursor-pointer">Reject (Ask Resubmit)</button>
+                        </div>
+                      </div>
+                    `
+                    )
+                    .join('')}
+                </div>`;
+        } else if (state.adminTab === 'payouts') {
+          bodyHtml =
+            payoutQueue.length === 0
+              ? `<div class="surface-card p-8 text-center text-sm text-zinc-500">No confirmed bookings awaiting Card Holder UPI payout yet.</div>`
+              : `<div class="space-y-3">
+                  ${payoutQueue
+                    .map((b) => {
+                      const ch = b.cardHolder || {};
+                      const upi = ch.upiId || '';
+                      const amt = roundMoney(b.cardHolderEarning !== undefined ? b.cardHolderEarning : b.clothCount * 8);
+                      const upiLink = upi
+                        ? `upi://pay?pa=${encodeURIComponent(upi)}&pn=${encodeURIComponent(ch.name || 'Card Holder')}&am=${amt.toFixed(2)}&cu=INR&tn=${encodeURIComponent('LaundryShare Payout ' + b.paymentOrderId)}`
+                        : '';
+                      const isPaidOut = b.payoutStatus === 'PAID_OUT';
+                      return `
+                        <div class="surface-card p-4 flex flex-wrap items-center justify-between gap-3">
+                          <div>
+                            <div class="flex flex-wrap items-center gap-2 tabular-nums">
+                              <span class="font-bold text-sm text-zinc-900">Pay ₹${fmtInr(amt)} to ${esc(ch.name)}</span>
+                              <span class="px-2 py-0.5 rounded bg-zinc-100 border border-zinc-200 text-zinc-800 text-[11px] font-mono font-semibold">Reg: ${esc(ch.registrationNumber || 'N/A')}</span>
+                              <span class="px-2 py-0.5 rounded-full text-xs font-semibold border ${
+                                isPaidOut
+                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                  : 'bg-amber-50 border-amber-200 text-amber-800'
+                              }">${isPaidOut ? 'Paid Out' : 'Pending UPI'}</span>
+                            </div>
+                            <div class="text-xs text-zinc-600 mt-1">
+                              UPI ID: <strong class="font-mono text-zinc-900">${esc(upi || 'Missing UPI ID')}</strong> • ${esc(ch.hostel)} • ${b.clothCount} clothes (Your net commission: ₹${fmtInr(b.platformFee ?? b.clothCount * 2)})
+                            </div>
+                            ${b.payoutReference ? `<div class="text-[11px] text-zinc-500 mt-0.5 font-mono">Ref: ${esc(b.payoutReference)}</div>` : ''}
+                          </div>
+                          <div class="flex flex-wrap gap-2">
+                            ${upi ? `<button data-copy-upi="${esc(upi)}" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Copy UPI</button>` : ''}
+                            ${!isPaidOut && upiLink ? `<a href="${upiLink}" class="btn-primary px-3 py-1.5 text-xs inline-flex items-center">Pay ₹${fmtInr(amt)} via UPI</a>` : ''}
+                            ${!isPaidOut ? `<button data-open-payout="${b._id}" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer">Mark Paid</button>` : ''}
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join('')}
+                </div>`;
+        } else if (state.adminTab === 'perf') {
+          const p = state.adminPerf;
+          if (!p) {
+            bodyHtml = renderSkeletonCards(2);
+          } else {
+            const c = p.cache || {};
+            const q = p.queue || {};
+            const t = p.telemetry || {};
+            const v = t.webVitals || {};
+            const bl = t.backendLatency || {};
+            const vitalCard = (label, key, unit) => {
+              const s = v[key] || { count: 0, p75: 0, p95: 0 };
+              return `<div class="surface-card p-3.5 tabular-nums">
+                <div class="text-[11px] font-semibold text-zinc-500">${label}</div>
+                <div class="text-lg font-extrabold text-zinc-900 mt-0.5">${s.count ? `${s.p75}${unit}` : '—'}</div>
+                <div class="text-[10px] text-zinc-400">p75 • p95: ${s.count ? `${s.p95}${unit}` : '—'} (${s.count} samples)</div>
+              </div>`;
+            };
+            bodyHtml = `<div class="space-y-4">
+              <div class="grid grid-cols-2 md:grid-cols-4 gap-3 tabular-nums">
+                <div class="surface-card p-4">
+                  <div class="text-xs text-zinc-500">Cache (${esc(c.backend || 'memory')})</div>
+                  <div class="text-2xl font-extrabold text-emerald-700 mt-1">${c.hitRatePercent ?? 0}%</div>
+                  <div class="text-[11px] text-zinc-400">${c.hits ?? 0} hits / ${c.misses ?? 0} misses (${c.memoryEntries ?? 0} keys)</div>
+                </div>
+                <div class="surface-card p-4">
+                  <div class="text-xs text-zinc-500">Background Job Queue</div>
+                  <div class="text-2xl font-extrabold text-zinc-900 mt-1">${q.queued ?? 0} queued</div>
+                  <div class="text-[11px] text-zinc-400">${q.active ?? 0} active • ${q.completed ?? 0} done • ${q.failed ?? 0} failed</div>
+                </div>
+                <div class="surface-card p-4">
+                  <div class="text-xs text-zinc-500">API Latency (p75 / p95)</div>
+                  <div class="text-2xl font-extrabold text-[#d94e1f] mt-1">${bl.p75 ?? 0}ms</div>
+                  <div class="text-[11px] text-zinc-400">p95: ${bl.p95 ?? 0}ms • RSS: ${p.memoryMb ?? 0} MB</div>
+                </div>
+                <div class="surface-card p-4">
+                  <div class="text-xs text-zinc-500">OTel Slow Traces (&ge;${t.slowThresholdMs ?? 250}ms)</div>
+                  <div class="text-2xl font-extrabold text-zinc-900 mt-1">${(t.slowTraces || []).length}</div>
+                  <div class="text-[11px] text-zinc-400">Uptime: ${p.uptimeSeconds ?? 0}s</div>
+                </div>
+              </div>
+              <div class="surface-card p-4 space-y-3">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-sm font-bold text-zinc-900">Real-User Core Web Vitals (RUM)</h3>
+                  <button data-action="refresh-perf" class="btn-secondary px-3 py-1 text-xs cursor-pointer">Refresh Telemetry</button>
+                </div>
+                <div class="grid grid-cols-2 md:grid-cols-5 gap-2.5">
+                  ${vitalCard('LCP (Largest Paint)', 'LCP', 'ms')}
+                  ${vitalCard('INP (Interaction)', 'INP', 'ms')}
+                  ${vitalCard('CLS (Layout Shift)', 'CLS', '')}
+                  ${vitalCard('FCP (First Paint)', 'FCP', 'ms')}
+                  ${vitalCard('TTFB (Server)', 'TTFB', 'ms')}
+                </div>
+              </div>
+              <div class="surface-card p-4 space-y-2">
+                <h3 class="text-sm font-bold text-zinc-900">Recent Slow Backend Spans (OpenTelemetry)</h3>
+                ${
+                  (t.slowTraces || []).length === 0
+                    ? '<p class="text-xs text-zinc-500">No slow spans recorded above threshold.</p>'
+                    : t.slowTraces.slice(0, 10).map((sp) => `
+                      <div class="flex flex-wrap items-center justify-between gap-2 text-xs border-b border-[#e6e4df] pb-1.5 last:border-0">
+                        <span class="font-mono text-zinc-800">${esc(sp.name)} (${sp.statusCode})</span>
+                        <span class="font-bold text-[#be4016] tabular-nums">${sp.durationMs}ms &bull; trace:${esc((sp.traceId || '').slice(0, 12))}</span>
+                      </div>`).join('')
+                }
+              </div>
+            </div>`;
+          }
+        } else if (state.adminTab === 'bookings') {
+          const visibleBookings = filteredBookings.slice(0, bookingsLimit);
+          const moreBookings = Math.max(0, filteredBookings.length - visibleBookings.length);
+          bodyHtml = `
+            <div class="space-y-3">
+              <div class="surface-card p-3 flex flex-wrap items-center justify-between gap-2">
+                <input id="adminBookingSearchInput" type="search" value="${esc(state.adminBookingQuery || '')}" placeholder="Search bookings by Order ID, student name, reg no, or status..." class="flex-1 min-w-[220px] px-3 py-1.5 rounded-lg border border-[#e6e4df] text-xs focus:outline-none focus:border-[#d94e1f]"/>
+                <span class="text-xs text-zinc-500 tabular-nums">${filteredBookings.length} booking(s)</span>
+              </div>
+              ${filteredBookings.length === 0
+                ? `<div class="surface-card p-8 text-center text-sm text-zinc-500">No matching bookings recorded yet.</div>`
+                : visibleBookings
+                    .map((b) => {
+                    const req = b.requester || {};
+                    const ch = b.cardHolder || {};
+                    const meta = STATUS_META[b.status] || STATUS_META.pending;
+                    return `
+                      <div class="surface-card p-4 flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <div class="flex flex-wrap items-center gap-2 tabular-nums">
+                            <span class="font-bold text-sm text-zinc-900">${b.clothCount} clothes • Paid ₹${fmtInr(b.totalAmount)} (Your Fee: ₹${fmtInr(b.platformFee ?? b.clothCount * 2)})</span>
+                            <span class="px-2 py-0.5 rounded-full text-xs font-semibold border ${meta.bg} ${meta.border} ${meta.text}">${meta.label}</span>
+                          </div>
+                          <div class="text-xs text-zinc-500 mt-1">${esc(req.name)} (<span class="font-mono text-zinc-700">Reg: ${esc(req.registrationNumber || 'N/A')}</span>, ${esc(req.hostel)}, ${esc(req.mobileNumber)}) → ${esc(ch.name)} (<span class="font-mono text-zinc-700">Reg: ${esc(ch.registrationNumber || 'N/A')}</span>, ${esc(ch.hostel)}, ${esc(ch.mobileNumber)}, UPI: <span class="font-mono">${esc(ch.upiId || 'N/A')}</span>)</div>
+                          ${b.reportReason ? `<div class="text-xs text-red-700 font-medium mt-1">Dispute: ${esc(b.reportReason)}</div>` : ''}
+                        </div>
+                        ${
+                          b.status === 'disputed'
+                            ? `<div class="flex flex-wrap gap-1.5">
+                                <button data-resolve-booking="${b._id}" data-resolve-status="confirmed" class="px-2.5 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-semibold cursor-pointer">Resolve: Confirmed</button>
+                                <button data-resolve-booking="${b._id}" data-resolve-status="returned" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Resolve: Returned</button>
+                                <button data-resolve-booking="${b._id}" data-resolve-status="cancelled" class="px-2.5 py-1.5 rounded-lg bg-red-700 text-white text-xs font-semibold cursor-pointer">Resolve: Cancelled</button>
+                              </div>`
+                            : ''
+                        }
+                      </div>
+                    `;
+                  })
+                  .join('')}
+              ${moreBookings > 0 ? `<div class="text-center pt-2" data-virtual-sentinel="admin-bookings"><button data-action="admin-more-bookings" class="btn-secondary px-4 py-2 text-xs font-bold cursor-pointer">Load More Bookings (${moreBookings} remaining)</button></div>` : ''}
+            </div>`;
+        } else if (state.adminTab === 'settings') {
+          const hostels = getHostels();
+          const active = state.config.serviceActive !== false;
+          const rates = getFeeRates();
+          const preview4 = calculateOrderPricing(4);
+          const ms = state.adminMailStatus || {};
+          const mailOk = Boolean(ms.canSendToClientsViaHttps || (ms.hasGmailAppPassword && !ms.isRender));
+          bodyHtml = `
+            <div class="space-y-4">
+              <!-- Email Delivery & Cashfree Diagnostics -->
+              <div class="surface-card p-5 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div class="flex items-center gap-2">
+                      <h3 class="text-base font-bold text-zinc-900">Email Delivery &amp; Cashfree Status</h3>
+                      <span class="px-2.5 py-0.5 rounded-full text-xs font-bold border ${
+                        mailOk ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-800'
+                      }">${mailOk ? 'CLIENT EMAILS ACTIVE' : 'ACTION NEEDED FOR CLIENT MAILS'}</span>
+                    </div>
+                    <p class="text-xs text-zinc-500 mt-0.5">
+                      Cashfree: <strong>${esc(state.config.cashfreeMode || 'sandbox')}</strong> (${state.config.cashfreeConfigured ? 'configured' : 'missing keys'}) &bull; Mail Provider: <span class="font-mono text-zinc-800">${esc(ms.activeProvider || 'checking')}</span> &bull; Approval Reports: <strong>9:00 AM &amp; 7:00 PM IST</strong> → <span class="font-mono">durgasravan21@gmail.com</span>
+                    </p>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <input id="adminTestMailTo" type="email" placeholder="Test email (default: service)" class="px-2.5 py-1.5 rounded-lg border border-[#e6e4df] text-xs min-w-[180px]"/>
+                    <button data-action="admin-test-mail" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Send Test Mail</button>
+                    <button data-action="admin-send-approval-report" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Send Approval Report Now</button>
+                    <button data-action="admin-resend-onboarding" class="btn-primary px-3 py-1.5 text-xs cursor-pointer">Send Welcome Mail to All Students</button>
+                  </div>
+                </div>
+                ${
+                  state.adminMailReport
+                    ? `<div class="p-3.5 rounded-xl border text-xs space-y-1 ${
+                        state.adminMailReport.failedCount > 0 ? 'bg-amber-50 border-amber-200 text-amber-950' : 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                      }">
+                        <div class="font-bold">${esc(state.adminMailReport.summary)}</div>
+                        ${state.adminMailReport.sentTo?.length ? `<div>Delivered (${state.adminMailReport.sentTo.length}): <span class="font-mono">${esc(state.adminMailReport.sentTo.join(', '))}</span></div>` : ''}
+                        ${state.adminMailReport.failed?.length ? `<div class="text-red-800">Failed: ${esc(state.adminMailReport.failed.map((f) => `${f.email} (${f.reason})`).join('; '))}</div>` : ''}
+                        ${state.adminMailReport.skippedCount ? `<div class="text-zinc-600">Skipped ${state.adminMailReport.skippedCount} test/duplicate address(es). If a student does not see it in Primary, ask them to check Updates/Spam and check Sent in <span class="font-mono">laundryshareservice@gmail.com</span>.</div>` : ''}
+                      </div>`
+                    : ''
+                }
+                ${
+                  ms.blockedSmtpLikely
+                    ? `<div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-2 leading-relaxed">
+                        <div><strong>Why client emails failed on Render Free Tier:</strong> Render Free blocks outbound SMTP ports (465/587), so Gmail App Password times out, while Resend's <span class="font-mono">onboarding@resend.dev</span> only delivers to <span class="font-mono">laundryshareservice@gmail.com</span>.</div>
+                        <div class="flex flex-wrap items-center gap-2">
+                          <span>Fix for <strong>₹0</strong> (sends from <span class="font-mono">laundryshareservice@gmail.com</span> over HTTPS 443): deploy the 10-line Google Apps Script under your Gmail and set <span class="font-mono">GMAIL_APPS_SCRIPT_URL</span> on Render (or set <span class="font-mono">BREVO_API_KEY</span>).</span>
+                          <button type="button" data-action="copy-apps-script" class="btn-secondary px-2.5 py-1 text-[11px] cursor-pointer">Copy Apps Script Code</button>
+                        </div>
+                      </div>`
+                    : ''
+                }
+              </div>
+
+              <!-- Service On/Off Toggle -->
+              <div class="surface-card p-5 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div class="flex items-center gap-2">
+                      <h3 class="text-base font-bold text-zinc-900">Platform Service Status</h3>
+                      <span class="px-2.5 py-0.5 rounded-full text-xs font-bold border ${
+                        active
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                          : 'bg-red-50 border-red-200 text-red-800'
+                      }">${active ? 'SERVICE ON (LIVE)' : 'SERVICE STOPPED'}</span>
+                    </div>
+                    <p class="text-xs text-zinc-500 mt-0.5">When turned OFF, students see a maintenance screen ("${esc(state.config.serviceMessage)}") while Admin still has full access.</p>
+                  </div>
+                  <button data-action="toggle-service" class="px-4 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                    active ? 'bg-red-700 hover:bg-red-800 text-white' : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                  }">${active ? 'Turn Service OFF' : 'Turn Service ON'}</button>
+                </div>
+
+                <form id="serviceMsgForm" class="flex flex-wrap gap-2 pt-2 border-t border-[#e6e4df]">
+                  <input name="serviceMessage" value="${esc(state.config.serviceMessage)}" placeholder="Service has stopped. Will come back soon." class="flex-1 min-w-[220px] px-3 py-2 rounded-xl border border-[#e6e4df] text-xs"/>
+                  <button type="submit" class="btn-secondary px-3.5 py-2 text-xs cursor-pointer">Save Message</button>
+                </form>
+              </div>
+
+              <!-- Gateway Fee & GST Protection (Zero Out-of-Pocket) -->
+              <div class="surface-card p-5 space-y-3">
+                <div>
+                  <h3 class="text-base font-bold text-zinc-900">Order Fees &amp; GST Protection (Zero Out-of-Pocket)</h3>
+                  <p class="text-xs text-zinc-500 mt-0.5">Gateway processing fees and GST are charged to the Customer at checkout and deducted from Card Holder payouts so your <strong>₹2/cloth</strong> commission is never reduced.</p>
+                </div>
+                <form id="feeSettingsForm" class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                  <div>
+                    <label class="block text-xs font-semibold text-zinc-700 mb-1">Customer Gateway Fee (%)</label>
+                    <input type="number" step="0.1" min="0" max="15" name="customerGatewayFeePercent" value="${rates.customerGatewayFeePercent}" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm tabular-nums"/>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-zinc-700 mb-1">Card Holder Fee (%)</label>
+                    <input type="number" step="0.1" min="0" max="15" name="cardHolderFeePercent" value="${rates.cardHolderFeePercent}" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm tabular-nums"/>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-zinc-700 mb-1">GST on Fees (%)</label>
+                    <input type="number" step="0.1" min="0" max="28" name="gstPercent" value="${rates.gstPercent}" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm tabular-nums"/>
+                  </div>
+                  <button type="submit" class="btn-primary px-4 py-2.5 text-xs cursor-pointer">Save Fee &amp; GST Rates</button>
+                </form>
+                <div class="p-3 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] text-xs text-zinc-600 tabular-nums">
+                  Example (4 clothes): Customer pays <strong>₹${fmtInr(preview4.totalAmount)}</strong> (₹40 wash + ₹${fmtInr(preview4.customerTotalFee)} fee/GST) → Card Holder receives <strong>₹${fmtInr(preview4.cardHolderEarning)}</strong> (₹32 − ₹${fmtInr(preview4.cardHolderTotalFee)} fee/GST) → Your net commission: <strong class="text-emerald-700">₹${fmtInr(preview4.platformFee)}</strong>.
+                </div>
+              </div>
+
+              <!-- Add / Manage Hostels -->
+              <div class="surface-card p-5 space-y-3">
+                <div>
+                  <h3 class="text-base font-bold text-zinc-900">Hostels in Dropdown (${hostels.length})</h3>
+                  <p class="text-xs text-zinc-500 mt-0.5">Any hostel added here immediately appears in Registration, Yearly Update, and Admin Reset dropdowns.</p>
+                </div>
+                <form id="addHostelForm" class="flex flex-wrap gap-2">
+                  <input name="hostel" required placeholder="e.g. BH-9 or GH-7" class="flex-1 min-w-[200px] px-3 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+                  <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">+ Add Hostel</button>
+                </form>
+                <div class="flex flex-wrap gap-2 pt-1">
+                  ${hostels
+                    .map(
+                      (h) => `
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#f9f8f6] border border-[#e6e4df] text-xs font-semibold text-zinc-800">
+                      ${esc(h)}
+                      <button type="button" data-remove-hostel="${esc(h)}" title="Remove hostel" class="text-zinc-400 hover:text-red-700 font-bold cursor-pointer">&times;</button>
+                    </span>
+                  `
+                    )
+                    .join('')}
+                </div>
+              </div>
+
+              <!-- New Academic Year Bulk Reset -->
+              <div class="surface-card p-5 space-y-3">
+                <div>
+                  <h3 class="text-base font-bold text-zinc-900">New Academic Year Reset (All Students)</h3>
+                  <p class="text-xs text-zinc-500 mt-0.5">Prompts students on next login to update their Hostel, Room No, Laundry Card No, 2 Deposit Days, and new Student ID Photo. <strong>Lifetime approvals stay saved</strong> until you remove or revoke them.</p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                  <button data-action="annual-bulk-reset" class="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold cursor-pointer">
+                    Start New Year Update for All Students
+                  </button>
+                </div>
+              </div>
+            </div>
+          `;
+        } else if (state.adminTab === 'tickets') {
+          bodyHtml =
+            state.adminTickets.length === 0
+              ? `<div class="surface-card p-8 text-center text-sm text-zinc-500">No support tickets submitted yet.</div>`
+              : `<div class="space-y-3">
+                  ${state.adminTickets
+                    .map((t) => {
+                      const tMeta = TICKET_STATUS_META[t.status] || TICKET_STATUS_META.open;
+                      const ticketUser = state.adminUsers.find((x) => String(x._id) === String(t.userId));
+                      return `
+                        <div class="surface-card p-4 flex flex-wrap items-start justify-between gap-3">
+                          <div class="space-y-1 flex-1 min-w-[240px]">
+                            <div class="flex flex-wrap items-center gap-2">
+                              <span class="font-bold text-sm text-zinc-900">${esc(t.subject)}</span>
+                              <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${tMeta.bg} ${tMeta.border} ${tMeta.text}">${tMeta.label}</span>
+                              <span class="px-2 py-0.5 rounded bg-zinc-100 text-zinc-700 text-[10px] font-semibold">${esc(t.category)}</span>
+                            </div>
+                            <div class="text-xs text-zinc-500">
+                              From: <strong class="text-zinc-800">${esc(t.userName)}</strong>${t.registrationNumber ? ` (<span class="font-mono text-zinc-700">Reg: ${esc(t.registrationNumber)}</span>)` : ''} (${esc(t.userEmail)} • ${t.userRole === 'cardHolder' ? 'Card Holder' : 'Requester'} • ${esc(ticketUser?.hostel || t.hostel || 'LPU')}${ticketUser?.isCardHolder && Array.isArray(ticketUser.depositDays) && ticketUser.depositDays.length ? ` • Days: ${ticketUser.depositDays.map((d) => d.slice(0, 3)).join(' & ')}` : ''})
+                              ${t.bookingId ? ` • Booking: <span class="font-mono">${esc(t.bookingId)}</span>` : ''}
+                            </div>
+                            <p class="text-xs text-zinc-700 pt-1">${esc(t.description)}</p>
+                            ${
+                              t.adminReply
+                                ? `<div class="mt-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900"><strong>Your Reply:</strong> ${esc(t.adminReply)}</div>`
+                                : ''
+                            }
+                          </div>
+                          <div class="flex flex-wrap gap-1.5">
+                            ${
+                              ticketUser && !ticketUser.isAdmin
+                                ? `<button data-open-user-reset="${ticketUser._id}" data-from-ticket-id="${t._id}" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Change Hostel / Days</button>`
+                                : ''
+                            }
+                            <button data-open-ticket-resolve="${t._id}" class="btn-primary px-3 py-1.5 text-xs cursor-pointer">${t.status === 'resolved' || t.status === 'closed' ? 'Update Reply' : 'Solve / Reply'}</button>
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join('')}
+                </div>`;
+        } else if (state.adminTab === 'feedbacks') {
+          const avg = Number(state.adminFeedbackMeta?.averageRating || 0);
+          bodyHtml = `
+            <div class="space-y-3">
+              <div class="surface-card p-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div class="text-xs text-zinc-500">Average Student Rating</div>
+                  <div class="text-2xl font-extrabold text-zinc-900 mt-0.5 tabular-nums">${avg > 0 ? `★ ${avg.toFixed(1)} / 5.0` : 'No ratings yet'}</div>
+                </div>
+                <div class="text-xs text-zinc-500 tabular-nums">${state.adminFeedbacks.length} feedback submission(s)</div>
+              </div>
+              ${
+                state.adminFeedbacks.length === 0
+                  ? `<div class="surface-card p-8 text-center text-sm text-zinc-500">No student feedback submitted yet.</div>`
+                  : state.adminFeedbacks
+                      .map((fb) => {
+                        const stars = '★'.repeat(Number(fb.rating || 5)) + '☆'.repeat(Math.max(0, 5 - Number(fb.rating || 5)));
+                        return `
+                          <div class="surface-card p-4 space-y-1.5">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                              <div class="flex flex-wrap items-center gap-2">
+                                <span class="font-bold text-sm text-amber-600">${stars}</span>
+                                <span class="font-bold text-sm text-zinc-900">${esc(fb.userName)}</span>
+                                ${fb.registrationNumber ? `<span class="px-2 py-0.5 rounded bg-zinc-100 border border-zinc-200 text-zinc-800 text-[11px] font-mono font-semibold">Reg: ${esc(fb.registrationNumber)}</span>` : ''}
+                                <span class="text-xs text-zinc-500">(${esc(fb.userEmail)} • ${esc(fb.hostel || 'Hostel')})</span>
+                              </div>
+                              <span class="text-[11px] text-zinc-400 tabular-nums">${new Date(fb.createdAt).toLocaleDateString()}</span>
+                            </div>
+                            <p class="text-xs text-zinc-700 leading-relaxed">${esc(fb.comment)}</p>
+                          </div>
+                        `;
+                      })
+                      .join('')
+              }
+            </div>
+          `;
+        } else {
+          const visibleUsers = filteredUsers.slice(0, usersLimit);
+          const moreUsers = Math.max(0, filteredUsers.length - visibleUsers.length);
+          bodyHtml = `<div class="space-y-2.5">
+            <div class="surface-card p-3 flex flex-wrap items-center justify-between gap-2">
+              <input id="adminUserSearchInput" type="search" value="${esc(state.adminUserQuery || '')}" placeholder="Search students by name, reg no, email, mobile, or hostel..." class="flex-1 min-w-[220px] px-3 py-1.5 rounded-lg border border-[#e6e4df] text-xs focus:outline-none focus:border-[#d94e1f]"/>
+              <span class="text-xs text-zinc-500 tabular-nums">${filteredUsers.length} user(s)</span>
+            </div>
+            ${visibleUsers
+              .map(
+                (u) => `
+                <div class="surface-card p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="font-bold text-sm text-zinc-900">${esc(u.name)}</span>
+                      <span class="px-2 py-0.5 rounded bg-zinc-100 border border-zinc-200 text-zinc-800 text-[11px] font-mono font-semibold">Reg: ${esc(u.registrationNumber || 'N/A')}</span>
+                      ${
+                        u.isAdmin
+                          ? `<span class="px-2 py-0.5 rounded bg-[#fdf2ee] text-[#be4016] text-[10px] font-bold">ADMIN</span>`
+                          : u.verificationStatus === 'rejected' || (!u.isVerified && u.verificationStatus === 'rejected')
+                          ? `<span class="px-2 py-0.5 rounded bg-red-50 border border-red-200 text-red-800 text-[10px] font-bold">REJECTED • RESUBMIT NEEDED</span>`
+                          : !u.isVerified
+                          ? `<span class="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">RESUBMITTED • LOCKED</span>`
+                          : u.verificationStatus === 'pending_review'
+                          ? `<span class="px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-800 text-[10px] font-bold">ACTIVE • REVIEW PENDING</span>`
+                          : `<span class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">APPROVED (LIFETIME)</span>`
+                      }
+                      ${u.needsAnnualUpdate ? `<span class="px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-800 text-[10px] font-bold">NEEDS YEAR UPDATE</span>` : ''}
+                      ${u.isBanned ? `<span class="px-2 py-0.5 rounded bg-red-100 text-red-800 text-[10px] font-bold">BANNED</span>` : ''}
+                    </div>
+                    <div class="text-xs text-zinc-500 mt-0.5">
+                      Reg: <span class="font-mono text-zinc-700">${esc(u.registrationNumber || 'N/A')}</span> • ${esc(u.email)} • ${esc(u.mobileNumber || 'No Mobile')} • ${esc(u.hostel)} Room ${esc(u.roomNumber)} • ${u.isAdmin ? 'Admin' : u.isCardHolder ? `Card Holder (${esc(u.laundryCardNumber)}, UPI: ${esc(u.upiId || 'No UPI')}, Days: ${(u.depositDays || []).join(', ')})` : 'Requester'} • Reports: ${u.reportCount}
+                    </div>
+                  </div>
+                  ${
+                    !u.isAdmin
+                      ? `<div class="flex flex-wrap gap-1.5">
+                          <button data-open-role-modal="${u._id}" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">${u.isCardHolder ? 'Switch to Requester' : 'Make Card Holder'}</button>
+                          <button data-open-user-reset="${u._id}" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Hostel / Days / Reset</button>
+                          <button data-open-reset-pwd="${u._id}" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Reset Pass</button>
+                          <button data-view-id="${u._id}" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Selfie</button>
+                          ${
+                            u.isVerified && u.verificationStatus === 'approved'
+                              ? `<button data-open-reject-user="${u._id}" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Reject / Ask Resubmit</button>`
+                              : `<button data-approve-user="${u._id}" class="px-2.5 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-semibold cursor-pointer">Approve</button>
+                                 ${u.verificationStatus !== 'rejected' ? `<button data-open-reject-user="${u._id}" class="btn-secondary px-2.5 py-1.5 text-xs cursor-pointer">Reject</button>` : ''}`
+                          }
+                          <button data-ban-user="${u._id}" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                            u.isBanned ? 'bg-emerald-700 text-white' : 'bg-amber-700 text-white'
+                          }">${u.isBanned ? 'Unban' : 'Ban'}</button>
+                          <button data-delete-user="${u._id}" class="px-2.5 py-1.5 rounded-lg bg-red-700 text-white text-xs font-semibold cursor-pointer">Remove</button>
+                        </div>`
+                      : ''
+                  }
+                </div>
+              `
+              )
+              .join('')}
+            ${moreUsers > 0 ? `<div class="text-center pt-2" data-virtual-sentinel="admin-users"><button data-action="admin-more-users" class="btn-secondary px-4 py-2 text-xs font-bold cursor-pointer">Load More Users (${moreUsers} remaining)</button></div>` : ''}
+          </div>`;
+        }
+
+        return `
+          <div class="fade-in space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 class="text-2xl font-extrabold text-zinc-900">Admin Control Center</h2>
+                <p class="text-sm text-zinc-500 mt-0.5">Verified Administrator • ₹2/cloth commission settles in your Cashfree account with payment alerts sent to <span class="font-mono text-zinc-700">laundryshareservice@gmail.com</span>.</p>
+              </div>
+              <button data-action="toggle-service" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                state.config.serviceActive !== false
+                  ? 'bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+                  : 'bg-red-700 text-white hover:bg-red-800'
+              }">${state.config.serviceActive !== false ? 'Service: ON (Click to Stop)' : 'Service: STOPPED (Click to Resume)'}</button>
+            </div>
+
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-3 tabular-nums">
+              <div class="surface-card p-4">
+                <div class="text-xs text-zinc-500">Your Net Commission (₹2/cloth)</div>
+                <div class="text-2xl font-extrabold text-[#d94e1f] mt-1">₹${fmtInr(state.adminLedger.platformFees)}</div>
+                <div class="text-[11px] text-zinc-400 mt-0.5">Fees/GST covered: ₹${fmtInr(state.adminLedger.gatewayFeesCollected || 0)}</div>
+              </div>
+              <div class="surface-card p-4">
+                <div class="text-xs text-zinc-500">Pending Holder UPI Payouts</div>
+                <div class="text-2xl font-extrabold text-emerald-700 mt-1">₹${fmtInr(state.adminLedger.pendingPayoutsAmount || 0)}</div>
+              </div>
+              <div class="surface-card p-4">
+                <div class="text-xs text-zinc-500">Approvals Queue</div>
+                <div class="text-2xl font-extrabold text-zinc-900 mt-1">${pendingUsers.length}</div>
+              </div>
+              <div class="surface-card p-4">
+                <div class="text-xs text-zinc-500">Open Tickets / Disputes</div>
+                <div class="text-2xl font-extrabold text-red-700 mt-1">${openTicketsCount} / ${disputedCount}</div>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap gap-2">
+              ${tabBtn('pending', `Approvals (${pendingUsers.length})`)}
+              ${tabBtn('payouts', `UPI Payouts (${pendingPayoutCount})`)}
+              ${tabBtn('tickets', `Tickets (${openTicketsCount})`)}
+              ${tabBtn('feedbacks', `Feedbacks (${state.adminFeedbacks.length})`)}
+              ${tabBtn('bookings', `All Bookings (${state.adminBookings.length})`)}
+              ${tabBtn('users', `All Users (${state.adminUsers.length})`)}
+              ${tabBtn('settings', `Service, Hostels & Year Reset`)}
+              ${tabBtn('perf', `Perf &amp; Vitals`)}
+            </div>
+
+            ${bodyHtml}
+          </div>
+        `;
+      }
+
+
+export       function renderAdminResetDaysPills() {
+        const container = document.getElementById('adminResetDaysWrap');
+        if (!container) return;
+        const selected = state.adminResetDays || [];
+        container.innerHTML = VALID_DAYS.map((day) => {
+          const active = selected.includes(day);
+          return `<button type="button" data-admin-reset-day="${day}" class="px-2.5 py-1 rounded-full text-xs font-semibold border cursor-pointer ${
+            active ? 'bg-[#d94e1f] text-white border-[#d94e1f]' : 'bg-white text-zinc-700 border-[#e6e4df]'
+          }">${day.slice(0, 3)}</button>`;
+        }).join('');
+        const counter = document.getElementById('adminResetDaysCount');
+        if (counter) counter.textContent = `${selected.length}/2 selected`;
+      }
+
+      function openUserResetModal(u, ticket = null) {
+        state.adminResetDays = Array.isArray(u.depositDays) ? [...u.depositDays] : [];
+        openModal(`
+          <div class="surface-card max-w-lg w-full p-6 shadow-2xl fade-in max-h-[92vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-lg font-extrabold text-zinc-900">Change Hostel / Days — ${esc(u.name)}</h3>
+              <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
+            </div>
+            <p class="text-xs text-zinc-500 mb-3">Reg No: <strong class="font-mono text-zinc-800">${esc(u.registrationNumber || 'N/A')}</strong> • ${u.isCardHolder ? 'Card Holder' : 'Requester'} • Lifetime approval stays active.</p>
+            ${
+              ticket
+                ? `<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-1 mb-3">
+                    <div class="font-bold">Ticket Request: ${esc(ticket.subject)}</div>
+                    <div>${esc(ticket.description)}</div>
+                  </div>`
+                : ''
+            }
+            <form id="userResetForm" data-user-id="${u._id}" data-is-card-holder="${u.isCardHolder ? 'true' : 'false'}" data-ticket-id="${ticket ? esc(ticket._id) : ''}" class="space-y-3">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-zinc-700 mb-1">Hostel</label>
+                  <select name="hostel" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white">
+                    ${getHostels().map((h) => `<option value="${h}" ${u.hostel === h ? 'selected' : ''}>${esc(h)}</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-zinc-700 mb-1">Room Number</label>
+                  <input name="roomNumber" required value="${esc(u.roomNumber)}" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+                </div>
+              </div>
+              ${
+                u.isCardHolder
+                  ? `<div class="space-y-3 p-3.5 rounded-xl bg-[#f9f8f6] border border-[#e6e4df]">
+                      <div>
+                        <label class="block text-xs font-semibold text-zinc-700 mb-1">Laundry Card Number</label>
+                        <input name="laundryCardNumber" value="${esc(u.laundryCardNumber)}" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white"/>
+                      </div>
+                      <div>
+                        <div class="flex items-center justify-between mb-1.5">
+                          <label class="block text-xs font-semibold text-zinc-700">2 Weekly Deposit Days (Change Directly)</label>
+                          <span id="adminResetDaysCount" class="text-[11px] font-semibold text-[#be4016]">${state.adminResetDays.length}/2 selected</span>
+                        </div>
+                        <div id="adminResetDaysWrap" class="flex flex-wrap gap-1.5"></div>
+                      </div>
+                      <label class="flex items-center gap-2 text-xs font-medium text-zinc-700 cursor-pointer">
+                        <input type="checkbox" name="unlockDepositDays" ${!u.depositDaysLocked ? 'checked' : ''}/>
+                        <span>Unlock Deposit Days so Card Holder can choose new days themselves</span>
+                      </label>
+                    </div>`
+                  : ''
+              }
+              <label class="flex items-center gap-2 text-xs font-medium text-zinc-700 cursor-pointer">
+                <input type="checkbox" name="requireAnnualUpdate"/>
+                <span>Prompt student to update live selfie &amp; yearly details on next login</span>
+              </label>
+              ${
+                ticket
+                  ? `<div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                      <label class="flex items-center gap-2 text-xs font-semibold text-emerald-950 cursor-pointer">
+                        <input type="checkbox" name="markTicketResolved" checked/>
+                        <span>Also mark this ticket Resolved &amp; reply to student</span>
+                      </label>
+                      <input name="ticketReply" placeholder="Optional custom note (auto-filled with updated Hostel / Days if blank)" class="w-full px-3 py-1.5 rounded-lg border border-emerald-200 bg-white text-xs"/>
+                    </div>`
+                  : ''
+              }
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">Cancel</button>
+                <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">${ticket ? 'Save Changes & Update Ticket' : 'Save Changes'}</button>
+              </div>
+            </form>
+          </div>
+        `);
+        if (u.isCardHolder) renderAdminResetDaysPills();
+      }
+
+      function renderAdminRoleDaysPills() {
+        const container = document.getElementById('adminRoleDaysWrap');
+        if (!container) return;
+        const selected = state.adminRoleDays || [];
+        container.innerHTML = VALID_DAYS.map((day) => {
+          const active = selected.includes(day);
+          return `<button type="button" data-admin-role-day="${day}" class="px-2.5 py-1 rounded-full text-xs font-semibold border cursor-pointer ${
+            active ? 'bg-[#d94e1f] text-white border-[#d94e1f]' : 'bg-white text-zinc-700 border-[#e6e4df]'
+          }">${day.slice(0, 3)}</button>`;
+        }).join('');
+      }
+
+      function openRoleSwitchModal(u) {
+        const targetCardHolder = !u.isCardHolder;
+        const todayName = state.config.todayWeekdayIST || VALID_DAYS[new Date().getDay()];
+        const secondName = VALID_DAYS[(VALID_DAYS.indexOf(todayName) + 3) % 7];
+        state.adminRoleDays =
+          Array.isArray(u.depositDays) && u.depositDays.length === 2
+            ? [...u.depositDays]
+            : [todayName, secondName];
+
+        openModal(`
+          <div class="surface-card max-w-lg w-full p-6 shadow-2xl fade-in">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-lg font-extrabold text-zinc-900">${targetCardHolder ? 'Switch to Card Holder' : 'Switch to Requester'} — ${esc(u.name)}</h3>
+              <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
+            </div>
+            <p class="text-xs text-zinc-500 mb-4">Reg No: <strong class="font-mono text-zinc-800">${esc(u.registrationNumber || 'N/A')}</strong> • ${
+              targetCardHolder
+                ? `Promote ${esc(u.email)} (${esc(u.hostel)}) from Requester to Card Holder. Lifetime approval stays active and their dashboard updates on refresh.`
+                : `Switch ${esc(u.email)} (${esc(u.hostel)}) from Card Holder back to Requester while keeping lifetime approval.`
+            }</p>
+            <form id="roleSwitchForm" data-user-id="${u._id}" data-target-card-holder="${targetCardHolder ? 'true' : 'false'}" class="space-y-3">
+              ${
+                targetCardHolder
+                  ? `<div class="space-y-3 p-3.5 rounded-xl bg-[#f9f8f6] border border-[#e6e4df]">
+                      <div>
+                        <label class="block text-xs font-semibold text-zinc-700 mb-1">Laundry Card Number *</label>
+                        <input name="laundryCardNumber" required value="${esc(u.laundryCardNumber || `LC-${u.hostel}-${String(u.roomNumber || '01').replace(/\s+/g, '')}`)}" placeholder="e.g. LC-BH1-912" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white"/>
+                      </div>
+                      <div>
+                        <label class="block text-xs font-semibold text-zinc-700 mb-1">Payout UPI ID * (required for payouts)</label>
+                        <input name="upiId" required value="${esc(u.upiId || '')}" placeholder="student@okicici" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm font-mono bg-white"/>
+                      </div>
+                      <div>
+                        <label class="block text-xs font-semibold text-zinc-700 mb-1.5">Pick 2 Deposit Days</label>
+                        <div id="adminRoleDaysWrap" class="flex flex-wrap gap-1.5"></div>
+                      </div>
+                    </div>`
+                  : ''
+              }
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">Cancel</button>
+                <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">${targetCardHolder ? 'Save & Switch to Card Holder' : 'Confirm Switch to Requester'}</button>
+              </div>
+            </form>
+          </div>
+        `);
+        if (targetCardHolder) renderAdminRoleDaysPills();
+      }
+
+
+export       function openResolveTicketModal(t) {
+        const ticketUser = state.adminUsers.find((x) => String(x._id) === String(t.userId));
+        openModal(`
+          <div class="surface-card max-w-lg w-full p-6 shadow-2xl fade-in">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-lg font-extrabold text-zinc-900">Solve Ticket — ${esc(t.userName)}</h3>
+              <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
+            </div>
+            <div class="p-3 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] text-xs space-y-1.5 mb-3">
+              <div><strong>Subject:</strong> ${esc(t.subject)} (${esc(t.category)})</div>
+              <div class="text-zinc-600">${esc(t.description)}</div>
+              ${
+                ticketUser && !ticketUser.isAdmin
+                  ? `<div class="pt-1.5 border-t border-[#e6e4df] flex flex-wrap items-center justify-between gap-2">
+                      <span class="text-zinc-600">Current: <strong>${esc(ticketUser.hostel)}</strong> Rm <strong>${esc(ticketUser.roomNumber)}</strong>${ticketUser.isCardHolder ? ` • Days: <strong>${(ticketUser.depositDays || []).map((d) => d.slice(0, 3)).join(' & ') || 'None'}</strong>` : ''}</span>
+                      <button type="button" data-open-user-reset="${ticketUser._id}" data-from-ticket-id="${t._id}" class="btn-secondary px-2.5 py-1 text-[11px] cursor-pointer">Change Hostel / Days</button>
+                    </div>`
+                  : ''
+              }
+            </div>
+            <form id="resolveTicketForm" data-ticket-id="${t._id}" class="space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">Ticket Status</label>
+                <select name="status" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white">
+                  <option value="resolved" ${t.status === 'resolved' ? 'selected' : ''}>Resolved</option>
+                  <option value="in_progress" ${t.status === 'in_progress' ? 'selected' : ''}>In Progress</option>
+                  <option value="closed" ${t.status === 'closed' ? 'selected' : ''}>Closed</option>
+                  <option value="open" ${t.status === 'open' ? 'selected' : ''}>Open</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">Resolution Reply (visible to user)</label>
+                <textarea name="adminReply" rows="3" required placeholder="Explain how the ticket was solved..." class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm">${esc(t.adminReply || '')}</textarea>
+              </div>
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">Cancel</button>
+                <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">Save &amp; Update Ticket</button>
+              </div>
+            </form>
+          </div>
+        `);
+      }
+
+      function openRejectUserModal(u) {
+        openModal(`
+          <div class="surface-card max-w-md w-full p-6 shadow-2xl fade-in">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-lg font-extrabold text-zinc-900">Reject Selfie &amp; Ask Resubmit</h3>
+              <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
+            </div>
+            <p class="text-xs text-zinc-500 mb-3">
+              Student: <strong class="text-zinc-900">${esc(u.name)}</strong> (<span class="font-mono">${esc(u.registrationNumber || 'N/A')}</span>) • Ordering &amp; hosting access will pause immediately and an email will be sent from <span class="font-mono">laundryshareservice@gmail.com</span> asking them to resubmit a clear selfie.
+            </p>
+            <form id="rejectUserForm" data-user-id="${u._id}" class="space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">Reason for Rejection (shown to student)</label>
+                <textarea name="reason" rows="3" required placeholder="e.g. Selfie is blurry or dark. Please take a clear front-camera selfie in good lighting." class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm">Selfie was unclear or face was not clearly visible. Please take a clear front-camera selfie and resubmit.</textarea>
+              </div>
+              <div class="flex justify-end gap-2 pt-1">
+                <button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">Cancel</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs font-semibold cursor-pointer">Reject &amp; Request Resubmit</button>
+              </div>
+            </form>
+          </div>
+        `);
+      }
+
+
+      function openAdminResetPasswordModal(u) {
+        openModal(`
+          <div class="surface-card max-w-md w-full p-6 shadow-2xl fade-in">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-lg font-extrabold text-zinc-900">Reset Student Password — ${esc(u.name)}</h3>
+              <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
+            </div>
+            <p class="text-xs text-zinc-500 mb-3">Reg No: <strong class="font-mono text-zinc-800">${esc(u.registrationNumber || 'N/A')}</strong> • Set a temporary login password for <span class="font-mono">${esc(u.email)}</span>.</p>
+            <form id="adminResetPwdForm" data-user-id="${u._id}" class="space-y-3">
+              <input name="newPassword" type="password" minlength="6" required placeholder="New password (min 6 chars)" class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+              <div class="flex justify-end gap-2 pt-1">
+                <button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">Cancel</button>
+                <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">Reset Password</button>
+              </div>
+            </form>
+          </div>
+        `);
+      }
+

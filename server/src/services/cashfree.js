@@ -50,6 +50,7 @@ export async function ensureCashfreeVendor(holder) {
         business_type: 'Education',
       },
     }),
+    signal: AbortSignal.timeout(12000),
   });
 
   if (resp.ok || resp.status === 409) {
@@ -120,6 +121,7 @@ export async function createCashfreeOrder({
     method: 'POST',
     headers: buildHeaders(),
     body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(12000),
   });
 
   const data = await response.json().catch(() => ({}));
@@ -143,6 +145,7 @@ export async function getCashfreeOrder(orderId) {
     {
       method: 'GET',
       headers: buildHeaders(),
+      signal: AbortSignal.timeout(12000),
     }
   );
   const data = await response.json().catch(() => ({}));
@@ -161,6 +164,7 @@ export async function getCashfreeOrderPayments(orderId) {
     {
       method: 'GET',
       headers: buildHeaders(),
+      signal: AbortSignal.timeout(12000),
     }
   );
   if (!response.ok) return [];
@@ -180,6 +184,7 @@ export async function refundCashfreeOrder({ orderId, refundAmount, refundId, ref
         refund_id: refundId,
         refund_note: refundNote || 'LaundryShare booking cancelled before deposit',
       }),
+      signal: AbortSignal.timeout(12000),
     }
   );
   const data = await response.json().catch(() => ({}));

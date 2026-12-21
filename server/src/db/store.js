@@ -18,6 +18,7 @@ import {
   TicketModel,
   UserModel,
 } from './models.js';
+import { cacheGet, cacheInvalidatePrefix, cacheSet, initCache } from '../services/cache.js';
 
 let usingMongo = false;
 
@@ -28,7 +29,9 @@ const memFeedbacks = [];
 const memTickets = [];
 let cachedSettings = null;
 let settingsCachedAt = 0;
-const SETTINGS_CACHE_TTL_MS = 5000;
+const SETTINGS_CACHE_TTL_MS = 15000;
+const SETTINGS_CACHE_KEY = 'settings:platform';
+const DEFAULT_USER_PROJECTION = '-idCardPhoto';
 let memSettings = {
   key: 'platform',
   serviceActive: true,
@@ -104,6 +107,12 @@ export const db = {
     if (cachedSettings && Date.now() - settingsCachedAt < SETTINGS_CACHE_TTL_MS) {
       return { ...cachedSettings, hostels: [...(cachedSettings.hostels || [])] };
     }
+    const remoteCached = await cacheGet(SETTINGS_CACHE_KEY);
+    if (remoteCached) {
+      cachedSettings = withFeeDefaults(remoteCached);
+      settingsCachedAt = Date.now();
+      return { ...cachedSettings, hostels: [...(cachedSettings.hostels || [])] };
+    }
     if (usingMongo) {
       let doc = await SettingsModel.findOne({ key: 'platform' }).lean();
       if (!doc) {
@@ -117,16 +126,19 @@ export const db = {
       }
       cachedSettings = withFeeDefaults(clonePlain(doc));
       settingsCachedAt = Date.now();
+      await cacheSet(SETTINGS_CACHE_KEY, cachedSettings, 30);
       return { ...cachedSettings, hostels: [...(cachedSettings.hostels || [])] };
     }
     cachedSettings = withFeeDefaults({ ...memSettings, hostels: [...memSettings.hostels] });
     settingsCachedAt = Date.now();
+    await cacheSet(SETTINGS_CACHE_KEY, cachedSettings, 30);
     return { ...cachedSettings, hostels: [...cachedSettings.hostels] };
   },
 
   async updateSettings(patch) {
     cachedSettings = null;
     settingsCachedAt = 0;
+    let result;
     if (usingMongo) {
       let doc = await SettingsModel.findOne({ key: 'platform' });
       if (!doc) {
@@ -147,33 +159,47 @@ export const db = {
       }
       cachedSettings = withFeeDefaults(clonePlain(doc));
       settingsCachedAt = Date.now();
-      return { ...cachedSettings, hostels: [...(cachedSettings.hostels || [])] };
+      result = { ...cachedSettings, hostels: [...(cachedSettings.hostels || [])] };
+    } else {
+      memSettings = { ...memSettings, ...patch };
+      cachedSettings = withFeeDefaults({ ...memSettings, hostels: [...memSettings.hostels] });
+      settingsCachedAt = Date.now();
+      result = { ...cachedSettings, hostels: [...cachedSettings.hostels] };
     }
-    memSettings = { ...memSettings, ...patch };
-    cachedSettings = withFeeDefaults({ ...memSettings, hostels: [...memSettings.hostels] });
-    settingsCachedAt = Date.now();
-    return { ...cachedSettings, hostels: [...cachedSettings.hostels] };
+    await Promise.all([
+      cacheSet(SETTINGS_CACHE_KEY, cachedSettings, 30),
+      cacheInvalidatePrefix('auth:config'),
+    ]);
+    return result;
   },
 
-  async findUserByEmail(email) {
+  async findUserByEmail(email, projection = DEFAULT_USER_PROJECTION) {
     const normalized = String(email || '').trim().toLowerCase();
     if (!normalized) return null;
     if (usingMongo) {
-      const doc = await UserModel.findOne({ email: normalized }).lean();
+      const q = UserModel.findOne({ email: normalized });
+      if (projection) q.select(projection);
+      const doc = await q.lean();
       return clonePlain(doc);
     }
     return clonePlain(memUsers.find((u) => u.email === normalized) || null);
   },
 
-  async findUserById(id) {
+  async findUserById(id, projection = DEFAULT_USER_PROJECTION) {
     const sid = String(id || '');
     if (!sid) return null;
     if (usingMongo) {
       if (!mongoose.Types.ObjectId.isValid(sid)) return null;
-      const doc = await UserModel.findById(sid).lean();
+      const q = UserModel.findById(sid);
+      if (projection) q.select(projection);
+      const doc = await q.lean();
       return clonePlain(doc);
     }
     return clonePlain(memUsers.find((u) => u._id === sid) || null);
+  },
+
+  async findUserWithPhotoById(id) {
+    return this.findUserById(id, null);
   },
 
   async findUsersByIds(ids, projection = null) {
@@ -198,13 +224,16 @@ export const db = {
       const docs = await query.lean();
       return docs.map(clonePlain);
     }
+    const matchesCond = (doc, condObj) =>
+      Object.entries(condObj || {}).every(([k, v]) => {
+        if (k === '$or' && Array.isArray(v)) {
+          return v.some((sub) => matchesCond(doc, sub));
+        }
+        if (typeof v === 'object' && v !== null && '$ne' in v) return doc[k] !== v.$ne;
+        return doc[k] === v;
+      });
     return memUsers
-      .filter((u) =>
-        Object.entries(filter).every(([k, v]) => {
-          if (typeof v === 'object' && v !== null && '$ne' in v) return u[k] !== v.$ne;
-          return u[k] === v;
-        })
-      )
+      .filter((u) => matchesCond(u, filter))
       .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
       .map(clonePlain);
   },
@@ -320,77 +349,125 @@ export const db = {
 
   async updateUserById(id, patch) {
     const sid = String(id || '');
+    let updated = null;
     if (usingMongo) {
       if (!mongoose.Types.ObjectId.isValid(sid)) return null;
-      const doc = await UserModel.findByIdAndUpdate(sid, { $set: patch }, { new: true, runValidators: true });
-      return clonePlain(doc);
+      const doc = await UserModel.findByIdAndUpdate(sid, { $set: patch }, { new: true, runValidators: true })
+        .select(DEFAULT_USER_PROJECTION)
+        .lean();
+      updated = clonePlain(doc);
+    } else {
+      const idx = memUsers.findIndex((u) => u._id === sid);
+      if (idx === -1) return null;
+      memUsers[idx] = { ...memUsers[idx], ...patch, updatedAt: new Date().toISOString() };
+      updated = clonePlain(memUsers[idx]);
     }
-    const idx = memUsers.findIndex((u) => u._id === sid);
-    if (idx === -1) return null;
-    memUsers[idx] = { ...memUsers[idx], ...patch, updatedAt: new Date().toISOString() };
-    return clonePlain(memUsers[idx]);
+    if (updated) await cacheInvalidatePrefix('card_holders:');
+    return updated;
   },
 
   async bulkUpdateNonAdminUsers(patch) {
+    let count = 0;
     if (usingMongo) {
       const res = await UserModel.updateMany({ isAdmin: { $ne: true } }, { $set: patch });
-      return res.modifiedCount || 0;
-    }
-    let count = 0;
-    const now = new Date().toISOString();
-    for (let i = 0; i < memUsers.length; i++) {
-      if (!memUsers[i].isAdmin) {
-        memUsers[i] = { ...memUsers[i], ...patch, updatedAt: now };
-        count++;
+      count = res.modifiedCount || 0;
+    } else {
+      const now = new Date().toISOString();
+      for (let i = 0; i < memUsers.length; i++) {
+        if (!memUsers[i].isAdmin) {
+          memUsers[i] = { ...memUsers[i], ...patch, updatedAt: now };
+          count++;
+        }
       }
     }
+    await cacheInvalidatePrefix('card_holders:');
     return count;
   },
 
   async deleteUserById(id) {
     const sid = String(id || '');
+    let ok = false;
     if (usingMongo) {
       if (!mongoose.Types.ObjectId.isValid(sid)) return false;
       const res = await UserModel.findByIdAndDelete(sid);
-      return Boolean(res);
+      ok = Boolean(res);
+    } else {
+      const idx = memUsers.findIndex((u) => u._id === sid);
+      if (idx === -1) return false;
+      memUsers.splice(idx, 1);
+      ok = true;
     }
-    const idx = memUsers.findIndex((u) => u._id === sid);
-    if (idx === -1) return false;
-    memUsers.splice(idx, 1);
-    return true;
+    if (ok) await cacheInvalidatePrefix('card_holders:');
+    return ok;
+  },
+
+  async listUsersPaginated(filter = {}, { page = 1, limit = 25, projection = '-idCardPhoto -passwordHash' } = {}) {
+    const safePage = Math.max(1, Number(page || 1));
+    const safeLimit = Math.min(100, Math.max(1, Number(limit || 25)));
+    if (usingMongo) {
+      const q = UserModel.find(filter)
+        .sort({ createdAt: -1 })
+        .skip((safePage - 1) * safeLimit)
+        .limit(safeLimit);
+      if (projection) q.select(projection);
+      const [docs, total] = await Promise.all([q.lean(), UserModel.countDocuments(filter)]);
+      return {
+        items: docs.map(clonePlain),
+        total,
+        page: safePage,
+        limit: safeLimit,
+        totalPages: Math.max(1, Math.ceil(total / safeLimit)),
+        hasMore: safePage * safeLimit < total,
+      };
+    }
+    const all = await this.listUsers(filter, projection);
+    const total = all.length;
+    const start = (safePage - 1) * safeLimit;
+    return {
+      items: all.slice(start, start + safeLimit),
+      total,
+      page: safePage,
+      limit: safeLimit,
+      totalPages: Math.max(1, Math.ceil(total / safeLimit)),
+      hasMore: start + safeLimit < total,
+    };
   },
 
   async createBooking(data) {
+    let created;
     if (usingMongo) {
       const doc = await BookingModel.create(data);
-      return clonePlain(doc);
+      created = clonePlain(doc);
+    } else {
+      if (memBookings.some((b) => b.paymentOrderId === data.paymentOrderId)) {
+        const err = new Error('Booking already exists for this payment order.');
+        err.status = 409;
+        throw err;
+      }
+      const now = new Date().toISOString();
+      const record = {
+        _id: newId('bk'),
+        depositDate: null,
+        expectedReturnDate: null,
+        extendCount: 0,
+        depositPhoto: '',
+        returnPhoto: '',
+        reportReason: '',
+        reportedBy: '',
+        paymentId: '',
+        refundId: '',
+        payoutStatus: 'PENDING',
+        payoutReference: '',
+        payoutPaidAt: null,
+        ...data,
+        createdAt: data.createdAt || now,
+        updatedAt: now,
+      };
+      memBookings.unshift(record);
+      created = clonePlain(record);
     }
-    if (memBookings.some((b) => b.paymentOrderId === data.paymentOrderId)) {
-      const err = new Error('Booking already exists for this payment order.');
-      err.status = 409;
-      throw err;
-    }
-    const now = new Date().toISOString();
-    const record = {
-      _id: newId('bk'),
-      depositDate: null,
-      expectedReturnDate: null,
-      extendCount: 0,
-      depositPhoto: '',
-      returnPhoto: '',
-      reportReason: '',
-      reportedBy: '',
-      paymentId: '',
-      refundId: '',
-      payoutStatus: 'PENDING',
-      payoutReference: '',
-      payoutPaidAt: null,
-      ...data,
-      createdAt: data.createdAt || now,
-      updatedAt: now,
-    };
-    memBookings.unshift(record);
-    return clonePlain(record);
+    await cacheInvalidatePrefix('card_holders:');
+    return created;
   },
 
   async findBookingById(id) {
@@ -433,9 +510,11 @@ export const db = {
       .map(clonePlain);
   },
 
-  async listBookings(filter = {}) {
+  async listBookings(filter = {}, projection = null) {
     if (usingMongo) {
-      const docs = await BookingModel.find(filter).sort({ createdAt: -1 }).lean();
+      const q = BookingModel.find(filter).sort({ createdAt: -1 });
+      if (projection) q.select(projection);
+      const docs = await q.lean();
       return docs.map(clonePlain);
     }
     return memBookings
@@ -452,17 +531,53 @@ export const db = {
       .map(clonePlain);
   },
 
+  async listBookingsPaginated(filter = {}, { page = 1, limit = 25, projection = null } = {}) {
+    const safePage = Math.max(1, Number(page || 1));
+    const safeLimit = Math.min(100, Math.max(1, Number(limit || 25)));
+    if (usingMongo) {
+      const q = BookingModel.find(filter)
+        .sort({ createdAt: -1 })
+        .skip((safePage - 1) * safeLimit)
+        .limit(safeLimit);
+      if (projection) q.select(projection);
+      const [docs, total] = await Promise.all([q.lean(), BookingModel.countDocuments(filter)]);
+      return {
+        items: docs.map(clonePlain),
+        total,
+        page: safePage,
+        limit: safeLimit,
+        totalPages: Math.max(1, Math.ceil(total / safeLimit)),
+        hasMore: safePage * safeLimit < total,
+      };
+    }
+    const all = await this.listBookings(filter, projection);
+    const total = all.length;
+    const start = (safePage - 1) * safeLimit;
+    return {
+      items: all.slice(start, start + safeLimit),
+      total,
+      page: safePage,
+      limit: safeLimit,
+      totalPages: Math.max(1, Math.ceil(total / safeLimit)),
+      hasMore: start + safeLimit < total,
+    };
+  },
+
   async updateBookingById(id, patch) {
     const sid = String(id || '');
+    let updated = null;
     if (usingMongo) {
       if (!mongoose.Types.ObjectId.isValid(sid)) return null;
       const doc = await BookingModel.findByIdAndUpdate(sid, { $set: patch }, { new: true, runValidators: true }).lean();
-      return clonePlain(doc);
+      updated = clonePlain(doc);
+    } else {
+      const idx = memBookings.findIndex((b) => b._id === sid);
+      if (idx === -1) return null;
+      memBookings[idx] = { ...memBookings[idx], ...patch, updatedAt: new Date().toISOString() };
+      updated = clonePlain(memBookings[idx]);
     }
-    const idx = memBookings.findIndex((b) => b._id === sid);
-    if (idx === -1) return null;
-    memBookings[idx] = { ...memBookings[idx], ...patch, updatedAt: new Date().toISOString() };
-    return clonePlain(memBookings[idx]);
+    if (updated) await cacheInvalidatePrefix('card_holders:');
+    return updated;
   },
 
   async hasActivePaidBookingForRequester(requesterId) {
@@ -652,11 +767,19 @@ export async function seedInitialUsers() {
 }
 
 export async function initDatabase() {
+  await initCache(env.redisUrl);
+
   if (env.mongodbUri) {
     try {
-      await mongoose.connect(env.mongodbUri, { serverSelectionTimeoutMS: 8000 });
+      await mongoose.connect(env.mongodbUri, {
+        maxPoolSize: 20,
+        minPoolSize: 2,
+        serverSelectionTimeoutMS: 5000,
+        socketTimeoutMS: 20000,
+        heartbeatFrequencyMS: 10000,
+      });
       usingMongo = true;
-      console.log('Connected to MongoDB Atlas (persistent mode — no data will be reset across app updates).');
+      console.log('Connected to MongoDB Atlas (pooled connections, persistent mode).');
     } catch (err) {
       console.warn('MongoDB connection failed; falling back to in-memory store:', err.message);
       usingMongo = false;

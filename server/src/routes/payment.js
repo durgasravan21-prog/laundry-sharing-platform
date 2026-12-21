@@ -16,6 +16,7 @@ import {
   verifyCashfreeWebhookSignature,
 } from '../services/cashfree.js';
 import { sendAdminPaymentEmail, sendBookingConfirmationEmails } from '../services/notify.js';
+import { enqueueJob } from '../services/jobQueue.js';
 import { formatBookingForViewer, getCardHolderSlotStats } from '../services/slots.js';
 
 const router = express.Router();
@@ -298,24 +299,28 @@ async function finalizePaidCashfreeOrder({ cleanOrderId, paymentOrder, requester
     throw createErr;
   }
 
-  sendAdminPaymentEmail({
-    orderId: cleanOrderId,
-    clothCount: booking.clothCount,
-    totalAmount: booking.totalAmount,
-    baseAmount: booking.baseAmount,
-    customerTotalFee: Number(booking.customerFee || 0) + Number(booking.customerGst || 0),
-    cardHolderEarning: booking.cardHolderEarning,
-    platformFee: booking.platformFee,
-    hostel: booking.hostel,
-    requesterName: requesterUser.name,
-    cardHolderName: check.holder.name,
-  }).catch((err) => console.error('Admin payment email error:', err.message));
+  enqueueJob('admin-payment-email', () =>
+    sendAdminPaymentEmail({
+      orderId: cleanOrderId,
+      clothCount: booking.clothCount,
+      totalAmount: booking.totalAmount,
+      baseAmount: booking.baseAmount,
+      customerTotalFee: Number(booking.customerFee || 0) + Number(booking.customerGst || 0),
+      cardHolderEarning: booking.cardHolderEarning,
+      platformFee: booking.platformFee,
+      hostel: booking.hostel,
+      requesterName: requesterUser.name,
+      cardHolderName: check.holder.name,
+    })
+  );
 
-  sendBookingConfirmationEmails({
-    booking,
-    requester: requesterUser,
-    cardHolder: check.holder,
-  }).catch((err) => console.error('Participant booking email error:', err.message));
+  enqueueJob('booking-confirmation-emails', () =>
+    sendBookingConfirmationEmails({
+      booking,
+      requester: requesterUser,
+      cardHolder: check.holder,
+    })
+  );
 
   return { booking, alreadyExisted: false };
 }

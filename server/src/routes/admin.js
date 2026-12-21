@@ -22,6 +22,9 @@ import {
   approveAllPendingUsersAndNotify,
   runScheduledApprovalDigest,
 } from '../services/approvalDigest.js';
+import { getCacheStats } from '../services/cache.js';
+import { enqueueJob, getJobQueueStats } from '../services/jobQueue.js';
+import { getTelemetrySummary } from '../services/telemetry.js';
 import { formatBookingForViewer, formatBookingsForViewer } from '../services/slots.js';
 
 const router = express.Router();
@@ -81,7 +84,7 @@ router.get('/dashboard', async (req, res) => {
   try {
     const [rawUsers, rawBookings, settings, tickets, feedbacks] = await Promise.all([
       db.listUsers({}, '-idCardPhoto -passwordHash'),
-      db.listBookings(),
+      db.listBookings({}, '-depositPhoto -returnPhoto'),
       db.getSettings(),
       db.listTickets(),
       db.listFeedbacks(),
@@ -118,6 +121,11 @@ router.get('/dashboard', async (req, res) => {
       feedbacks: enrichedFeedbacks,
       feedbackMeta: { total: feedbackTotal, averageRating },
       mailStatus: getMailStatus(),
+      perfMeta: {
+        cache: getCacheStats(),
+        queue: getJobQueueStats(),
+        telemetry: getTelemetrySummary(),
+      },
     });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to load admin dashboard.' });
@@ -207,7 +215,16 @@ router.delete('/hostels/:name', async (req, res) => {
 
 router.get('/pending-users', async (_req, res) => {
   try {
-    const allStudents = await db.listUsers({ isAdmin: false });
+    const allStudents = await db.listUsers(
+      {
+        isAdmin: false,
+        $or: [
+          { verificationStatus: 'pending_review' },
+          { isVerified: false, verificationStatus: { $ne: 'rejected' } },
+        ],
+      },
+      '-passwordHash'
+    );
     const pending = allStudents.filter(
       (u) => u.verificationStatus === 'pending_review' || (!u.isVerified && u.verificationStatus !== 'rejected')
     );
@@ -221,8 +238,26 @@ router.get('/pending-users', async (_req, res) => {
   }
 });
 
-router.get('/users', async (_req, res) => {
+router.get('/users', async (req, res) => {
   try {
+    const hasPagination = req.query.page !== undefined || req.query.limit !== undefined;
+    if (hasPagination) {
+      const page = Math.max(1, Number(req.query.page || 1));
+      const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
+      const result = await db.listUsersPaginated({}, { page, limit, projection: '-idCardPhoto -passwordHash' });
+      return res.json({
+        users: result.items.map((u) =>
+          sanitizeUser(u, { includeIdPhoto: false, includeMobile: true, includeSensitiveProfile: true, includeUpi: true })
+        ),
+        pagination: {
+          page: result.page,
+          limit: result.limit,
+          total: result.total,
+          totalPages: result.totalPages,
+          hasMore: result.hasMore,
+        },
+      });
+    }
     const users = await db.listUsers({}, '-idCardPhoto -passwordHash');
     return res.json({
       users: users.map((u) =>
@@ -236,7 +271,7 @@ router.get('/users', async (_req, res) => {
 
 router.get('/users/:id/photo', async (req, res) => {
   try {
-    const user = await db.findUserById(req.params.id);
+    const user = await db.findUserWithPhotoById(req.params.id);
     if (!user) return res.status(404).json({ error: 'User not found.' });
     return res.json({ idCardPhoto: user.idCardPhoto || '' });
   } catch (err) {
@@ -256,12 +291,13 @@ router.patch('/users/:id/verify', async (req, res) => {
       rejectionReason: '',
     });
     if (!updated.isAdmin && user.verificationStatus !== 'approved') {
-      sendVerificationApprovedEmail({ email: updated.email, name: updated.name }).catch((err) => {
-        console.error('[MAIL] Verify email error:', err?.message || err);
-      });
+      enqueueJob('verify-approved-email', () => sendVerificationApprovedEmail({ email: updated.email, name: updated.name }))
+        .catch((err) => {
+          console.error('[MAIL] Verify email error:', err?.message || err);
+        });
     }
     return res.json({
-      user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeSensitiveProfile: true, includeUpi: true }),
+      user: sanitizeUser(updated, { includeIdPhoto: false, includeMobile: true, includeSensitiveProfile: true, includeUpi: true }),
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to verify user.' });
@@ -287,12 +323,13 @@ router.patch('/users/:id/reject', async (req, res) => {
       rejectionReason: reason,
     });
 
-    sendVerificationRejectedEmail({ email: updated.email, name: updated.name, reason }).catch((err) => {
-      console.error('[MAIL] Reject email error:', err?.message || err);
-    });
+    enqueueJob('verify-rejected-email', () => sendVerificationRejectedEmail({ email: updated.email, name: updated.name, reason }))
+      .catch((err) => {
+        console.error('[MAIL] Reject email error:', err?.message || err);
+      });
 
     return res.json({
-      user: sanitizeUser(updated, { includeIdPhoto: true, includeMobile: true, includeSensitiveProfile: true, includeUpi: true }),
+      user: sanitizeUser(updated, { includeIdPhoto: false, includeMobile: true, includeSensitiveProfile: true, includeUpi: true }),
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to reject user.' });
@@ -500,10 +537,13 @@ router.delete('/users/:id', async (req, res) => {
 
 router.get('/bookings', async (req, res) => {
   try {
-    const bookings = await db.listBookings();
-    const formatted = await formatBookingsForViewer(bookings, req.user);
+    const hasPagination = req.query.page !== undefined || req.query.limit !== undefined;
+    const lite = req.query.lite === '1' || req.query.lite === 'true';
+    const projection = lite ? '-depositPhoto -returnPhoto' : '';
 
-    const paid = bookings.filter((b) => b.paymentStatus === 'PAID');
+    // Always compute accurate ledger totals without pulling heavy photo payloads
+    const allForLedger = await db.listBookings({}, '-depositPhoto -returnPhoto');
+    const paid = allForLedger.filter((b) => b.paymentStatus === 'PAID');
     const totalClothes = paid.reduce((s, b) => s + Number(b.clothCount || 0), 0);
     const platformFees = roundMoney(
       paid.reduce((s, b) => s + Number(b.platformFee !== undefined ? b.platformFee : Number(b.clothCount || 0) * 2), 0)
@@ -542,8 +582,26 @@ router.get('/bookings', async (req, res) => {
       )
     );
 
+    let sliceBookings = lite ? allForLedger : await db.listBookings({}, projection);
+    let pagination = null;
+    if (hasPagination) {
+      const page = Math.max(1, Number(req.query.page || 1));
+      const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
+      const pg = await db.listBookingsPaginated({}, { page, limit, projection });
+      sliceBookings = pg.items;
+      pagination = {
+        page: pg.page,
+        limit: pg.limit,
+        total: pg.total,
+        totalPages: pg.totalPages,
+        hasMore: pg.hasMore,
+      };
+    }
+
+    const formatted = await formatBookingsForViewer(sliceBookings, req.user);
     return res.json({
       bookings: formatted,
+      ...(pagination ? { pagination } : {}),
       ledger: {
         totalClothes,
         platformFees,
@@ -639,10 +697,23 @@ router.patch('/users/:id/reset-password', async (req, res) => {
   }
 });
 
-router.get('/tickets', async (_req, res) => {
+router.get('/tickets', async (req, res) => {
   try {
     const tickets = await db.listTickets();
     const openCount = tickets.filter((t) => t.status === 'open' || t.status === 'in_progress').length;
+    const hasPagination = req.query.page !== undefined || req.query.limit !== undefined;
+    if (hasPagination) {
+      const page = Math.max(1, Number(req.query.page || 1));
+      const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
+      const total = tickets.length;
+      const totalPages = Math.max(1, Math.ceil(total / limit));
+      const start = (page - 1) * limit;
+      return res.json({
+        tickets: tickets.slice(start, start + limit),
+        openCount,
+        pagination: { page, limit, total, totalPages, hasMore: page < totalPages },
+      });
+    }
     return res.json({ tickets, openCount });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to load tickets.' });
@@ -673,7 +744,7 @@ router.patch('/tickets/:id/resolve', async (req, res) => {
   }
 });
 
-router.get('/feedbacks', async (_req, res) => {
+router.get('/feedbacks', async (req, res) => {
   try {
     const feedbacks = await db.listFeedbacks();
     const total = feedbacks.length;
@@ -681,6 +752,19 @@ router.get('/feedbacks', async (_req, res) => {
       total > 0
         ? Math.round((feedbacks.reduce((sum, f) => sum + Number(f.rating || 0), 0) / total) * 10) / 10
         : 0;
+    const hasPagination = req.query.page !== undefined || req.query.limit !== undefined;
+    if (hasPagination) {
+      const page = Math.max(1, Number(req.query.page || 1));
+      const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
+      const totalPages = Math.max(1, Math.ceil(total / limit));
+      const start = (page - 1) * limit;
+      return res.json({
+        feedbacks: feedbacks.slice(start, start + limit),
+        total,
+        averageRating,
+        pagination: { page, limit, total, totalPages, hasMore: page < totalPages },
+      });
+    }
     return res.json({ feedbacks, total, averageRating });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to load student feedbacks.' });
@@ -788,6 +872,20 @@ router.post('/approval-report/send', async (req, res) => {
     return res.json(result);
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to send approval report.' });
+  }
+});
+
+router.get('/performance', async (_req, res) => {
+  try {
+    return res.json({
+      uptimeSeconds: Math.round(process.uptime()),
+      cache: getCacheStats(),
+      queue: getJobQueueStats(),
+      telemetry: getTelemetrySummary(),
+      memoryMb: Math.round((process.memoryUsage().rss / (1024 * 1024)) * 10) / 10,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to load performance telemetry.' });
   }
 });
 

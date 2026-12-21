@@ -2,6 +2,7 @@ import express from 'express';
 import { LPU_HOSTELS, VALID_DAYS, getTodayIST, getWeekdayIST, isValidImageDataUrl, isValidUpiId } from '../config/env.js';
 import { db } from '../db/store.js';
 import { requireAuth, requirePasswordSet, requireServiceActive, sanitizeUser } from '../middleware/auth.js';
+import { cacheGetOrSet } from '../services/cache.js';
 import { getCardHolderSlotStats, getCardHolderSlotStatsMap } from '../services/slots.js';
 
 const router = express.Router();
@@ -327,44 +328,49 @@ router.get('/card-holders', requireAuth, requirePasswordSet, requireServiceActiv
 
     const todayWeekdayIST = getWeekdayIST();
     const todayIST = getTodayIST();
+    const cacheKey = `card_holders:${req.user.hostel}:${todayIST}`;
 
-    const users = await db.listUsers(
-      {
-        isCardHolder: true,
-        isVerified: true,
-        isBanned: false,
-        isAvailable: true,
-        hostel: req.user.hostel,
-      },
-      '-idCardPhoto -passwordHash'
-    );
+    const allEligibleInHostel = await cacheGetOrSet(cacheKey, 15, async () => {
+      const users = await db.listUsers(
+        {
+          isCardHolder: true,
+          isVerified: true,
+          isBanned: false,
+          isAvailable: true,
+          hostel: req.user.hostel,
+        },
+        '_id name hostel isCardHolder isVerified isAvailable depositDays depositDaysLocked upiId selfClothesToday selfClothesDate selfClothesLockedDate reportCount'
+      );
 
-    const scheduledHolders = users.filter(
-      (holder) =>
-        String(holder._id) !== String(req.user._id) &&
-        isValidUpiId(holder.upiId) &&
-        Array.isArray(holder.depositDays) &&
-        holder.depositDays.includes(todayWeekdayIST)
-    );
-    const statsMap = await getCardHolderSlotStatsMap(scheduledHolders);
+      const scheduledHolders = users.filter(
+        (holder) =>
+          isValidUpiId(holder.upiId) &&
+          Array.isArray(holder.depositDays) &&
+          holder.depositDays.includes(todayWeekdayIST)
+      );
+      const statsMap = await getCardHolderSlotStatsMap(scheduledHolders);
 
-    const eligible = [];
-    for (const holder of scheduledHolders) {
-      const stats = statsMap.get(String(holder._id));
-      if (!stats || stats.remainingSlots <= 0) continue;
+      const list = [];
+      for (const holder of scheduledHolders) {
+        const stats = statsMap.get(String(holder._id));
+        if (!stats || stats.remainingSlots <= 0) continue;
 
-      // Privacy invariant: hide personal identity, room, card number, email & phone before payment is done
-      eligible.push({
-        ...sanitizeUser(holder, {
-          includeIdentity: false,
-          includeMobile: false,
-          includeIdPhoto: false,
-          includeSensitiveProfile: false,
-          includeUpi: false,
-        }),
-        ...stats,
-      });
-    }
+        // Privacy invariant: hide personal identity, room, card number, email & phone before payment is done
+        list.push({
+          ...sanitizeUser(holder, {
+            includeIdentity: false,
+            includeMobile: false,
+            includeIdPhoto: false,
+            includeSensitiveProfile: false,
+            includeUpi: false,
+          }),
+          ...stats,
+        });
+      }
+      return list;
+    });
+
+    const eligible = allEligibleInHostel.filter((h) => String(h._id) !== String(req.user._id));
 
     return res.json({
       hostel: req.user.hostel,

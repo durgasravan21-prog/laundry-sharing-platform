@@ -1,4 +1,5 @@
 import express from 'express';
+import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import {
   ADMIN_EMAIL,
@@ -17,9 +18,15 @@ import {
 import { db } from '../db/store.js';
 import { requireAuth, sanitizeUser, signAuthToken, verifyFirebaseIdToken } from '../middleware/auth.js';
 import { isCashfreeConfigured } from '../services/cashfree.js';
-import { sendOnboardingEmail } from '../services/notify.js';
+import { cacheDel, cacheGet, cacheGetOrSet, cacheSet, cacheTtl } from '../services/cache.js';
+import { enqueueJob } from '../services/jobQueue.js';
+import { sendOnboardingEmail, sendOtpEmail } from '../services/notify.js';
 
 const router = express.Router();
+
+const OTP_COOLDOWN_SECONDS = 60;
+const OTP_TTL_SECONDS = 600;
+const OTP_MAX_ATTEMPTS = 5;
 
 async function buildAuthUserPayload(user) {
   const [feedback, hasBooking] = await Promise.all([
@@ -34,36 +41,42 @@ async function buildAuthUserPayload(user) {
 }
 
 router.get('/config', async (_req, res) => {
-  const settings = await db.getSettings();
-  res.json({
-    serviceActive: settings.serviceActive !== false,
-    serviceMessage: settings.serviceMessage || 'Service has stopped. Will come back soon.',
-    hostels: Array.isArray(settings.hostels) && settings.hostels.length ? settings.hostels : LPU_HOSTELS,
-    fees: {
-      customerGatewayFeePercent:
-        settings.customerGatewayFeePercent !== undefined
-          ? Number(settings.customerGatewayFeePercent)
-          : DEFAULT_FEE_SETTINGS.customerGatewayFeePercent,
-      cardHolderFeePercent:
-        settings.cardHolderFeePercent !== undefined
-          ? Number(settings.cardHolderFeePercent)
-          : DEFAULT_FEE_SETTINGS.cardHolderFeePercent,
-      gstPercent:
-        settings.gstPercent !== undefined ? Number(settings.gstPercent) : DEFAULT_FEE_SETTINGS.gstPercent,
-    },
-    cashfreeMode: env.cashfreeEnv,
-    cashfreeConfigured: isCashfreeConfigured(),
-    cashfreeSplitEnabled: env.cashfreeEnableSplit,
+  const baseConfig = await cacheGetOrSet('auth:config:v1', 30, async () => {
+    const settings = await db.getSettings();
+    return {
+      serviceActive: settings.serviceActive !== false,
+      serviceMessage: settings.serviceMessage || 'Service has stopped. Will come back soon.',
+      hostels: Array.isArray(settings.hostels) && settings.hostels.length ? settings.hostels : LPU_HOSTELS,
+      fees: {
+        customerGatewayFeePercent:
+          settings.customerGatewayFeePercent !== undefined
+            ? Number(settings.customerGatewayFeePercent)
+            : DEFAULT_FEE_SETTINGS.customerGatewayFeePercent,
+        cardHolderFeePercent:
+          settings.cardHolderFeePercent !== undefined
+            ? Number(settings.cardHolderFeePercent)
+            : DEFAULT_FEE_SETTINGS.cardHolderFeePercent,
+        gstPercent:
+          settings.gstPercent !== undefined ? Number(settings.gstPercent) : DEFAULT_FEE_SETTINGS.gstPercent,
+      },
+      cashfreeMode: env.cashfreeEnv,
+      cashfreeConfigured: isCashfreeConfigured(),
+      cashfreeSplitEnabled: env.cashfreeEnableSplit,
+      firebase: env.firebaseProjectId
+        ? {
+            projectId: env.firebaseProjectId,
+            apiKey: env.firebaseApiKey,
+            authDomain: env.firebaseAuthDomain,
+            appId: env.firebaseAppId,
+          }
+        : null,
+    };
+  });
+  res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=30');
+  return res.json({
+    ...baseConfig,
     todayIST: getTodayIST(),
     todayWeekdayIST: getWeekdayIST(),
-    firebase: env.firebaseProjectId
-      ? {
-          projectId: env.firebaseProjectId,
-          apiKey: env.firebaseApiKey,
-          authDomain: env.firebaseAuthDomain,
-          appId: env.firebaseAppId,
-        }
-      : null,
   });
 });
 
@@ -201,13 +214,15 @@ router.post('/register', async (req, res) => {
     });
 
     if (!isAdmin) {
-      sendOnboardingEmail({
-        email: user.email,
-        name: user.name,
-        hostel: user.hostel,
-        isCardHolder: user.isCardHolder,
-        depositDays: user.depositDays,
-      }).catch((mailErr) => {
+      enqueueJob('onboarding-email', () =>
+        sendOnboardingEmail({
+          email: user.email,
+          name: user.name,
+          hostel: user.hostel,
+          isCardHolder: user.isCardHolder,
+          depositDays: user.depositDays,
+        })
+      ).catch((mailErr) => {
         console.error('[MAIL] Onboarding email error:', mailErr?.message || mailErr);
       });
     }
@@ -221,6 +236,7 @@ router.post('/register', async (req, res) => {
     if (err?.code === 11000) {
       return res.status(409).json({ error: 'Email, mobile number, or registration number is already registered.' });
     }
+    if (!err?.status) console.error('[AUTH/REGISTER]', err);
     return res.status(err.status || 500).json({ error: err.status ? err.message : 'Registration failed.' });
   }
 });
@@ -389,6 +405,178 @@ router.post('/reset-password-google', async (req, res) => {
     });
   } catch (err) {
     return res.status(500).json({ error: 'Password reset failed.' });
+  }
+});
+
+function hashOtpCode(cleanEmail, code) {
+  return crypto
+    .createHash('sha256')
+    .update(`${cleanEmail}:${String(code).trim()}:${env.authSecret}`)
+    .digest('hex');
+}
+
+router.post('/send-otp', async (req, res) => {
+  try {
+    const cleanEmail = normalizeEmail(req.body?.email || '');
+    const purpose = req.body?.purpose === 'reset' ? 'reset' : 'login';
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      return res.status(400).json({ error: 'Please enter a valid registered email address.' });
+    }
+
+    const cooldownKey = `otp_cd:${cleanEmail}`;
+    const remaining = await cacheTtl(cooldownKey);
+    if (remaining > 0) {
+      res.setHeader('Retry-After', String(remaining));
+      return res.status(429).json({
+        error: `Only 1 verification code can be sent per minute. Please wait ${remaining}s before resending.`,
+        retryAfterSeconds: remaining,
+        cooldownSeconds: OTP_COOLDOWN_SECONDS,
+      });
+    }
+
+    const user = await db.findUserByEmail(cleanEmail);
+    if (!user) {
+      return res.status(404).json({ error: 'No account found for this email. Please register first.' });
+    }
+    if (user.isBanned) {
+      return res.status(403).json({ error: 'Your account has been suspended by the admin.' });
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    const codeKey = `otp_code:${cleanEmail}`;
+    const record = {
+      hash: hashOtpCode(cleanEmail, code),
+      purpose,
+      attempts: 0,
+      createdAt: Date.now(),
+    };
+
+    await Promise.all([
+      cacheSet(codeKey, record, OTP_TTL_SECONDS),
+      cacheSet(cooldownKey, 1, OTP_COOLDOWN_SECONDS),
+    ]);
+
+    enqueueJob('otp-email', () =>
+      sendOtpEmail({
+        email: cleanEmail,
+        name: user.name,
+        code,
+        purpose,
+      })
+    ).catch((err) => {
+      console.error('[MAIL] Queued OTP email error:', err?.message || err);
+    });
+
+    return res.json({
+      sent: true,
+      queued: true,
+      cooldownSeconds: OTP_COOLDOWN_SECONDS,
+      retryAfterSeconds: OTP_COOLDOWN_SECONDS,
+      expiresInSeconds: OTP_TTL_SECONDS,
+      message: 'Verification code queued for delivery. Please wait 60s before requesting a new code.',
+    });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to send verification code.' });
+  }
+});
+
+async function verifyAndConsumeOtp(cleanEmail, rawCode) {
+  const cleanCode = String(rawCode || '').trim();
+  if (!/^\d{6}$/.test(cleanCode)) {
+    return { ok: false, status: 400, error: 'Please enter the 6-digit code sent to your email.' };
+  }
+  const codeKey = `otp_code:${cleanEmail}`;
+  const entry = await cacheGet(codeKey);
+  if (!entry || !entry.hash) {
+    return { ok: false, status: 401, error: 'Verification code expired or not requested. Request a new code.' };
+  }
+  if (Number(entry.attempts || 0) >= OTP_MAX_ATTEMPTS) {
+    await cacheDel(codeKey);
+    return { ok: false, status: 429, error: 'Too many wrong attempts. Please request a fresh code.' };
+  }
+
+  const expectedBuf = Buffer.from(entry.hash, 'hex');
+  const actualBuf = Buffer.from(hashOtpCode(cleanEmail, cleanCode), 'hex');
+  const matched = expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf);
+  if (!matched) {
+    const nextAttempts = Number(entry.attempts || 0) + 1;
+    if (nextAttempts >= OTP_MAX_ATTEMPTS) {
+      await cacheDel(codeKey);
+    } else {
+      const remTtl = Math.max(30, await cacheTtl(codeKey));
+      await cacheSet(codeKey, { ...entry, attempts: nextAttempts }, remTtl);
+    }
+    return { ok: false, status: 401, error: 'Invalid verification code.' };
+  }
+
+  await cacheDel(codeKey);
+  return { ok: true };
+}
+
+router.post('/verify-otp-login', async (req, res) => {
+  try {
+    const cleanEmail = normalizeEmail(req.body?.email || '');
+    if (!cleanEmail) {
+      return res.status(400).json({ error: 'Email is required.' });
+    }
+    const check = await verifyAndConsumeOtp(cleanEmail, req.body?.code);
+    if (!check.ok) {
+      return res.status(check.status).json({ error: check.error });
+    }
+
+    let user = await db.findUserByEmail(cleanEmail);
+    if (!user) {
+      return res.status(404).json({ error: 'Account not found.' });
+    }
+    if (user.isBanned) {
+      return res.status(403).json({ error: 'Your account has been suspended by the admin.' });
+    }
+    if (cleanEmail === ADMIN_EMAIL && (!user.isAdmin || !user.isVerified)) {
+      user = await db.updateUserById(user._id, { isAdmin: true, isVerified: true });
+    }
+
+    const token = signAuthToken(user);
+    return res.json({
+      token,
+      user: await buildAuthUserPayload(user),
+    });
+  } catch (err) {
+    return res.status(500).json({ error: 'OTP sign-in failed.' });
+  }
+});
+
+router.post('/reset-password-otp', async (req, res) => {
+  try {
+    const cleanEmail = normalizeEmail(req.body?.email || '');
+    const cleanNew = String(req.body?.newPassword || '');
+    if (!cleanEmail) {
+      return res.status(400).json({ error: 'Email is required.' });
+    }
+    if (cleanNew.length < 6) {
+      return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+    }
+    const check = await verifyAndConsumeOtp(cleanEmail, req.body?.code);
+    if (!check.ok) {
+      return res.status(check.status).json({ error: check.error });
+    }
+
+    const user = await db.findUserByEmail(cleanEmail);
+    if (!user) {
+      return res.status(404).json({ error: 'Account not found.' });
+    }
+    if (user.isBanned) {
+      return res.status(403).json({ error: 'Your account has been suspended by the admin.' });
+    }
+
+    const passwordHash = await bcrypt.hash(cleanNew, 10);
+    const updated = await db.updateUserById(user._id, { passwordHash });
+    const token = signAuthToken(updated);
+    return res.json({
+      token,
+      user: await buildAuthUserPayload(updated),
+    });
+  } catch (err) {
+    return res.status(500).json({ error: 'OTP password reset failed.' });
   }
 });
 

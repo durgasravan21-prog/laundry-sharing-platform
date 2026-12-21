@@ -48,6 +48,8 @@ const userSchema = new mongoose.Schema(
 );
 
 userSchema.index({ hostel: 1, isCardHolder: 1, isVerified: 1, isBanned: 1, isAvailable: 1 });
+userSchema.index({ isAdmin: 1, verificationStatus: 1, isVerified: 1 });
+userSchema.index({ createdAt: -1 });
 
 const bookingSchema = new mongoose.Schema(
   {
@@ -96,9 +98,12 @@ const bookingSchema = new mongoose.Schema(
   { timestamps: true, strict: false }
 );
 
-bookingSchema.index({ cardHolderId: 1, bookingDateIST: 1 });
+bookingSchema.index({ cardHolderId: 1, bookingDateIST: 1, status: 1 });
+bookingSchema.index({ requesterId: 1, paymentStatus: 1, status: 1 });
 bookingSchema.index({ requesterId: 1, createdAt: -1 });
 bookingSchema.index({ cardHolderId: 1, createdAt: -1 });
+bookingSchema.index({ status: 1, createdAt: -1 });
+bookingSchema.index({ createdAt: -1 });
 
 const paymentOrderSchema = new mongoose.Schema(
   {
@@ -122,6 +127,8 @@ const paymentOrderSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+paymentOrderSchema.index({ requesterId: 1, createdAt: -1 });
 
 const feedbackSchema = new mongoose.Schema(
   {

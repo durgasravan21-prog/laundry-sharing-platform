@@ -70,7 +70,8 @@ async function getGoogleCerts() {
     return cachedCerts;
   }
   const resp = await fetch(
-    'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com'
+    'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com',
+    { signal: AbortSignal.timeout(8000) }
   );
   if (!resp.ok) {
     throw new Error('Failed to fetch Firebase verification certificates.');

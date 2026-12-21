@@ -14,6 +14,7 @@ import {
   sendBookingStageEmail,
 } from '../services/notify.js';
 import { formatBookingForViewer, formatBookingsForViewer, getCardHolderSlotStats } from '../services/slots.js';
+import { enqueueJob } from '../services/jobQueue.js';
 
 const router = express.Router();
 
@@ -142,24 +143,28 @@ router.post('/', requireAuth, requirePasswordSet, requireServiceActive, async (r
     });
     await db.updatePaymentOrderByOrderId(cleanOrderId, { status: 'PAID' });
 
-    sendAdminPaymentEmail({
-      orderId: cleanOrderId,
-      clothCount: booking.clothCount,
-      totalAmount: booking.totalAmount,
-      baseAmount: booking.baseAmount,
-      customerTotalFee: Number(booking.customerFee || 0) + Number(booking.customerGst || 0),
-      cardHolderEarning: booking.cardHolderEarning,
-      platformFee: booking.platformFee,
-      hostel: booking.hostel,
-      requesterName: req.user.name,
-      cardHolderName: holder.name,
-    }).catch((err) => console.error('Admin payment email error:', err.message));
+    enqueueJob('admin-payment-email', () =>
+      sendAdminPaymentEmail({
+        orderId: cleanOrderId,
+        clothCount: booking.clothCount,
+        totalAmount: booking.totalAmount,
+        baseAmount: booking.baseAmount,
+        customerTotalFee: Number(booking.customerFee || 0) + Number(booking.customerGst || 0),
+        cardHolderEarning: booking.cardHolderEarning,
+        platformFee: booking.platformFee,
+        hostel: booking.hostel,
+        requesterName: req.user.name,
+        cardHolderName: holder.name,
+      })
+    );
 
-    sendBookingConfirmationEmails({
-      booking,
-      requester: req.user,
-      cardHolder: holder,
-    }).catch((err) => console.error('Participant booking email error:', err.message));
+    enqueueJob('booking-confirmation-emails', () =>
+      sendBookingConfirmationEmails({
+        booking,
+        requester: req.user,
+        cardHolder: holder,
+      })
+    );
 
     return res.status(201).json({ booking: await formatBookingForViewer(booking, req.user) });
   } catch (err) {
@@ -174,12 +179,30 @@ router.get('/:userId', requireAuth, requirePasswordSet, async (req, res) => {
       return res.status(403).json({ error: 'Not authorized to view these bookings.' });
     }
 
-    const bookings = await db.listBookings({
-      $or: [{ requesterId: userId }, { cardHolderId: userId }],
-    });
+    const filter = { $or: [{ requesterId: userId }, { cardHolderId: userId }] };
+    const projection = req.query.lite === '1' ? '-depositPhoto -returnPhoto' : null;
+    const hasPagination = req.query.page !== undefined || req.query.limit !== undefined;
 
+    if (hasPagination) {
+      const paged = await db.listBookingsPaginated(filter, {
+        page: req.query.page,
+        limit: req.query.limit || 25,
+        projection,
+      });
+      const formatted = await formatBookingsForViewer(paged.items, req.user);
+      return res.json({
+        bookings: formatted,
+        page: paged.page,
+        limit: paged.limit,
+        total: paged.total,
+        totalPages: paged.totalPages,
+        hasMore: paged.hasMore,
+      });
+    }
+
+    const bookings = await db.listBookings(filter, projection);
     const formatted = await formatBookingsForViewer(bookings, req.user);
-    return res.json({ bookings: formatted });
+    return res.json({ bookings: formatted, total: formatted.length, page: 1, totalPages: 1, hasMore: false });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to load bookings.' });
   }
@@ -226,11 +249,10 @@ router.patch('/:id/deposited', requireAuth, requirePasswordSet, async (req, res)
       expectedReturnDate: expectedReturnDate.toISOString(),
       depositPhoto,
     });
-    db.findUserById(booking.requesterId)
-      .then((requester) =>
-        sendBookingStageEmail({ booking: updated, recipient: requester, stage: 'deposited', counterPartyName: req.user.name })
-      )
-      .catch((err) => console.error('Stage email error:', err.message));
+    enqueueJob('stage-email-deposited', async () => {
+      const requester = await db.findUserById(booking.requesterId);
+      await sendBookingStageEmail({ booking: updated, recipient: requester, stage: 'deposited', counterPartyName: req.user.name });
+    });
     return res.json({ booking: await formatBookingForViewer(updated, req.user) });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to mark deposited.' });
@@ -256,11 +278,10 @@ router.patch('/:id/returned', requireAuth, requirePasswordSet, async (req, res) 
       status: 'returned',
       returnPhoto,
     });
-    db.findUserById(booking.requesterId)
-      .then((requester) =>
-        sendBookingStageEmail({ booking: updated, recipient: requester, stage: 'returned', counterPartyName: req.user.name })
-      )
-      .catch((err) => console.error('Stage email error:', err.message));
+    enqueueJob('stage-email-returned', async () => {
+      const requester = await db.findUserById(booking.requesterId);
+      await sendBookingStageEmail({ booking: updated, recipient: requester, stage: 'returned', counterPartyName: req.user.name });
+    });
     return res.json({ booking: await formatBookingForViewer(updated, req.user) });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to mark returned.' });
@@ -282,11 +303,10 @@ router.patch('/:id/confirm', requireAuth, requirePasswordSet, async (req, res) =
     }
 
     const updated = await db.updateBookingById(booking._id, { status: 'confirmed' });
-    db.findUserById(booking.cardHolderId)
-      .then((holder) =>
-        sendBookingStageEmail({ booking: updated, recipient: holder, stage: 'confirmed', counterPartyName: req.user.name })
-      )
-      .catch((err) => console.error('Stage email error:', err.message));
+    enqueueJob('stage-email-confirmed', async () => {
+      const holder = await db.findUserById(booking.cardHolderId);
+      await sendBookingStageEmail({ booking: updated, recipient: holder, stage: 'confirmed', counterPartyName: req.user.name });
+    });
     return res.json({ booking: await formatBookingForViewer(updated, req.user) });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to confirm receipt.' });
@@ -335,14 +355,16 @@ router.patch('/:id/cancel', requireAuth, async (req, res) => {
       payoutStatus: booking.paymentStatus === 'PAID' ? 'REFUNDED' : booking.payoutStatus,
       refundId,
     });
-    Promise.all([db.findUserById(booking.requesterId), db.findUserById(booking.cardHolderId)])
-      .then(([requester, holder]) =>
-        Promise.all([
-          sendBookingStageEmail({ booking: updated, recipient: requester, stage: 'cancelled' }),
-          sendBookingStageEmail({ booking: updated, recipient: holder, stage: 'cancelled' }),
-        ])
-      )
-      .catch((err) => console.error('Cancel email error:', err.message));
+    enqueueJob('stage-email-cancelled', async () => {
+      const [requester, holder] = await Promise.all([
+        db.findUserById(booking.requesterId),
+        db.findUserById(booking.cardHolderId),
+      ]);
+      await Promise.all([
+        sendBookingStageEmail({ booking: updated, recipient: requester, stage: 'cancelled' }),
+        sendBookingStageEmail({ booking: updated, recipient: holder, stage: 'cancelled' }),
+      ]);
+    });
     return res.json({ booking: await formatBookingForViewer(updated, req.user) });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to cancel booking.' });

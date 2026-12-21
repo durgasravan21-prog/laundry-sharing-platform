@@ -7,6 +7,7 @@ import {
   sendVerificationApprovedEmail,
   wrapCleanInboxHtml,
 } from './notify.js';
+import { enqueueJob } from './jobQueue.js';
 
 let digestInFlight = false;
 
@@ -115,9 +116,10 @@ export async function approveUserByIdAndNotify(userId) {
     rejectionReason: '',
   });
   if (!updated.isAdmin) {
-    sendVerificationApprovedEmail({ email: updated.email, name: updated.name }).catch((err) => {
-      console.error('[MAIL] One-click approve notification error:', err?.message || err);
-    });
+    enqueueJob('one-click-approve-email', () => sendVerificationApprovedEmail({ email: updated.email, name: updated.name }))
+      .catch((err) => {
+        console.error('[MAIL] One-click approve notification error:', err?.message || err);
+      });
   }
   return { found: true, alreadyApproved: false, user: updated };
 }

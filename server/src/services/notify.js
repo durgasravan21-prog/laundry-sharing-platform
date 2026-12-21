@@ -482,3 +482,22 @@ export async function sendBookingsDigestEmail({ user, bookings }) {
     html,
   });
 }
+
+export async function sendOtpEmail({ email, name, code, purpose = 'login' }) {
+  const label = purpose === 'reset' ? 'Password Reset' : 'Sign-In';
+  const html = wrapCleanInboxHtml(`
+    <p>Hi ${escHtml(name || 'Student')},</p>
+    <p>Your LaundryShare ${escHtml(label)} verification code is:</p>
+    <p style="font-size:26px;font-weight:700;letter-spacing:6px;color:#111827;margin:12px 0;">${escHtml(code)}</p>
+    <p>This code expires in <strong>10 minutes</strong>. For security, only 1 code can be requested per minute.</p>
+    <p>If you did not request this code, you can safely ignore this message.</p>
+    <p>Regards,<br/>LaundryShare Student Team</p>
+  `);
+  return sendServiceEmail({
+    to: email,
+    subject: `${code} is your LaundryShare ${label} code`,
+    html,
+    text: `Your LaundryShare ${label} code is ${code}. It expires in 10 minutes.`,
+  });
+}
+
