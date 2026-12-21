@@ -151,6 +151,7 @@ const settingsSchema = new mongoose.Schema(
     customerGatewayFeePercent: { type: Number, default: 2.5 },
     cardHolderFeePercent: { type: Number, default: 2.0 },
     gstPercent: { type: Number, default: 18 },
+    lastApprovalDigestSlot: { type: String, default: '' },
   },
   { timestamps: true }
 );

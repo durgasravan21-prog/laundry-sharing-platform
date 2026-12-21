@@ -2164,8 +2164,20 @@
         if (state.adminTab === 'pending') {
           bodyHtml =
             pendingUsers.length === 0
-              ? `<div class="surface-card p-8 text-center text-sm text-zinc-500">All student selfies are verified!</div>`
+              ? `<div class="surface-card p-8 text-center space-y-3">
+                  <div class="text-sm text-zinc-500">All student selfies are verified!</div>
+                  <button data-action="admin-send-approval-report" class="btn-secondary px-3.5 py-1.5 text-xs cursor-pointer">Send Approval Report to durgasravan21@gmail.com</button>
+                </div>`
               : `<div class="space-y-3">
+                  <div class="surface-card p-4 flex flex-wrap items-center justify-between gap-2 bg-[#fdf2ee]/60 border-[#f5d5c8]">
+                    <div class="text-xs text-zinc-700">
+                      <strong>${pendingUsers.length} waiting</strong> &bull; Morning (9:00 AM IST) &amp; Evening (7:00 PM IST) reports sent to <span class="font-mono">durgasravan21@gmail.com</span>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                      <button data-action="admin-send-approval-report" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Email Approval List to Me</button>
+                      <button data-action="admin-approve-all" class="px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer">One-Click Approve All (${pendingUsers.length})</button>
+                    </div>
+                  </div>
                   ${pendingUsers
                     .map(
                       (u) => `
@@ -2288,12 +2300,13 @@
                       }">${mailOk ? 'CLIENT EMAILS ACTIVE' : 'ACTION NEEDED FOR CLIENT MAILS'}</span>
                     </div>
                     <p class="text-xs text-zinc-500 mt-0.5">
-                      Cashfree: <strong>${esc(state.config.cashfreeMode || 'sandbox')}</strong> (${state.config.cashfreeConfigured ? 'configured' : 'missing keys'}) &bull; Mail Provider: <span class="font-mono text-zinc-800">${esc(ms.activeProvider || 'checking')}</span>
+                      Cashfree: <strong>${esc(state.config.cashfreeMode || 'sandbox')}</strong> (${state.config.cashfreeConfigured ? 'configured' : 'missing keys'}) &bull; Mail Provider: <span class="font-mono text-zinc-800">${esc(ms.activeProvider || 'checking')}</span> &bull; Approval Reports: <strong>9:00 AM &amp; 7:00 PM IST</strong> → <span class="font-mono">durgasravan21@gmail.com</span>
                     </p>
                   </div>
                   <div class="flex flex-wrap items-center gap-2">
                     <input id="adminTestMailTo" type="email" placeholder="Test email (default: service)" class="px-2.5 py-1.5 rounded-lg border border-[#e6e4df] text-xs min-w-[180px]"/>
                     <button data-action="admin-test-mail" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Send Test Mail</button>
+                    <button data-action="admin-send-approval-report" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Send Approval Report Now</button>
                     <button data-action="admin-resend-onboarding" class="btn-primary px-3 py-1.5 text-xs cursor-pointer">Send Welcome Mail to All Students</button>
                   </div>
                 </div>
@@ -3617,6 +3630,32 @@
           } else {
             state.activeView = 'search';
             render();
+          }
+          return;
+        }
+
+        if (btn.dataset.action === 'admin-approve-all') {
+          try {
+            const res = await api('/api/admin/approve-all-pending', { method: 'POST', body: JSON.stringify({}) });
+            showToast(`Approved ${res.approvedCount || 0} waiting student(s)!`);
+            await refreshActiveViewData();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (btn.dataset.action === 'admin-send-approval-report') {
+          try {
+            showToast('Sending approval report to durgasravan21@gmail.com...');
+            const res = await api('/api/admin/approval-report/send', { method: 'POST', body: JSON.stringify({}) });
+            if (res.mailResult?.sent) {
+              showToast(`Approval report (${res.pendingCount} waiting) sent to durgasravan21@gmail.com!`);
+            } else {
+              showToast(res.mailResult?.reason || 'Approval report failed.', 'error');
+            }
+          } catch (err) {
+            showToast(err.message, 'error');
           }
           return;
         }

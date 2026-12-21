@@ -18,6 +18,10 @@ import {
   sendVerificationApprovedEmail,
   sendVerificationRejectedEmail,
 } from '../services/notify.js';
+import {
+  approveAllPendingUsersAndNotify,
+  runScheduledApprovalDigest,
+} from '../services/approvalDigest.js';
 import { formatBookingForViewer, formatBookingsForViewer } from '../services/slots.js';
 
 const router = express.Router();
@@ -756,6 +760,34 @@ router.post('/mail-onboarding-all', async (_req, res) => {
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to send onboarding emails.' });
+  }
+});
+
+router.post('/approve-all-pending', async (_req, res) => {
+  try {
+    const result = await approveAllPendingUsersAndNotify();
+    return res.json(result);
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to approve waiting students.' });
+  }
+});
+
+router.post('/approval-report/send', async (req, res) => {
+  try {
+    const proto = req.get('x-forwarded-proto') || req.protocol || 'https';
+    const host = req.get('host');
+    const baseUrl =
+      host && !host.includes('localhost') && !host.includes('127.0.0.1')
+        ? `${proto}://${host}`
+        : undefined;
+    const result = await runScheduledApprovalDigest({
+      force: true,
+      slotLabelOverride: String(req.body?.slotLabel || '').trim() || undefined,
+      baseUrl,
+    });
+    return res.json(result);
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to send approval report.' });
   }
 });
 

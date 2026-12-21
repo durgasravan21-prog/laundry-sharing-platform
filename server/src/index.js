@@ -16,6 +16,12 @@ import paymentRoutes from './routes/payment.js';
 import adminRoutes from './routes/admin.js';
 import ticketRoutes from './routes/tickets.js';
 import feedbackRoutes from './routes/feedback.js';
+import {
+  approveAllPendingUsersAndNotify,
+  approveUserByIdAndNotify,
+  runScheduledApprovalDigest,
+  verifyAdminApprovalActionToken,
+} from './services/approvalDigest.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -134,8 +140,80 @@ app.use('/api/payment/cashfree/verify', paymentLimiter);
 app.use('/api/payment/cashfree', paymentRoutes);
 app.use('/api/tickets', ticketRoutes);
 app.use('/api/feedback', feedbackRoutes);
-app.use('/api/admin', adminRoutes);
+app.get('/api/admin/one-click-approve', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const esc = (s) =>
+    String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  const renderPage = (title, msg, ok = true) => `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>${esc(title)} — LaundryShare</title></head>
+<body style="font-family:Inter,Arial,sans-serif;background:#f9f8f6;color:#18181b;padding:32px 16px;">
+<div style="max-width:480px;margin:40px auto;background:#fff;border:1px solid #e6e4df;border-radius:16px;padding:28px;">
+  <div style="font-size:12px;font-weight:700;color:${ok ? '#15803d' : '#b91c1c'};text-transform:uppercase;margin-bottom:8px;">${ok ? 'One-Click Approval Complete' : 'Approval Link Invalid'}</div>
+  <h1 style="margin:0 0 12px;font-size:20px;">${esc(title)}</h1>
+  <p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#52525b;">${msg}</p>
+  <a href="/admin" style="display:inline-block;background:#d94e1f;color:#fff;text-decoration:none;font-weight:700;font-size:13px;padding:10px 18px;border-radius:10px;">Open Admin Control Center</a>
+</div></body></html>`;
 
+  try {
+    const payload = verifyAdminApprovalActionToken(req.query?.token);
+    if (!payload) {
+      return res
+        .status(400)
+        .type('text/html')
+        .send(renderPage('Link Expired or Invalid', 'This one-click approval link is invalid or expired (48h limit). Please open your Admin dashboard to review pending users.', false));
+    }
+
+    if (payload.act === 'approve_all') {
+      const result = await approveAllPendingUsersAndNotify();
+      const names = result.approved.map((u) => `${esc(u.name)} (${esc(u.email)})`).join(', ');
+      const msg =
+        result.approvedCount > 0
+          ? `Approved <strong>${result.approvedCount}</strong> waiting student(s): ${names}.`
+          : 'No waiting students remained pending approval.';
+      return res.type('text/html').send(renderPage('All Waiting Students Approved', msg, true));
+    }
+
+    const resOne = await approveUserByIdAndNotify(payload.uid);
+    if (!resOne.found) {
+      return res
+        .status(404)
+        .type('text/html')
+        .send(renderPage('Student Not Found', 'This student account no longer exists.', false));
+    }
+    const u = resOne.user;
+    const msg = resOne.alreadyApproved
+      ? `<strong>${esc(u.name)}</strong> (${esc(u.email)}) was already permanently approved.`
+      : `<strong>${esc(u.name)}</strong> (${esc(u.email)}, Reg: ${esc(u.registrationNumber || 'N/A')}) is now permanently approved and notified by email.`;
+    return res.type('text/html').send(renderPage(resOne.alreadyApproved ? 'Already Approved' : 'Student Approved', msg, true));
+  } catch (err) {
+    return res
+      .status(500)
+      .type('text/html')
+      .send(renderPage('Approval Error', esc(err.message || 'Could not complete approval.'), false));
+  }
+});
+
+app.get('/api/cron/approval-digest', async (req, res) => {
+  try {
+    const proto = req.get('x-forwarded-proto') || req.protocol || 'https';
+    const host = req.get('host');
+    const baseUrl =
+      host && !host.includes('localhost') && !host.includes('127.0.0.1')
+        ? `${proto}://${host}`
+        : undefined;
+    const result = await runScheduledApprovalDigest({ force: false, baseUrl });
+    return res.json({ ok: true, ...result });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message || 'Approval digest check failed.' });
+  }
+});
+
+app.use('/api/admin', adminRoutes);
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'API route not found.' });
 });
@@ -195,6 +273,19 @@ initDatabase()
     });
     server.keepAliveTimeout = 65000;
     server.headersTimeout = 66000;
+
+    if (process.env.NODE_ENV !== 'test') {
+      setTimeout(() => {
+        runScheduledApprovalDigest({ force: false }).catch((err) => {
+          console.error('[DIGEST] Initial check error:', err.message);
+        });
+      }, 15000).unref();
+      setInterval(() => {
+        runScheduledApprovalDigest({ force: false }).catch((err) => {
+          console.error('[DIGEST] Interval check error:', err.message);
+        });
+      }, 5 * 60 * 1000).unref();
+    }
   })
   .catch((err) => {
     console.error('Failed to initialize database:', err);

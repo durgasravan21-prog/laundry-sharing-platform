@@ -183,7 +183,7 @@ async function sendViaBrevo({ to, subject, html, text }) {
   }
 }
 
-async function sendServiceEmail({ to, subject, html, text }) {
+export async function sendServiceEmail({ to, subject, html, text }) {
   const cleanTo = String(to || '').trim();
   if (!cleanTo) return { sent: false, reason: 'Missing recipient email' };
   const plainText = text || stripHtmlToText(html);
@@ -265,7 +265,7 @@ async function sendServiceEmail({ to, subject, html, text }) {
   return { sent: false, reason };
 }
 
-function wrapCleanInboxHtml(paragraphsHtml) {
+export function wrapCleanInboxHtml(paragraphsHtml) {
   return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;color:#18181b;max-width:560px;">${paragraphsHtml}</div>`;
 }
 
