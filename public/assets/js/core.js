@@ -299,7 +299,7 @@ export function loadCashfreeSdk() {
 
 export async function ensureChunk(name) {
   if (chunkCache.has(name)) return chunkCache.get(name);
-  const p = import(`./${name}.js?v=20261222b`);
+  const p = import(`./${name}.js?v=20261222c`);
   chunkCache.set(name, p);
   return p;
 }
@@ -334,8 +334,27 @@ export       function showToast(msg, tone = 'success') {
 
       function closeModal() {
         const root = document.getElementById('modalRoot');
+        if (!root) return;
         root.classList.add('hidden');
         root.innerHTML = '';
+      }
+
+      if (!window.__lsModalDismissBound) {
+        window.__lsModalDismissBound = true;
+        document.addEventListener('click', (ev) => {
+          const root = document.getElementById('modalRoot');
+          if (root && !root.classList.contains('hidden') && ev.target === root) {
+            closeModal();
+          }
+        });
+        document.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Escape') {
+            const root = document.getElementById('modalRoot');
+            if (root && !root.classList.contains('hidden')) {
+              closeModal();
+            }
+          }
+        });
       }
 
 
@@ -1954,11 +1973,20 @@ function observeVirtualSentinels() {
               }
             }
             openModal(`
-              <div class="surface-card max-w-md w-full p-5 shadow-2xl fade-in text-center">
-                <h3 class="font-bold text-zinc-900">Student Selfie Verification — ${esc(u.name)}</h3>
-                <div class="text-xs font-mono text-zinc-600 mt-0.5 mb-3">Reg No: <strong class="text-zinc-900">${esc(u.registrationNumber || 'N/A')}</strong> • ${esc(u.hostel)} Room ${esc(u.roomNumber)}</div>
-                ${photo ? `<img src="${photo}" alt="Student Selfie" class="w-full rounded-xl border border-[#e6e4df]"/>` : `<div class="p-6 text-xs text-zinc-500">No verification selfie uploaded.</div>`}
-                <button data-close-modal class="btn-secondary mt-4 px-4 py-2 text-xs cursor-pointer">Close</button>
+              <div class="surface-card max-w-lg w-full max-h-[90vh] flex flex-col p-5 shadow-2xl fade-in text-center overflow-hidden">
+                <div class="flex items-start justify-between gap-3 text-left shrink-0 pb-3">
+                  <div class="min-w-0">
+                    <h3 class="font-bold text-zinc-900 truncate">Student Selfie Verification — ${esc(u.name)}</h3>
+                    <div class="text-xs font-mono text-zinc-600 mt-0.5">Reg No: <strong class="text-zinc-900">${esc(u.registrationNumber || 'N/A')}</strong> • ${esc(u.hostel)} Room ${esc(u.roomNumber)}</div>
+                  </div>
+                  <button type="button" data-close-modal aria-label="Close selfie preview" class="w-8 h-8 rounded-lg border border-[#e6e4df] bg-white hover:bg-zinc-100 text-zinc-700 flex items-center justify-center text-lg leading-none shrink-0 cursor-pointer">&times;</button>
+                </div>
+                <div class="flex-1 min-h-0 overflow-auto flex items-center justify-center rounded-xl border border-[#e6e4df] bg-zinc-50 p-2">
+                  ${photo ? `<img src="${photo}" alt="Student Selfie" class="max-h-[60vh] max-w-full w-auto h-auto object-contain rounded-lg"/>` : `<div class="p-6 text-xs text-zinc-500">No verification selfie uploaded.</div>`}
+                </div>
+                <div class="shrink-0 pt-3 flex justify-center">
+                  <button type="button" data-close-modal class="btn-secondary px-5 py-2 text-xs cursor-pointer">Close</button>
+                </div>
               </div>
             `);
           }
