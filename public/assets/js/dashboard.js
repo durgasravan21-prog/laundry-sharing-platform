@@ -24,7 +24,7 @@ import {
   loadCashfreeSdk,
   defaultViewForUser,
   getClientScheduleStatus,
-} from './core.js?v=20261222c';
+} from './core.js?v=20261222d';
 
 export       async function verifyAndFinalizeOrder(orderId, fallbackMeta = {}) {
         try {
