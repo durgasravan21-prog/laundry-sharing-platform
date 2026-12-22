@@ -299,7 +299,7 @@ export function loadCashfreeSdk() {
 
 export async function ensureChunk(name) {
   if (chunkCache.has(name)) return chunkCache.get(name);
-  const p = import(`./${name}.js?v=20261222a`);
+  const p = import(`./${name}.js?v=20261222b`);
   chunkCache.set(name, p);
   return p;
 }
@@ -1356,13 +1356,19 @@ function observeVirtualSentinels() {
             await refreshActiveViewData();
           } catch (loginErr) {
             if (loginErr.status === 404 && loginErr.data?.needsRegistration) {
-              state.registerForm.email = loginErr.data.email || cred.user.email || '';
+              const unmatchedEmail = loginErr.data.email || cred.user.email || '';
+              state.registerForm.email = unmatchedEmail;
               state.registerForm.name = loginErr.data.name || cred.user.displayName || '';
               state.registerForm.firebaseIdToken = firebaseIdToken;
               state.activeView = 'register';
               syncUrlForView('register');
               render();
-              showToast('Google account verified — complete your details & set a mandatory password.', 'info');
+              showToast(
+                unmatchedEmail
+                  ? `No existing account for ${unmatchedEmail} — complete registration or sign in with your registered email.`
+                  : 'Google account verified — complete your details & set a mandatory password.',
+                'info'
+              );
             } else {
               throw loginErr;
             }

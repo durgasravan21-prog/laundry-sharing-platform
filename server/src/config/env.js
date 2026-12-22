@@ -88,8 +88,40 @@ export function isValidImageDataUrl(value) {
   );
 }
 
+const INVISIBLE_EMAIL_CHARS = /[\u200B-\u200D\uFEFF\u00A0]/g;
+
 export function normalizeEmail(value) {
-  return String(value || '').trim().toLowerCase();
+  return String(value || '').replace(INVISIBLE_EMAIL_CHARS, '').trim().toLowerCase();
+}
+
+export function getCanonicalEmail(value) {
+  const normalized = normalizeEmail(value);
+  const atIdx = normalized.lastIndexOf('@');
+  if (atIdx <= 0) return normalized;
+  const local = normalized.slice(0, atIdx);
+  const domain = normalized.slice(atIdx + 1);
+  if (domain === 'gmail.com' || domain === 'googlemail.com') {
+    const dotless = local.replace(/\./g, '');
+    if (dotless) return `${dotless}@gmail.com`;
+  }
+  return normalized;
+}
+
+export function buildCanonicalEmailRegex(value) {
+  const normalized = normalizeEmail(value);
+  const atIdx = normalized.lastIndexOf('@');
+  if (atIdx <= 0) return null;
+  const local = normalized.slice(0, atIdx);
+  const domain = normalized.slice(atIdx + 1);
+  const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pad = '[\\s\\u200B-\\u200D\\uFEFF\\u00A0]*';
+  if ((domain === 'gmail.com' || domain === 'googlemail.com') && local.length <= 64) {
+    const dotless = local.replace(/\./g, '');
+    if (!dotless || dotless.length > 64) return null;
+    const chars = Array.from(dotless).map((ch) => escRe(ch));
+    return new RegExp(`^${pad}${chars.join('\\.?')}@(gmail|googlemail)\\.com${pad}$`, 'i');
+  }
+  return new RegExp(`^${pad}${escRe(normalized)}${pad}$`, 'i');
 }
 
 export function normalizeMobileNumber(value) {

@@ -7,6 +7,7 @@ import {
   LPU_HOSTELS,
   VALID_DAYS,
   env,
+  getCanonicalEmail,
   getServiceScheduleStatus,
   getTodayIST,
   getWeekdayIST,
@@ -253,10 +254,16 @@ router.post('/login', async (req, res) => {
       if (!claims?.email) {
         return res.status(401).json({ error: 'Invalid Firebase ID token.' });
       }
-      const cleanEmail = String(claims.email).trim().toLowerCase();
-      let user = await db.findUserByEmail(cleanEmail);
+      const cleanEmail = normalizeEmail(claims.email);
+      const canonicalEmail = getCanonicalEmail(cleanEmail);
+      const isAdminEmail = canonicalEmail === getCanonicalEmail(ADMIN_EMAIL);
 
-      if (!user && cleanEmail === ADMIN_EMAIL) {
+      let user = await db.findUserByEmail(cleanEmail);
+      if (!user && claims.sub) {
+        user = await db.findUserByFirebaseUid(claims.sub);
+      }
+
+      if (!user && isAdminEmail) {
         // Auto-provision admin account on first Google Sign-In
         user = await db.createUser({
           email: ADMIN_EMAIL,
@@ -283,19 +290,27 @@ router.post('/login', async (req, res) => {
           idCardPhoto: '',
         });
       } else if (!user) {
+        console.log(`[AUTH/GOOGLE] No existing user matched email=${cleanEmail} canonical=${canonicalEmail}`);
         return res.status(404).json({
           needsRegistration: true,
           email: cleanEmail,
           name: claims.name || '',
-          error: 'New Google account detected — complete student registration.',
+          error: `No existing account found for ${cleanEmail} — complete student registration.`,
         });
-      } else if (cleanEmail === ADMIN_EMAIL && (!user.isAdmin || !user.isVerified || user.isCardHolder)) {
-        user = await db.updateUserById(user._id, {
-          isAdmin: true,
-          isVerified: true,
-          isCardHolder: false,
-          isBanned: false,
-        });
+      } else {
+        const patch = {};
+        if (claims.sub && user.firebaseUid !== claims.sub) {
+          patch.firebaseUid = claims.sub;
+        }
+        if (isAdminEmail && (!user.isAdmin || !user.isVerified || user.isCardHolder)) {
+          patch.isAdmin = true;
+          patch.isVerified = true;
+          patch.isCardHolder = false;
+          patch.isBanned = false;
+        }
+        if (Object.keys(patch).length > 0) {
+          user = await db.updateUserById(user._id, patch);
+        }
       }
 
       if (user.isBanned) {
@@ -308,7 +323,7 @@ router.post('/login', async (req, res) => {
       });
     }
 
-    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanEmail = normalizeEmail(email);
     const rawPassword = String(password || '');
     if (!cleanEmail || !rawPassword) {
       return res.status(400).json({ error: 'Email and password are required.' });

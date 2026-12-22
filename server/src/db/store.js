@@ -4,7 +4,9 @@ import mongoose from 'mongoose';
 import {
   DEFAULT_FEE_SETTINGS,
   LPU_HOSTELS,
+  buildCanonicalEmailRegex,
   env,
+  getCanonicalEmail,
   getTodayIST,
   normalizeEmail,
   normalizeMobileNumber,
@@ -174,15 +176,39 @@ export const db = {
   },
 
   async findUserByEmail(email, projection = DEFAULT_USER_PROJECTION) {
-    const normalized = String(email || '').trim().toLowerCase();
+    const normalized = normalizeEmail(email);
     if (!normalized) return null;
     if (usingMongo) {
-      const q = UserModel.findOne({ email: normalized });
+      const exactQ = UserModel.findOne({ email: normalized });
+      if (projection) exactQ.select(projection);
+      const exactDoc = await exactQ.lean();
+      if (exactDoc) return clonePlain(exactDoc);
+
+      const canonicalRegex = buildCanonicalEmailRegex(normalized);
+      if (canonicalRegex) {
+        const fuzzyQ = UserModel.findOne({ email: { $regex: canonicalRegex } });
+        if (projection) fuzzyQ.select(projection);
+        const fuzzyDoc = await fuzzyQ.lean();
+        if (fuzzyDoc) return clonePlain(fuzzyDoc);
+      }
+      return null;
+    }
+    const exactMem = memUsers.find((u) => normalizeEmail(u.email) === normalized);
+    if (exactMem) return clonePlain(exactMem);
+    const canonical = getCanonicalEmail(normalized);
+    return clonePlain(memUsers.find((u) => getCanonicalEmail(u.email) === canonical) || null);
+  },
+
+  async findUserByFirebaseUid(firebaseUid, projection = DEFAULT_USER_PROJECTION) {
+    const uid = String(firebaseUid || '').trim();
+    if (!uid) return null;
+    if (usingMongo) {
+      const q = UserModel.findOne({ firebaseUid: uid });
       if (projection) q.select(projection);
       const doc = await q.lean();
       return clonePlain(doc);
     }
-    return clonePlain(memUsers.find((u) => u.email === normalized) || null);
+    return clonePlain(memUsers.find((u) => String(u.firebaseUid || '') === uid) || null);
   },
 
   async findUserById(id, projection = DEFAULT_USER_PROJECTION) {
@@ -240,6 +266,7 @@ export const db = {
 
   async findUserConflict({ email, mobileNumber, registrationNumber, excludeUserId } = {}) {
     const cleanEmail = normalizeEmail(email);
+    const canonicalEmail = getCanonicalEmail(cleanEmail);
     const cleanMobile = normalizeMobileNumber(mobileNumber);
     const cleanReg = normalizeRegistrationNumber(registrationNumber);
     const exId = excludeUserId ? String(excludeUserId) : '';
@@ -247,7 +274,11 @@ export const db = {
     let candidates = [];
     if (usingMongo) {
       const orConds = [];
-      if (cleanEmail) orConds.push({ email: cleanEmail });
+      if (cleanEmail) {
+        orConds.push({ email: cleanEmail });
+        const canonicalRegex = buildCanonicalEmailRegex(cleanEmail);
+        if (canonicalRegex) orConds.push({ email: { $regex: canonicalRegex } });
+      }
       if (cleanMobile) {
         orConds.push({
           mobileNumber: {
@@ -272,7 +303,7 @@ export const db = {
 
     for (const u of candidates) {
       if (exId && String(u._id) === exId) continue;
-      if (cleanEmail && normalizeEmail(u.email) === cleanEmail) {
+      if (canonicalEmail && getCanonicalEmail(u.email) === canonicalEmail) {
         return { field: 'email', message: 'An account with this email already exists.' };
       }
       if (cleanMobile && normalizeMobileNumber(u.mobileNumber) === cleanMobile) {
