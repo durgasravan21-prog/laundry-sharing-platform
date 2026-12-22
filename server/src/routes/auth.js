@@ -309,7 +309,12 @@ router.post('/login', async (req, res) => {
           patch.isBanned = false;
         }
         if (Object.keys(patch).length > 0) {
-          user = await db.updateUserById(user._id, patch);
+          try {
+            const updatedUser = await db.updateUserById(user._id, patch);
+            if (updatedUser) user = updatedUser;
+          } catch (linkErr) {
+            console.error('[AUTH/GOOGLE] Failed to update user patch:', linkErr?.message || linkErr);
+          }
         }
       }
 
@@ -356,6 +361,7 @@ router.post('/login', async (req, res) => {
       user: await buildAuthUserPayload(user),
     });
   } catch (err) {
+    console.error('[AUTH/LOGIN] Error:', err?.message || err);
     return res.status(500).json({ error: 'Login failed.' });
   }
 });

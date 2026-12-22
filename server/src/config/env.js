@@ -114,12 +114,13 @@ export function buildCanonicalEmailRegex(value) {
   const local = normalized.slice(0, atIdx);
   const domain = normalized.slice(atIdx + 1);
   const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const pad = '[\\s\\u200B-\\u200D\\uFEFF\\u00A0]*';
+  // Use literal UTF-8 characters (not JS \uXXXX escapes) so MongoDB PCRE2 compiles cleanly.
+  const pad = '(?:\\s|\u200B|\u200C|\u200D|\uFEFF|\u00A0)*';
   if ((domain === 'gmail.com' || domain === 'googlemail.com') && local.length <= 64) {
     const dotless = local.replace(/\./g, '');
     if (!dotless || dotless.length > 64) return null;
     const chars = Array.from(dotless).map((ch) => escRe(ch));
-    return new RegExp(`^${pad}${chars.join('\\.?')}@(gmail|googlemail)\\.com${pad}$`, 'i');
+    return new RegExp(`^${pad}${chars.join('\\.?')}@(?:gmail|googlemail)\\.com${pad}$`, 'i');
   }
   return new RegExp(`^${pad}${escRe(normalized)}${pad}$`, 'i');
 }

@@ -186,10 +186,17 @@ export const db = {
 
       const canonicalRegex = buildCanonicalEmailRegex(normalized);
       if (canonicalRegex) {
-        const fuzzyQ = UserModel.findOne({ email: { $regex: canonicalRegex } });
-        if (projection) fuzzyQ.select(projection);
-        const fuzzyDoc = await fuzzyQ.lean();
-        if (fuzzyDoc) return clonePlain(fuzzyDoc);
+        try {
+          const fuzzyQ = UserModel.findOne({ email: { $regex: canonicalRegex } });
+          if (projection) fuzzyQ.select(projection);
+          const fuzzyDoc = await fuzzyQ.lean();
+          if (fuzzyDoc) {
+            console.log(`[AUTH/EMAIL] Canonical match: input=${normalized} stored=${fuzzyDoc.email}`);
+            return clonePlain(fuzzyDoc);
+          }
+        } catch (err) {
+          console.error('[AUTH/EMAIL] Canonical regex lookup failed:', err?.message || err);
+        }
       }
       return null;
     }
