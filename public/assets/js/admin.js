@@ -12,7 +12,7 @@ import {
   renderSkeletonCards,
   openModal,
   getClientScheduleStatus,
-} from './core.js?v=20261221h';
+} from './core.js?v=20261222a';
 
 export       function renderAdminDashboard() {
         const pendingUsers = state.adminPendingUsers;
@@ -266,7 +266,8 @@ export       function renderAdminDashboard() {
                     <input id="adminTestMailTo" type="email" placeholder="Test email (default: service)" class="px-2.5 py-1.5 rounded-lg border border-[#e6e4df] text-xs min-w-[180px]"/>
                     <button data-action="admin-test-mail" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Send Test Mail</button>
                     <button data-action="admin-send-approval-report" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Send Approval Report Now</button>
-                    <button data-action="admin-resend-onboarding" class="btn-primary px-3 py-1.5 text-xs cursor-pointer">Send Welcome Mail to All Students</button>
+                    <button data-action="admin-resend-onboarding" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Send Welcome Mail to All Students</button>
+                    <button data-action="admin-send-offer-mail" class="btn-primary px-3 py-1.5 text-xs cursor-pointer">Send 1-Cloth-Free Offer Mail</button>
                   </div>
                 </div>
                 ${
@@ -277,7 +278,8 @@ export       function renderAdminDashboard() {
                         <div class="font-bold">${esc(state.adminMailReport.summary)}</div>
                         ${state.adminMailReport.sentTo?.length ? `<div>Delivered (${state.adminMailReport.sentTo.length}): <span class="font-mono">${esc(state.adminMailReport.sentTo.join(', '))}</span></div>` : ''}
                         ${state.adminMailReport.failed?.length ? `<div class="text-red-800">Failed: ${esc(state.adminMailReport.failed.map((f) => `${f.email} (${f.reason})`).join('; '))}</div>` : ''}
-                        ${state.adminMailReport.skippedCount ? `<div class="text-zinc-600">Skipped ${state.adminMailReport.skippedCount} test/duplicate address(es). If a student does not see it in Primary, ask them to check Updates/Spam and check Sent in <span class="font-mono">laundryshareservice@gmail.com</span>.</div>` : ''}
+                        ${state.adminMailReport.skippedAlreadyBooked ? `<div class="text-zinc-600">Skipped ${state.adminMailReport.skippedAlreadyBooked} student(s) who already placed a paid booking.</div>` : ''}
+                        ${state.adminMailReport.skippedCount ? `<div class="text-zinc-600">Skipped ${state.adminMailReport.skippedCount} banned/test/duplicate address(es). If a student does not see it in Primary, ask them to check Updates/Spam and check Sent in <span class="font-mono">laundryshareservice@gmail.com</span>.</div>` : ''}
                       </div>`
                     : ''
                 }

@@ -13,7 +13,7 @@ import {
   renderSelfieCaptureWidget,
   defaultViewForUser,
   getClientScheduleStatus,
-} from './core.js?v=20261221h';
+} from './core.js?v=20261222a';
 
       function openWelcomeOfferModal() {
         const user = state.user;

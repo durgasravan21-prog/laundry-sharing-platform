@@ -308,6 +308,33 @@ export async function sendOnboardingEmail({ email, name, hostel, isCardHolder, d
   });
 }
 
+export async function sendFirstBookingOfferEmail({ email, name, hostel, isCardHolder }) {
+  const safeHostel = hostel || 'your hostel';
+  const roleNote = isCardHolder
+    ? `<p>Have spare laundry slots on your deposit day? Confirm today's cloth count in your dashboard to turn availability ON and earn INR 8/cloth (minus standard fee &amp; GST) to your UPI.</p>`
+    : '';
+
+  const html = wrapCleanInboxHtml(`
+    <p>Hi ${escHtml(name || 'Student')},</p>
+    <p>Quick update from LaundryShare for ${escHtml(safeHostel)}: your first-booking welcome benefit is active on your account.</p>
+    <p>When you book <strong>2 or more clothes</strong> on your first order, <strong>1 cloth (INR 10) is automatically free</strong> at checkout &mdash; no promo code needed.</p>
+    <p>Sign in to claim it: <a href="${escHtml(SITE_URL)}/login" style="color:#b45309;">${escHtml(SITE_URL)}/login</a></p>
+    <p>Daily hours: 7:00 AM &ndash; 7:00 PM IST (deposit booking closes at 6:15 PM IST). All hostel peers remain masked until payment is verified.</p>
+    ${roleNote}
+    <p>You are receiving this because you have a registered student account on LaundryShare. Questions? Just reply to this email.</p>
+    <p>Regards,<br/>LaundryShare Student Team</p>
+  `);
+
+  const text = `Hi ${name || 'Student'},\n\nQuick update from LaundryShare for ${safeHostel}: your first-booking welcome benefit is active on your account.\n\nBook 2 or more clothes on your first order and 1 cloth (INR 10) is automatically free at checkout — no promo code needed.\n\nSign in to claim it: ${SITE_URL}/login\n\nDaily hours: 7:00 AM – 7:00 PM IST (deposit booking closes at 6:15 PM IST).\n\nYou are receiving this because you have a registered student account on LaundryShare. Reply anytime if you need help.\n\nRegards,\nLaundryShare Student Team`;
+
+  return sendServiceEmail({
+    to: email,
+    subject: `Your first-booking benefit on LaundryShare (${safeHostel})`,
+    html,
+    text,
+  });
+}
+
 export async function sendVerificationRejectedEmail({ email, name, reason }) {
   const html = wrapCleanInboxHtml(`
     <p>Hi ${escHtml(name)},</p>

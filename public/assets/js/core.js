@@ -299,7 +299,7 @@ export function loadCashfreeSdk() {
 
 export async function ensureChunk(name) {
   if (chunkCache.has(name)) return chunkCache.get(name);
-  const p = import(`./${name}.js?v=20261221h`);
+  const p = import(`./${name}.js?v=20261222a`);
   chunkCache.set(name, p);
   return p;
 }
@@ -1618,6 +1618,37 @@ function observeVirtualSentinels() {
             };
             if (res.sentCount > 0 && res.failedCount === 0) {
               showToast(`Sent welcome email to all ${res.sentCount} students!`);
+            } else {
+              showToast(state.adminMailReport.summary, res.sentCount > 0 ? 'info' : 'error');
+            }
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (btn.dataset.action === 'admin-send-offer-mail') {
+          try {
+            showToast('Sending 1-cloth-free offer email to eligible students...');
+            const res = await api('/api/admin/mail-offer-all', {
+              method: 'POST',
+              body: JSON.stringify({ onlyEligible: true }),
+            });
+            state.adminMailStatus = res.mailStatus || state.adminMailStatus;
+            state.adminMailReport = {
+              failedCount: res.failedCount || 0,
+              skippedCount: res.skippedCount || 0,
+              skippedAlreadyBooked: res.skippedAlreadyBooked || 0,
+              sentTo: res.sentTo || [],
+              failed: res.failed || [],
+              summary:
+                res.sentCount > 0 && res.failedCount === 0
+                  ? `1-cloth-free offer email delivered to all ${res.sentCount} eligible student account(s)!`
+                  : `Offer mail: sent ${res.sentCount}/${res.total} (${res.failedCount} failed${res.sampleReason ? ': ' + res.sampleReason : ''})`,
+            };
+            if (res.sentCount > 0 && res.failedCount === 0) {
+              showToast(`Sent 1-cloth-free offer email to ${res.sentCount} eligible student(s)!`);
             } else {
               showToast(state.adminMailReport.summary, res.sentCount > 0 ? 'info' : 'error');
             }

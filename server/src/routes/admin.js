@@ -13,6 +13,7 @@ import { requireAdmin, requireAuth, sanitizeUser } from '../middleware/auth.js';
 import { isCashfreeConfigured, refundCashfreeOrder } from '../services/cashfree.js';
 import {
   getMailStatus,
+  sendFirstBookingOfferEmail,
   sendOnboardingEmail,
   sendTestEmail,
   sendVerificationApprovedEmail,
@@ -846,6 +847,85 @@ router.post('/mail-onboarding-all', async (_req, res) => {
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to send onboarding emails.' });
+  }
+});
+
+router.post('/mail-offer-all', async (req, res) => {
+  try {
+    const onlyEligible = req.body?.onlyEligible !== false;
+    const [allStudents, paidBookings] = await Promise.all([
+      db.listUsers({ isAdmin: false }, 'email name hostel isCardHolder isBanned'),
+      onlyEligible
+        ? db.listBookings({ status: { $ne: 'cancelled' }, paymentStatus: 'PAID' }, 'requesterId')
+        : Promise.resolve([]),
+    ]);
+
+    const bookedUserIds = new Set(paidBookings.map((b) => String(b.requesterId || '')));
+    const seen = new Set();
+    const students = [];
+    let skippedCount = 0;
+    let skippedAlreadyBooked = 0;
+
+    for (const u of allStudents) {
+      if (u.isBanned) {
+        skippedCount += 1;
+        continue;
+      }
+      const email = String(u.email || '').trim().toLowerCase();
+      if (!email || /@(test|example|invalid)\./i.test(email) || seen.has(email)) {
+        skippedCount += 1;
+        continue;
+      }
+      if (onlyEligible && bookedUserIds.has(String(u._id))) {
+        skippedAlreadyBooked += 1;
+        continue;
+      }
+      seen.add(email);
+      students.push(u);
+    }
+
+    let sentCount = 0;
+    let failedCount = 0;
+    let sampleReason = '';
+    const sentTo = [];
+    const failed = [];
+
+    for (let i = 0; i < students.length; i += 1) {
+      const u = students[i];
+      const o = await sendFirstBookingOfferEmail({
+        email: u.email,
+        name: u.name,
+        hostel: u.hostel,
+        isCardHolder: u.isCardHolder,
+      });
+      if (o?.sent) {
+        sentCount += 1;
+        sentTo.push(u.email);
+      } else {
+        failedCount += 1;
+        const reason = o?.reason || 'Unknown delivery error';
+        failed.push({ email: u.email, reason });
+        if (!sampleReason) sampleReason = reason;
+      }
+      if (i < students.length - 1) {
+        await new Promise((r) => setTimeout(r, 700));
+      }
+    }
+
+    return res.json({
+      total: students.length,
+      onlyEligible,
+      skippedCount,
+      skippedAlreadyBooked,
+      sentCount,
+      failedCount,
+      sentTo,
+      failed,
+      sampleReason,
+      mailStatus: getMailStatus(),
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to send free offer emails.' });
   }
 });
 
