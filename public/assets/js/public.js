@@ -14,7 +14,7 @@ import {
   defaultViewForUser,
   getClientScheduleStatus,
   getReferralShareUrl,
-} from './core.js?v=20261223e';
+} from './core.js?v=20261223f';
 
       function openWelcomeOfferModal() {
         const user = state.user;
@@ -643,11 +643,27 @@ export       function renderRegister() {
               ${renderSelfieCaptureWidget({ target: 'register', photo: f.idCardPhoto })}
 
               <div>
-                <label class="block text-xs font-semibold text-zinc-700 mb-1">Referral Code (Optional — from a friend's sharing link)</label>
-                <input name="referralCode" value="${esc(f.referralCode || '')}" placeholder="e.g. LS7A9K2M (optional)" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm font-mono uppercase"/>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">
+                  ${f.referralCodeLocked && f.referralCode ? 'Referral Code (Locked from Referral Link)' : "Referral Code (Optional — from a friend's sharing link)"}
+                </label>
+                <input
+                  name="referralCode"
+                  value="${esc(f.referralCode || '')}"
+                  ${f.referralCodeLocked && f.referralCode ? 'readonly tabindex="-1" aria-readonly="true"' : ''}
+                  placeholder="e.g. LS7A9K2M (optional)"
+                  class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm font-mono uppercase ${
+                    f.referralCodeLocked && f.referralCode
+                      ? 'bg-zinc-100 text-zinc-700 cursor-not-allowed focus:outline-none'
+                      : 'bg-white'
+                  }"
+                />
                 ${
                   f.referralCode
-                    ? `<p class="text-[11px] text-emerald-700 font-semibold mt-1">Referral code applied! Place your 1st booking after registering to credit your friend on the leaderboard.</p>`
+                    ? `<p class="text-[11px] text-emerald-700 font-semibold mt-1">${
+                        f.referralCodeLocked
+                          ? '🔒 Referral code locked from sharing link! Place your 1st booking after registering to credit your friend on the leaderboard.'
+                          : 'Referral code applied! Place your 1st booking after registering to credit your friend on the leaderboard.'
+                      }</p>`
                     : ''
                 }
               </div>

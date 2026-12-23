@@ -134,6 +134,7 @@
           idCardPhoto: '',
           firebaseIdToken: '',
           referralCode: '',
+          referralCodeLocked: false,
         },
         selfieCam: {
           active: false,
@@ -225,6 +226,7 @@
           ]) {
             const el = regForm.elements.namedItem(field);
             if (el && typeof el.value === 'string') {
+              if (field === 'referralCode' && state.registerForm.referralCodeLocked) continue;
               state.registerForm[field] = el.value;
             }
           }
@@ -308,7 +310,7 @@ export function loadCashfreeSdk() {
 
 export async function ensureChunk(name) {
   if (chunkCache.has(name)) return chunkCache.get(name);
-  const p = import(`./${name}.js?v=20261223e`);
+  const p = import(`./${name}.js?v=20261223f`);
   chunkCache.set(name, p);
   return p;
 }
@@ -1362,15 +1364,23 @@ function observeVirtualSentinels() {
         const refParam = String(bootParams.get('ref') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
         const hasValidRefParam = Boolean(refParam && refParam.length >= 4 && refParam.length <= 20);
         if (hasValidRefParam) {
-          try { localStorage.setItem('ls_referral_code', refParam); } catch {}
+          try {
+            localStorage.setItem('ls_referral_code', refParam);
+            localStorage.setItem('ls_referral_locked', '1');
+          } catch {}
           state.registerForm.referralCode = refParam;
+          state.registerForm.referralCodeLocked = true;
           if (!bootParams.get('order_id')) {
             window.history.replaceState({}, document.title, window.location.pathname);
           }
         } else {
           try {
             const savedRef = localStorage.getItem('ls_referral_code') || '';
-            if (savedRef) state.registerForm.referralCode = savedRef;
+            const savedLocked = localStorage.getItem('ls_referral_locked') === '1';
+            if (savedRef) {
+              state.registerForm.referralCode = savedRef;
+              state.registerForm.referralCodeLocked = savedLocked;
+            }
           } catch {}
         }
 
@@ -2672,11 +2682,15 @@ function observeVirtualSentinels() {
                 selfiePhoto: f.idCardPhoto,
                 idCardPhoto: f.idCardPhoto,
                 firebaseIdToken: f.firebaseIdToken || undefined,
-                referralCode: String(fd.get('referralCode') || f.referralCode || '').trim() || undefined,
+                referralCode: (f.referralCodeLocked && f.referralCode ? f.referralCode : String(fd.get('referralCode') || f.referralCode || '')).trim() || undefined,
               }),
             });
-            try { localStorage.removeItem('ls_referral_code'); } catch {}
+            try {
+              localStorage.removeItem('ls_referral_code');
+              localStorage.removeItem('ls_referral_locked');
+            } catch {}
             state.registerForm.referralCode = '';
+            state.registerForm.referralCodeLocked = false;
             stopSelfieCamera();
             setToken(res.token);
             state.user = res.user;
