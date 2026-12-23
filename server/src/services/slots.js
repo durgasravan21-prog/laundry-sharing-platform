@@ -144,6 +144,7 @@ function shapeBookingForViewer(booking, requester, cardHolder, viewer) {
     reportedBy: booking.reportedBy,
     paymentOrderId: booking.paymentOrderId,
     paymentStatus: booking.paymentStatus,
+    isFreeDayReward: Boolean(booking.isFreeDayReward),
     createdAt: booking.createdAt,
     updatedAt: booking.updatedAt,
     isOverdue,

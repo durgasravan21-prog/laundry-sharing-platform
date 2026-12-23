@@ -183,6 +183,15 @@ export function sanitizeUser(
     needsAnnualUpdate: Boolean(user.needsAnnualUpdate),
     hasPassword: Boolean(user.passwordHash),
     reportCount: Number(user.reportCount || 0),
+    ...(includeSensitiveProfile
+      ? {
+          referralCode: user.referralCode || '',
+          referredByCode: user.referredByCode || '',
+          referralQualified: Boolean(user.referralQualified),
+          freeLaundryDayCredits: Number(user.freeLaundryDayCredits || 0),
+          freeLaundryWinsCount: Number(user.freeLaundryWinsCount || 0),
+        }
+      : {}),
     ...(includeIdPhoto ? { idCardPhoto: user.idCardPhoto || '' } : {}),
   };
 }

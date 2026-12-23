@@ -16,6 +16,8 @@ import {
   BookingModel,
   FeedbackModel,
   PaymentOrderModel,
+  ReferralEventModel,
+  ReferralWinnerModel,
   SettingsModel,
   TicketModel,
   UserModel,
@@ -29,6 +31,8 @@ const memBookings = [];
 const memPaymentOrders = [];
 const memFeedbacks = [];
 const memTickets = [];
+const memReferralEvents = [];
+const memReferralWinners = [];
 let cachedSettings = null;
 let settingsCachedAt = 0;
 const SETTINGS_CACHE_TTL_MS = 15000;
@@ -40,6 +44,9 @@ let memSettings = {
   serviceMessage: 'Service has stopped. Will come back soon.',
   hostels: [...LPU_HOSTELS],
   ...DEFAULT_FEE_SETTINGS,
+  referralProgramActive: true,
+  referralRound: 1,
+  referralRoundStartedAt: new Date().toISOString(),
 };
 
 function newId(prefix) {
@@ -84,7 +91,12 @@ function clonePlain(doc) {
 function withFeeDefaults(settingsObj) {
   return {
     ...DEFAULT_FEE_SETTINGS,
+    referralProgramActive: true,
+    referralRound: 1,
+    referralRoundStartedAt: new Date().toISOString(),
     ...settingsObj,
+    referralProgramActive: settingsObj?.referralProgramActive !== false,
+    referralRound: Math.max(1, Number(settingsObj?.referralRound || 1)),
     customerGatewayFeePercent:
       settingsObj?.customerGatewayFeePercent !== undefined
         ? Number(settingsObj.customerGatewayFeePercent)
@@ -171,6 +183,7 @@ export const db = {
     await Promise.all([
       cacheSet(SETTINGS_CACHE_KEY, cachedSettings, 30),
       cacheInvalidatePrefix('auth:config'),
+      cacheInvalidatePrefix('referrals:'),
     ]);
     return result;
   },
@@ -374,6 +387,14 @@ export const db = {
       needsAnnualUpdate: false,
       reportCount: 0,
       idCardPhoto: '',
+      referralCode: '',
+      referredBy: '',
+      referredByCode: '',
+      referralQualified: false,
+      referralQualifiedAt: null,
+      referralQualifiedBookingId: '',
+      freeLaundryDayCredits: 0,
+      freeLaundryWinsCount: 0,
       ...data,
       email: normalizedEmail,
       mobileNumber: normalizedMobile || String(data.mobileNumber || '').trim(),
@@ -764,6 +785,422 @@ export const db = {
     return [...memFeedbacks]
       .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
       .map(clonePlain);
+  },
+
+  async findUserByReferralCode(rawCode, projection = DEFAULT_USER_PROJECTION) {
+    const clean = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!clean) return null;
+    if (usingMongo) {
+      const q = UserModel.findOne({ referralCode: clean });
+      if (projection) q.select(projection);
+      const doc = await q.lean();
+      return clonePlain(doc);
+    }
+    return clonePlain(
+      memUsers.find((u) => String(u.referralCode || '').trim().toUpperCase() === clean) || null
+    );
+  },
+
+  async generateUniqueReferralCode() {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      const bytes = crypto.randomBytes(6);
+      let code = 'LS';
+      for (let i = 0; i < 6; i += 1) {
+        code += alphabet[bytes[i] % alphabet.length];
+      }
+      const existing = await this.findUserByReferralCode(code, '_id');
+      if (!existing) return code;
+    }
+    return `LS${Date.now().toString(36).toUpperCase().slice(-6)}`;
+  },
+
+  async ensureUserReferralCode(user) {
+    if (!user) return user;
+    if (user.referralCode && String(user.referralCode).trim().length >= 4) {
+      return user;
+    }
+    const code = await this.generateUniqueReferralCode();
+    try {
+      const updated = await this.updateUserById(user._id, { referralCode: code });
+      return updated || { ...user, referralCode: code };
+    } catch {
+      const fresh = await this.findUserById(user._id);
+      if (fresh?.referralCode) return fresh;
+      const fallback = `LS${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      const updated2 = await this.updateUserById(user._id, { referralCode: fallback });
+      return updated2 || { ...user, referralCode: fallback };
+    }
+  },
+
+  async tryConsumeFreeLaundryDayCredit(userId) {
+    const sid = String(userId || '');
+    if (!sid) return null;
+    if (usingMongo) {
+      if (!mongoose.Types.ObjectId.isValid(sid)) return null;
+      const doc = await UserModel.findOneAndUpdate(
+        { _id: sid, freeLaundryDayCredits: { $gte: 1 } },
+        { $inc: { freeLaundryDayCredits: -1 } },
+        { new: true }
+      )
+        .select(DEFAULT_USER_PROJECTION)
+        .lean();
+      return clonePlain(doc);
+    }
+    const idx = memUsers.findIndex((u) => u._id === sid && Number(u.freeLaundryDayCredits || 0) >= 1);
+    if (idx === -1) return null;
+    memUsers[idx] = {
+      ...memUsers[idx],
+      freeLaundryDayCredits: Number(memUsers[idx].freeLaundryDayCredits || 0) - 1,
+      updatedAt: new Date().toISOString(),
+    };
+    return clonePlain(memUsers[idx]);
+  },
+
+  async refundFreeLaundryDayCredit(userId) {
+    const sid = String(userId || '');
+    if (!sid) return null;
+    if (usingMongo) {
+      if (!mongoose.Types.ObjectId.isValid(sid)) return null;
+      const doc = await UserModel.findByIdAndUpdate(
+        sid,
+        { $inc: { freeLaundryDayCredits: 1 } },
+        { new: true }
+      )
+        .select(DEFAULT_USER_PROJECTION)
+        .lean();
+      return clonePlain(doc);
+    }
+    const idx = memUsers.findIndex((u) => u._id === sid);
+    if (idx === -1) return null;
+    memUsers[idx] = {
+      ...memUsers[idx],
+      freeLaundryDayCredits: Number(memUsers[idx].freeLaundryDayCredits || 0) + 1,
+      updatedAt: new Date().toISOString(),
+    };
+    return clonePlain(memUsers[idx]);
+  },
+
+  async grantFreeLaundryDayReward({ userId, round, qualifiedCount = 0, awardedBy = '' }) {
+    const sid = String(userId || '');
+    const user = await this.findUserById(sid);
+    if (!user) return null;
+
+    let updatedUser = null;
+    if (usingMongo) {
+      updatedUser = clonePlain(
+        await UserModel.findByIdAndUpdate(
+          sid,
+          { $inc: { freeLaundryDayCredits: 1, freeLaundryWinsCount: 1 } },
+          { new: true }
+        )
+          .select(DEFAULT_USER_PROJECTION)
+          .lean()
+      );
+      await ReferralWinnerModel.create({
+        round: Number(round || 1),
+        userId: sid,
+        userName: user.name,
+        userEmail: user.email,
+        registrationNumber: user.registrationNumber || '',
+        hostel: user.hostel || '',
+        qualifiedCount: Number(qualifiedCount || 0),
+        awardedBy: String(awardedBy || ''),
+        awardedAt: new Date(),
+      });
+    } else {
+      const idx = memUsers.findIndex((u) => u._id === sid);
+      if (idx !== -1) {
+        memUsers[idx] = {
+          ...memUsers[idx],
+          freeLaundryDayCredits: Number(memUsers[idx].freeLaundryDayCredits || 0) + 1,
+          freeLaundryWinsCount: Number(memUsers[idx].freeLaundryWinsCount || 0) + 1,
+          updatedAt: new Date().toISOString(),
+        };
+        updatedUser = clonePlain(memUsers[idx]);
+      }
+      memReferralWinners.unshift({
+        _id: newId('rw'),
+        round: Number(round || 1),
+        userId: sid,
+        userName: user.name,
+        userEmail: user.email,
+        registrationNumber: user.registrationNumber || '',
+        hostel: user.hostel || '',
+        qualifiedCount: Number(qualifiedCount || 0),
+        awardedBy: String(awardedBy || ''),
+        awardedAt: new Date().toISOString(),
+        createdAt: new Date().toISOString(),
+      });
+    }
+    await cacheInvalidatePrefix('referrals:');
+    return updatedUser;
+  },
+
+  async recordQualifiedReferral({ referrerId, referredUserId, bookingId, round = 1 }) {
+    const refId = String(referrerId || '');
+    const childId = String(referredUserId || '');
+    const bkId = String(bookingId || '');
+    if (!refId || !childId || !bkId || refId === childId) return null;
+
+    if (usingMongo) {
+      const existing = await ReferralEventModel.findOne({
+        referredUserId: childId,
+        status: 'qualified',
+      }).lean();
+      if (existing) return null;
+
+      const ev = await ReferralEventModel.create({
+        referrerId: refId,
+        referredUserId: childId,
+        bookingId: bkId,
+        round: Number(round || 1),
+        status: 'qualified',
+      });
+      await UserModel.findByIdAndUpdate(childId, {
+        $set: {
+          referralQualified: true,
+          referralQualifiedAt: new Date(),
+          referralQualifiedBookingId: bkId,
+        },
+      });
+      await cacheInvalidatePrefix('referrals:');
+      return clonePlain(ev);
+    }
+
+    if (memReferralEvents.some((e) => e.referredUserId === childId && e.status === 'qualified')) {
+      return null;
+    }
+    const now = new Date().toISOString();
+    const record = {
+      _id: newId('ref'),
+      referrerId: refId,
+      referredUserId: childId,
+      bookingId: bkId,
+      round: Number(round || 1),
+      status: 'qualified',
+      createdAt: now,
+      updatedAt: now,
+    };
+    memReferralEvents.unshift(record);
+    const childIdx = memUsers.findIndex((u) => u._id === childId);
+    if (childIdx !== -1) {
+      memUsers[childIdx] = {
+        ...memUsers[childIdx],
+        referralQualified: true,
+        referralQualifiedAt: now,
+        referralQualifiedBookingId: bkId,
+      };
+    }
+    await cacheInvalidatePrefix('referrals:');
+    return clonePlain(record);
+  },
+
+  async cancelQualifiedReferralByBookingId(bookingId) {
+    const bkId = String(bookingId || '');
+    if (!bkId) return false;
+    let changed = false;
+    if (usingMongo) {
+      const ev = await ReferralEventModel.findOneAndUpdate(
+        { bookingId: bkId, status: 'qualified' },
+        { $set: { status: 'cancelled' } },
+        { new: true }
+      ).lean();
+      if (ev) {
+        changed = true;
+        await UserModel.findByIdAndUpdate(ev.referredUserId, {
+          $set: { referralQualified: false, referralQualifiedAt: null, referralQualifiedBookingId: '' },
+        });
+      }
+    } else {
+      for (let i = 0; i < memReferralEvents.length; i += 1) {
+        if (memReferralEvents[i].bookingId === bkId && memReferralEvents[i].status === 'qualified') {
+          memReferralEvents[i] = { ...memReferralEvents[i], status: 'cancelled', updatedAt: new Date().toISOString() };
+          changed = true;
+          const childIdx = memUsers.findIndex((u) => u._id === memReferralEvents[i].referredUserId);
+          if (childIdx !== -1) {
+            memUsers[childIdx] = {
+              ...memUsers[childIdx],
+              referralQualified: false,
+              referralQualifiedAt: null,
+              referralQualifiedBookingId: '',
+            };
+          }
+        }
+      }
+    }
+    if (changed) await cacheInvalidatePrefix('referrals:');
+    return changed;
+  },
+
+  async getReferralRoundSnapshot(round) {
+    const targetRound = Number(round || 1);
+    let events = [];
+    let pendingReferredUsers = [];
+    let winners = [];
+    let allNonAdminUsers = [];
+
+    if (usingMongo) {
+      [events, pendingReferredUsers, winners, allNonAdminUsers] = await Promise.all([
+        ReferralEventModel.find({ round: targetRound, status: 'qualified' }).lean(),
+        UserModel.find({
+          referredBy: { $ne: '' },
+          referralQualified: { $ne: true },
+          isBanned: { $ne: true },
+        })
+          .select('_id name hostel referredBy createdAt')
+          .lean(),
+        ReferralWinnerModel.find({}).sort({ round: -1, awardedAt: -1 }).limit(20).lean(),
+        UserModel.find({ isAdmin: { $ne: true }, isBanned: { $ne: true } })
+          .select('_id name email registrationNumber hostel isCardHolder referralCode freeLaundryDayCredits freeLaundryWinsCount')
+          .lean(),
+      ]);
+    } else {
+      events = memReferralEvents.filter((e) => Number(e.round) === targetRound && e.status === 'qualified');
+      pendingReferredUsers = memUsers.filter(
+        (u) => u.referredBy && !u.referralQualified && !u.isBanned
+      );
+      winners = [...memReferralWinners].sort((a, b) => Number(b.round) - Number(a.round));
+      allNonAdminUsers = memUsers.filter((u) => !u.isAdmin && !u.isBanned);
+    }
+
+    const userMap = new Map(allNonAdminUsers.map((u) => [String(u._id), clonePlain(u)]));
+    const statsByReferrer = new Map();
+
+    const ensureEntry = (uid) => {
+      if (!statsByReferrer.has(uid)) {
+        statsByReferrer.set(uid, {
+          userId: uid,
+          qualifiedCount: 0,
+          pendingCount: 0,
+          lastQualifiedAt: null,
+        });
+      }
+      return statsByReferrer.get(uid);
+    };
+
+    for (const ev of events) {
+      const uid = String(ev.referrerId || '');
+      if (!uid || !userMap.has(uid)) continue;
+      const entry = ensureEntry(uid);
+      entry.qualifiedCount += 1;
+      const evTime = new Date(ev.createdAt || 0).getTime();
+      if (!entry.lastQualifiedAt || evTime > entry.lastQualifiedAt) {
+        // Latest completion time for their current count — smaller wins ties
+        entry.lastQualifiedAt = evTime;
+      }
+    }
+
+    for (const pu of pendingReferredUsers) {
+      const uid = String(pu.referredBy || '');
+      if (!uid || !userMap.has(uid)) continue;
+      const entry = ensureEntry(uid);
+      entry.pendingCount += 1;
+    }
+
+    const rows = [];
+    for (const [uid, st] of statsByReferrer.entries()) {
+      const u = userMap.get(uid);
+      if (!u) continue;
+      if (st.qualifiedCount === 0 && st.pendingCount === 0) continue;
+      rows.push({
+        userId: uid,
+        name: u.name,
+        email: u.email,
+        registrationNumber: u.registrationNumber || '',
+        hostel: u.hostel,
+        isCardHolder: Boolean(u.isCardHolder),
+        referralCode: u.referralCode || '',
+        freeLaundryDayCredits: Number(u.freeLaundryDayCredits || 0),
+        freeLaundryWinsCount: Number(u.freeLaundryWinsCount || 0),
+        qualifiedCount: st.qualifiedCount,
+        pendingCount: st.pendingCount,
+        lastQualifiedAt: st.lastQualifiedAt,
+      });
+    }
+
+    rows.sort((a, b) => {
+      if (b.qualifiedCount !== a.qualifiedCount) return b.qualifiedCount - a.qualifiedCount;
+      if (a.lastQualifiedAt && b.lastQualifiedAt && a.lastQualifiedAt !== b.lastQualifiedAt) {
+        return a.lastQualifiedAt - b.lastQualifiedAt;
+      }
+      if (b.pendingCount !== a.pendingCount) return b.pendingCount - a.pendingCount;
+      return String(a.name).localeCompare(String(b.name));
+    });
+
+    const ranked = rows.map((row, index) => ({
+      ...row,
+      rank: index + 1,
+    }));
+
+    const creditHolders = allNonAdminUsers
+      .filter((u) => Number(u.freeLaundryDayCredits || 0) > 0)
+      .map((u) => ({
+        userId: String(u._id),
+        name: u.name,
+        email: u.email,
+        registrationNumber: u.registrationNumber || '',
+        hostel: u.hostel,
+        freeLaundryDayCredits: Number(u.freeLaundryDayCredits || 0),
+        freeLaundryWinsCount: Number(u.freeLaundryWinsCount || 0),
+      }));
+
+    return {
+      round: targetRound,
+      totalQualifiedThisRound: events.length,
+      leaderboard: ranked,
+      winners: winners.map(clonePlain),
+      creditHolders,
+    };
+  },
+
+  async getUserReferralDetails(userId, round = 1) {
+    const uid = String(userId || '');
+    if (!uid) return { qualifiedCount: 0, allTimeQualifiedCount: 0, pendingReferrals: [], qualifiedReferrals: [] };
+    const targetRound = Number(round || 1);
+
+    let allEvents = [];
+    let pendingUsers = [];
+    let qualifiedUsers = [];
+    if (usingMongo) {
+      [allEvents, pendingUsers, qualifiedUsers] = await Promise.all([
+        ReferralEventModel.find({ referrerId: uid, status: 'qualified' }).sort({ createdAt: -1 }).lean(),
+        UserModel.find({ referredBy: uid, referralQualified: { $ne: true }, isBanned: { $ne: true } })
+          .select('_id name hostel createdAt')
+          .sort({ createdAt: -1 })
+          .lean(),
+        UserModel.find({ referredBy: uid, referralQualified: true, isBanned: { $ne: true } })
+          .select('_id name hostel referralQualifiedAt')
+          .sort({ referralQualifiedAt: -1 })
+          .lean(),
+      ]);
+    } else {
+      allEvents = memReferralEvents
+        .filter((e) => e.referrerId === uid && e.status === 'qualified')
+        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      pendingUsers = memUsers
+        .filter((u) => u.referredBy === uid && !u.referralQualified && !u.isBanned)
+        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      qualifiedUsers = memUsers
+        .filter((u) => u.referredBy === uid && u.referralQualified && !u.isBanned)
+        .sort((a, b) => new Date(b.referralQualifiedAt || 0) - new Date(a.referralQualifiedAt || 0));
+    }
+
+    const roundEvents = allEvents.filter((e) => Number(e.round) === targetRound);
+    return {
+      qualifiedCount: roundEvents.length,
+      allTimeQualifiedCount: allEvents.length,
+      pendingReferrals: pendingUsers.map((u) => ({
+        name: u.name,
+        hostel: u.hostel,
+        joinedAt: u.createdAt,
+      })),
+      qualifiedReferrals: qualifiedUsers.map((u) => ({
+        name: u.name,
+        hostel: u.hostel,
+        qualifiedAt: u.referralQualifiedAt || u.createdAt,
+      })),
+    };
   },
 };
 

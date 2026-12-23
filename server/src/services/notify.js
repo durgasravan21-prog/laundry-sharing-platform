@@ -528,3 +528,21 @@ export async function sendOtpEmail({ email, name, code, purpose = 'login' }) {
   });
 }
 
+export async function sendReferralWinnerEmail({ email, name, hostel, round, qualifiedCount }) {
+  if (!email) return { sent: false, reason: 'No winner email' };
+  const html = wrapCleanInboxHtml(`
+    <p>Hi ${escHtml(name || 'Student')},</p>
+    <p>Congratulations! You finished <strong>#1 on the LaundryShare Referral Leaderboard (Round #${Number(round || 1)})</strong> with <strong>${Number(qualifiedCount || 0)} qualified referral(s)</strong>.</p>
+    <p>Admin has credited your account with <strong>1 Day FREE Laundry</strong> (valid for 1–9 clothes on a Card Holder slot in ${escHtml(hostel || 'your hostel')}).</p>
+    <p>Open your dashboard and pick any available Card Holder to claim your ₹0 free wash: <a href="${escHtml(SITE_URL)}/search" style="color:#b45309;">${escHtml(SITE_URL)}/search</a></p>
+    <p>The next weekly referral round has also started — keep sharing your link to win again!</p>
+    <p>Regards,<br/>LaundryShare Student Team</p>
+  `);
+  return sendServiceEmail({
+    to: email,
+    subject: `You won 1 Day FREE Laundry on LaundryShare (Round #${Number(round || 1)})!`,
+    html,
+    text: `Congrats ${name}! You topped Round #${Number(round || 1)} of the LaundryShare Referral Leaderboard (${qualifiedCount} referrals) and won 1 Day FREE Laundry. Visit ${SITE_URL}/search to claim it.`,
+  });
+}
+

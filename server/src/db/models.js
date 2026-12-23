@@ -43,6 +43,14 @@ const userSchema = new mongoose.Schema(
     needsAnnualUpdate: { type: Boolean, default: false },
     reportCount: { type: Number, default: 0 },
     idCardPhoto: { type: String, default: '' },
+    referralCode: { type: String, trim: true, uppercase: true },
+    referredBy: { type: String, default: '', index: true },
+    referredByCode: { type: String, default: '', trim: true, uppercase: true },
+    referralQualified: { type: Boolean, default: false },
+    referralQualifiedAt: { type: Date, default: null },
+    referralQualifiedBookingId: { type: String, default: '' },
+    freeLaundryDayCredits: { type: Number, default: 0, min: 0 },
+    freeLaundryWinsCount: { type: Number, default: 0, min: 0 },
   },
   { timestamps: true, strict: false }
 );
@@ -50,6 +58,10 @@ const userSchema = new mongoose.Schema(
 userSchema.index({ hostel: 1, isCardHolder: 1, isVerified: 1, isBanned: 1, isAvailable: 1 });
 userSchema.index({ isAdmin: 1, verificationStatus: 1, isVerified: 1 });
 userSchema.index({ createdAt: -1 });
+userSchema.index(
+  { referralCode: 1 },
+  { unique: true, partialFilterExpression: { referralCode: { $type: 'string', $gt: '' } } }
+);
 
 const bookingSchema = new mongoose.Schema(
   {
@@ -94,6 +106,7 @@ const bookingSchema = new mongoose.Schema(
     payoutAmount: { type: Number, default: 0 },
     payoutReference: { type: String, default: '' },
     payoutPaidAt: { type: Date, default: null },
+    isFreeDayReward: { type: Boolean, default: false },
   },
   { timestamps: true, strict: false }
 );
@@ -159,6 +172,9 @@ const settingsSchema = new mongoose.Schema(
     cardHolderFeePercent: { type: Number, default: 2.0 },
     gstPercent: { type: Number, default: 18 },
     lastApprovalDigestSlot: { type: String, default: '' },
+    referralProgramActive: { type: Boolean, default: true },
+    referralRound: { type: Number, default: 1, min: 1 },
+    referralRoundStartedAt: { type: Date, default: Date.now },
   },
   { timestamps: true }
 );
@@ -196,6 +212,37 @@ const ticketSchema = new mongoose.Schema(
 ticketSchema.index({ userId: 1, createdAt: -1 });
 ticketSchema.index({ status: 1, createdAt: -1 });
 
+const referralEventSchema = new mongoose.Schema(
+  {
+    referrerId: { type: String, required: true, index: true },
+    referredUserId: { type: String, required: true, index: true },
+    bookingId: { type: String, required: true, index: true },
+    round: { type: Number, required: true, default: 1, index: true },
+    status: { type: String, enum: ['qualified', 'cancelled'], default: 'qualified', index: true },
+  },
+  { timestamps: true }
+);
+
+referralEventSchema.index({ round: 1, status: 1, referrerId: 1 });
+referralEventSchema.index({ referredUserId: 1, status: 1 });
+
+const referralWinnerSchema = new mongoose.Schema(
+  {
+    round: { type: Number, required: true, index: true },
+    userId: { type: String, required: true, index: true },
+    userName: { type: String, required: true, trim: true },
+    userEmail: { type: String, default: '', trim: true, lowercase: true },
+    registrationNumber: { type: String, default: '', trim: true },
+    hostel: { type: String, default: '', trim: true },
+    qualifiedCount: { type: Number, default: 0 },
+    awardedBy: { type: String, default: '' },
+    awardedAt: { type: Date, default: Date.now },
+  },
+  { timestamps: true }
+);
+
+referralWinnerSchema.index({ round: -1, awardedAt: -1 });
+
 export const UserModel = mongoose.models.User || mongoose.model('User', userSchema);
 export const BookingModel = mongoose.models.Booking || mongoose.model('Booking', bookingSchema);
 export const PaymentOrderModel =
@@ -203,4 +250,8 @@ export const PaymentOrderModel =
 export const FeedbackModel = mongoose.models.Feedback || mongoose.model('Feedback', feedbackSchema);
 export const SettingsModel = mongoose.models.Settings || mongoose.model('Settings', settingsSchema);
 export const TicketModel = mongoose.models.Ticket || mongoose.model('Ticket', ticketSchema);
+export const ReferralEventModel =
+  mongoose.models.ReferralEvent || mongoose.model('ReferralEvent', referralEventSchema);
+export const ReferralWinnerModel =
+  mongoose.models.ReferralWinner || mongoose.model('ReferralWinner', referralWinnerSchema);
 

@@ -25,6 +25,9 @@ router.get('/me', requireAuth, async (req, res) => {
     ]);
 
     let currentUser = req.user;
+    if (!currentUser.referralCode) {
+      currentUser = await db.ensureUserReferralCode(currentUser);
+    }
     if (
       currentUser.isCardHolder &&
       currentUser.isAvailable &&

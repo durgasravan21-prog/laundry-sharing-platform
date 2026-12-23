@@ -15,6 +15,7 @@ import {
   getMailStatus,
   sendFirstBookingOfferEmail,
   sendOnboardingEmail,
+  sendReferralWinnerEmail,
   sendTestEmail,
   sendVerificationApprovedEmail,
   sendVerificationRejectedEmail,
@@ -23,7 +24,7 @@ import {
   approveAllPendingUsersAndNotify,
   runScheduledApprovalDigest,
 } from '../services/approvalDigest.js';
-import { getCacheStats } from '../services/cache.js';
+import { cacheInvalidatePrefix, getCacheStats } from '../services/cache.js';
 import { enqueueJob, getJobQueueStats } from '../services/jobQueue.js';
 import { getTelemetrySummary } from '../services/telemetry.js';
 import { formatBookingForViewer, formatBookingsForViewer } from '../services/slots.js';
@@ -113,6 +114,9 @@ router.get('/dashboard', async (req, res) => {
         ? Math.round((enrichedFeedbacks.reduce((sum, f) => sum + Number(f.rating || 0), 0) / feedbackTotal) * 10) / 10
         : 0;
 
+    const round = Math.max(1, Number(settings.referralRound || 1));
+    const referralsSnapshot = await db.getReferralRoundSnapshot(round);
+
     return res.json({
       users,
       bookings,
@@ -122,6 +126,15 @@ router.get('/dashboard', async (req, res) => {
       feedbacks: enrichedFeedbacks,
       feedbackMeta: { total: feedbackTotal, averageRating },
       mailStatus: getMailStatus(),
+      referrals: {
+        active: settings.referralProgramActive !== false,
+        round,
+        roundStartedAt: settings.referralRoundStartedAt || null,
+        totalQualifiedThisRound: referralsSnapshot.totalQualifiedThisRound,
+        leaderboard: referralsSnapshot.leaderboard,
+        winners: referralsSnapshot.winners,
+        creditHolders: referralsSnapshot.creditHolders,
+      },
       perfMeta: {
         cache: getCacheStats(),
         queue: getJobQueueStats(),
@@ -148,6 +161,9 @@ router.patch('/settings', async (req, res) => {
     const patch = {};
     if (typeof body.serviceActive === 'boolean') {
       patch.serviceActive = body.serviceActive;
+    }
+    if (typeof body.referralProgramActive === 'boolean') {
+      patch.referralProgramActive = body.referralProgramActive;
     }
     if (typeof body.serviceMessage === 'string' && body.serviceMessage.trim()) {
       patch.serviceMessage = body.serviceMessage.trim();
@@ -658,7 +674,7 @@ router.patch('/bookings/:id/resolve', async (req, res) => {
 
     const patch = { status: resolution };
     if (resolution === 'cancelled' && booking.paymentStatus === 'PAID') {
-      if (isCashfreeConfigured() && booking.paymentOrderId) {
+      if (!booking.isFreeDayReward && Number(booking.totalAmount || 0) > 0 && isCashfreeConfigured() && booking.paymentOrderId) {
         try {
           const cfRefund = await refundCashfreeOrder({
             orderId: booking.paymentOrderId,
@@ -678,6 +694,12 @@ router.patch('/bookings/:id/resolve', async (req, res) => {
     }
 
     const updated = await db.updateBookingById(booking._id, patch);
+    if (resolution === 'cancelled') {
+      if (booking.isFreeDayReward) {
+        await db.refundFreeLaundryDayCredit(booking.requesterId);
+      }
+      await db.cancelQualifiedReferralByBookingId(booking._id);
+    }
     return res.json({ booking: await formatBookingForViewer(updated, req.user) });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to resolve dispute.' });
@@ -954,6 +976,126 @@ router.post('/approval-report/send', async (req, res) => {
     return res.json(result);
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to send approval report.' });
+  }
+});
+
+router.get('/referrals', async (_req, res) => {
+  try {
+    const settings = await db.getSettings();
+    const round = Math.max(1, Number(settings.referralRound || 1));
+    const snapshot = await db.getReferralRoundSnapshot(round);
+    return res.json({
+      active: settings.referralProgramActive !== false,
+      round,
+      roundStartedAt: settings.referralRoundStartedAt || null,
+      totalQualifiedThisRound: snapshot.totalQualifiedThisRound,
+      leaderboard: snapshot.leaderboard,
+      winners: snapshot.winners,
+      creditHolders: snapshot.creditHolders,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to load referral leaderboard.' });
+  }
+});
+
+router.post('/referrals/award-winner', async (req, res) => {
+  try {
+    const settings = await db.getSettings();
+    const round = Math.max(1, Number(settings.referralRound || 1));
+    const snapshot = await db.getReferralRoundSnapshot(round);
+    const requestedUserId = String(req.body?.userId || '').trim();
+
+    let targetEntry = null;
+    if (requestedUserId) {
+      targetEntry = snapshot.leaderboard.find((r) => r.userId === requestedUserId) || null;
+      if (!targetEntry) {
+        const u = await db.findUserById(requestedUserId);
+        if (!u || u.isAdmin || u.isBanned) {
+          return res.status(404).json({ error: 'Selected student is not eligible for referral reward.' });
+        }
+        targetEntry = {
+          userId: String(u._id),
+          name: u.name,
+          email: u.email,
+          hostel: u.hostel,
+          qualifiedCount: 0,
+        };
+      }
+    } else {
+      targetEntry = snapshot.leaderboard.find((r) => Number(r.qualifiedCount || 0) > 0) || null;
+      if (!targetEntry) {
+        return res.status(400).json({
+          error: 'No student has qualified referrals (completed 1st bookings) in the current round yet.',
+        });
+      }
+    }
+
+    const updatedWinner = await db.grantFreeLaundryDayReward({
+      userId: targetEntry.userId,
+      round,
+      qualifiedCount: Number(targetEntry.qualifiedCount || 0),
+      awardedBy: req.user?.email || 'admin',
+    });
+    if (!updatedWinner) {
+      return res.status(404).json({ error: 'Winner user not found.' });
+    }
+
+    const nextRound = round + 1;
+    const nextSettings = await db.updateSettings({
+      referralRound: nextRound,
+      referralRoundStartedAt: new Date().toISOString(),
+    });
+    await cacheInvalidatePrefix('referrals:');
+
+    enqueueJob('referral-winner-email', () =>
+      sendReferralWinnerEmail({
+        email: updatedWinner.email,
+        name: updatedWinner.name,
+        hostel: updatedWinner.hostel,
+        round,
+        qualifiedCount: Number(targetEntry.qualifiedCount || 0),
+      })
+    ).catch((mailErr) => {
+      console.error('[MAIL] Referral winner email error:', mailErr?.message || mailErr);
+    });
+
+    return res.json({
+      awarded: true,
+      roundAwarded: round,
+      nextRound,
+      winner: {
+        userId: String(updatedWinner._id),
+        name: updatedWinner.name,
+        email: updatedWinner.email,
+        hostel: updatedWinner.hostel,
+        qualifiedCount: Number(targetEntry.qualifiedCount || 0),
+        freeLaundryDayCredits: Number(updatedWinner.freeLaundryDayCredits || 0),
+      },
+      settings: nextSettings,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to award weekly referral winner.' });
+  }
+});
+
+router.post('/referrals/reset-round', async (_req, res) => {
+  try {
+    const settings = await db.getSettings();
+    const round = Math.max(1, Number(settings.referralRound || 1));
+    const nextRound = round + 1;
+    const nextSettings = await db.updateSettings({
+      referralRound: nextRound,
+      referralRoundStartedAt: new Date().toISOString(),
+    });
+    await cacheInvalidatePrefix('referrals:');
+    return res.json({
+      reset: true,
+      previousRound: round,
+      nextRound,
+      settings: nextSettings,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to start next referral round.' });
   }
 });
 

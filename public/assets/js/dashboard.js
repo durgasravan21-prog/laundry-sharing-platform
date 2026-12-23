@@ -24,7 +24,8 @@ import {
   loadCashfreeSdk,
   defaultViewForUser,
   getClientScheduleStatus,
-} from './core.js?v=20261222d';
+  getReferralShareUrl,
+} from './core.js?v=20261223a';
 
 export       async function verifyAndFinalizeOrder(orderId, fallbackMeta = {}) {
         try {
@@ -240,7 +241,21 @@ export function renderSearchCardHolders() {
       </div>
 
       ${
-        state.user && state.user.isFirstBookingEligible
+        Number(currentUser?.freeLaundryDayCredits || 0) > 0
+          ? `<div class="surface-card p-4 mb-5 bg-emerald-50 border-emerald-200 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div class="text-xs font-extrabold uppercase tracking-wide text-emerald-800">🏆 Weekly Referral Winner Reward (${currentUser.freeLaundryDayCredits} Pass Active)</div>
+                <div class="text-sm font-bold text-zinc-900 mt-0.5">${state.useFreeDayReward !== false ? 'Your 1-Day FREE Laundry Pass is applied below — book 1–9 clothes for ₹0!' : 'You chose to save your Free 1-Day Pass for another day.'}</div>
+              </div>
+              <button type="button" data-action="toggle-free-day-mode" class="btn-secondary px-3.5 py-2 text-xs cursor-pointer">
+                ${state.useFreeDayReward !== false ? 'Save Free Pass & Pay Normally' : 'Use Free 1-Day Pass (₹0)'}
+              </button>
+            </div>`
+          : ''
+      }
+
+      ${
+        state.user && state.user.isFirstBookingEligible && !(Number(currentUser?.freeLaundryDayCredits || 0) > 0 && state.useFreeDayReward !== false)
           ? `<div class="surface-card p-4 mb-5 bg-gradient-to-r from-[#fdf2ee] via-[#fff7f4] to-[#f4fbf6] border-[#f5d5c8] flex flex-wrap items-center justify-between gap-3">
               <div class="flex items-center gap-3">
                 <span class="w-9 h-9 rounded-xl bg-[#be4016] text-white inline-flex items-center justify-center shrink-0">
@@ -275,7 +290,8 @@ export function renderSearchCardHolders() {
           : `<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               ${visible
                 .map((h, idx) => {
-                  const offerEligible = Boolean(currentUser && currentUser.isFirstBookingEligible);
+                  const usingFreeDay = Boolean(Number(currentUser?.freeLaundryDayCredits || 0) > 0 && state.useFreeDayReward !== false);
+                  const offerEligible = Boolean(currentUser && currentUser.isFirstBookingEligible && !usingFreeDay);
                   const defaultCount = offerEligible && h.remainingSlots >= 2 ? 2 : Math.min(3, h.remainingSlots);
                   const count = Math.min(state.selectedClothes[h._id] || defaultCount, h.remainingSlots);
                   const pricing = calculateOrderPricing(count, { applyFirstOffer: offerEligible });
@@ -319,23 +335,39 @@ export function renderSearchCardHolders() {
                           </div>
                           <div class="text-right tabular-nums">
                             ${
-                              pricing.freeClothes > 0
-                                ? `<div class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#fdf2ee] border border-[#f5d5c8] text-[#be4016] text-[11px] font-bold mb-1">🎁 1st Cloth FREE (−₹${fmtInr(pricing.discountAmount)})</div>`
-                                : ''
+                              usingFreeDay
+                                ? `<div class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold mb-1">🏆 Free 1-Day Pass (−₹${fmtInr(count * 10)})</div>
+                                   <div class="text-xs text-zinc-500 line-through">Normal: ₹${fmtInr(pricing.totalAmount)}</div>
+                                   <div class="text-lg font-extrabold text-emerald-700">Pay ₹0</div>`
+                                : `${
+                                    pricing.freeClothes > 0
+                                      ? `<div class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#fdf2ee] border border-[#f5d5c8] text-[#be4016] text-[11px] font-bold mb-1">🎁 1st Cloth FREE (−₹${fmtInr(pricing.discountAmount)})</div>`
+                                      : ''
+                                  }
+                                  <div class="text-xs text-zinc-500">Wash: ₹${fmtInr(pricing.baseAmount)} + Fee &amp; GST: ₹${fmtInr(pricing.customerGatewayTotal ?? pricing.customerTotalFee)}</div>
+                                  <div class="text-lg font-extrabold text-zinc-900">Pay ₹${fmtInr(pricing.totalAmount)}</div>`
                             }
-                            <div class="text-xs text-zinc-500">Wash: ₹${fmtInr(pricing.baseAmount)} + Fee &amp; GST: ₹${fmtInr(pricing.customerGatewayTotal)}</div>
-                            <div class="text-lg font-extrabold text-zinc-900">Pay ₹${fmtInr(pricing.totalAmount)}</div>
                           </div>
                         </div>
 
-                        <button
-                          data-pay-holder="${h._id}"
-                          data-pay-count="${count}"
-                          ${isPaying || bookingClosed ? 'disabled' : ''}
-                          class="btn-primary w-full py-2.5 text-sm cursor-pointer"
-                        >
-                          ${!sched.isWithinServiceHours ? 'Service Closed (Opens 7:00 AM IST)' : bookingClosed ? 'Booking Closed (6:15 PM IST Cutoff)' : isPaying ? 'Opening Cashfree Checkout...' : `Pay ₹${fmtInr(pricing.totalAmount)} &amp; Confirm Booking`}
-                        </button>
+                        ${
+                          usingFreeDay
+                            ? `<button
+                                data-redeem-free-day-holder="${h._id}"
+                                ${isPaying || bookingClosed ? 'disabled' : ''}
+                                class="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm cursor-pointer disabled:opacity-50"
+                              >
+                                ${!sched.isWithinServiceHours ? 'Service Closed (Opens 7:00 AM IST)' : bookingClosed ? 'Booking Closed (6:15 PM IST Cutoff)' : isPaying ? 'Claiming Free Day...' : `Claim Free 1-Day Laundry (${count} cloth${count > 1 ? 'es' : ''} • ₹0)`}
+                              </button>`
+                            : `<button
+                                data-pay-holder="${h._id}"
+                                data-pay-count="${count}"
+                                ${isPaying || bookingClosed ? 'disabled' : ''}
+                                class="btn-primary w-full py-2.5 text-sm cursor-pointer"
+                              >
+                                ${!sched.isWithinServiceHours ? 'Service Closed (Opens 7:00 AM IST)' : bookingClosed ? 'Booking Closed (6:15 PM IST Cutoff)' : isPaying ? 'Opening Cashfree Checkout...' : `Pay ₹${fmtInr(pricing.totalAmount)} &amp; Confirm Booking`}
+                              </button>`
+                        }
                       </div>
                     </div>
                   `;
@@ -433,6 +465,59 @@ export function renderSearchCardHolders() {
         `;
       }
 
+      function renderClientReferralWidget(user) {
+        if (!user || user.isAdmin) return '';
+        const freeCredits = Number(user.freeLaundryDayCredits || 0);
+        const refActive = state.config.referralProgramActive !== false;
+        if (freeCredits <= 0 && !refActive) return '';
+
+        const me = state.referralLeaderboard?.me || state.myReferralStats || null;
+        const code = me?.referralCode || user.referralCode || '';
+        const shareUrl = getReferralShareUrl(code);
+        const round = Number(state.referralLeaderboard?.round || state.config.referralRound || 1);
+
+        return `
+          <div class="mb-5 space-y-3">
+            ${
+              freeCredits > 0
+                ? `<div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div class="text-xs font-extrabold uppercase tracking-wide text-emerald-800">🏆 Weekly Referral Winner Reward</div>
+                      <div class="text-sm font-bold text-zinc-900 mt-0.5">You won <strong>${freeCredits} Free 1-Day Laundry Pass${freeCredits > 1 ? 'es' : ''}</strong>! Book 1–9 clothes in ${esc(user.hostel)} for ₹0.</div>
+                    </div>
+                    <button data-nav="search" class="btn-primary px-4 py-2 text-xs cursor-pointer">Claim Free 1-Day Laundry →</button>
+                  </div>`
+                : ''
+            }
+            ${
+              refActive
+                ? `<div class="surface-card p-4 sm:p-5 bg-gradient-to-r from-[#fdf2ee] via-[#fffaf7] to-[#f4fbf6] border-[#f5d5c8] space-y-3">
+                    <div class="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <div class="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wide text-[#be4016]">
+                          <i data-lucide="trophy" class="w-3.5 h-3.5"></i>
+                          <span>Refer &amp; Win 1 Day FREE Laundry &bull; Round #${round}</span>
+                        </div>
+                        <p class="text-xs text-zinc-600 mt-0.5">Every friend who joins with your link and places their <strong>1st paid booking</strong> gives you +1 point. #1 wins 1 Day FREE Laundry!</p>
+                      </div>
+                      <div class="flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
+                        <span class="px-2.5 py-1 rounded-lg bg-white border border-[#e6e4df] font-bold text-zinc-900">Rank: ${me?.rank ? `#${me.rank}` : '—'}</span>
+                        <span class="px-2.5 py-1 rounded-lg bg-white border border-[#f5d5c8] font-bold text-[#be4016]">${me?.qualifiedCount ?? 0} Qualified</span>
+                        <button data-nav="leaderboard" class="btn-secondary px-3 py-1 text-xs cursor-pointer">Open Leaderboard →</button>
+                      </div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <input type="text" readonly value="${esc(shareUrl || 'Loading your link...')}" class="flex-1 min-w-[200px] px-3 py-2 rounded-xl border border-[#e6e4df] bg-white text-xs font-mono text-zinc-800 select-all"/>
+                      <button type="button" data-action="copy-referral-link" data-ref-code="${esc(code)}" class="btn-primary px-3.5 py-2 text-xs cursor-pointer">Copy Link</button>
+                      <button type="button" data-action="share-referral-whatsapp" data-ref-code="${esc(code)}" class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer">WhatsApp</button>
+                    </div>
+                  </div>`
+                : ''
+            }
+          </div>
+        `;
+      }
+
       function renderRequesterDashboard() {
         const user = state.user;
         const myBookings = state.bookings.filter((b) => String(b.requesterId) === String(user._id));
@@ -443,6 +528,7 @@ export function renderSearchCardHolders() {
           <div class="fade-in">
             ${renderSelfieReviewBanner(user)}
             ${renderPasswordSetupBanner()}
+            ${renderClientReferralWidget(user)}
             ${renderFirstOrderFeedbackBanner(myBookings)}
             ${
               !sched.isWithinServiceHours
@@ -493,7 +579,7 @@ export function renderSearchCardHolders() {
                               <div>
                                 <div class="flex flex-wrap items-center gap-2">
                                   <span class="font-display font-extrabold text-base text-zinc-900 tabular-nums">${b.clothCount} Cloth${b.clothCount > 1 ? 'es' : ''} — ₹${fmtInr(b.totalAmount)}</span>
-                                  ${b.freeClothes > 0 ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#fdf2ee] text-[#be4016] border border-[#f5d5c8]">🎁 ${b.freeClothes} Cloth FREE (−₹${fmtInr(b.discountAmount || b.freeClothes * 10)})</span>` : ''}
+                                  ${b.isFreeDayReward ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">🏆 Free 1-Day Winner Pass</span>` : b.freeClothes > 0 ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#fdf2ee] text-[#be4016] border border-[#f5d5c8]">🎁 ${b.freeClothes} Cloth FREE (−₹${fmtInr(b.discountAmount || b.freeClothes * 10)})</span>` : ''}
                                   ${(b.customerFee || b.customerGst) ? `<span class="text-[11px] text-zinc-500 tabular-nums">(Wash ₹${fmtInr(b.baseAmount !== undefined ? b.baseAmount : (b.clothCount - (b.freeClothes || 0)) * 10)} + Fee/GST ₹${fmtInr((b.customerFee || 0) + (b.customerGst || 0))})</span>` : ''}
                                   <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold border ${meta.bg} ${meta.border} ${meta.text}">${meta.label}</span>
                                   ${b.isOverdue ? `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800">OVERDUE</span>` : ''}
@@ -583,6 +669,7 @@ export function renderSearchCardHolders() {
         return `
           <div class="fade-in space-y-5">
             ${renderSelfieReviewBanner(user)}
+            ${renderClientReferralWidget(user)}
             ${
               !user.upiId
                 ? `<div class="p-4 rounded-2xl bg-red-50 border border-red-200 flex flex-wrap items-center justify-between gap-3">
@@ -753,7 +840,7 @@ export function renderSearchCardHolders() {
                               <div>
                                 <div class="flex flex-wrap items-center gap-2">
                                   <span class="font-bold text-zinc-900 tabular-nums">${b.clothCount} Cloth${b.clothCount > 1 ? 'es' : ''} — You Earn ₹${fmtInr(netEarn)}</span>
-                                  ${b.freeClothes > 0 ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#fdf2ee] text-[#be4016] border border-[#f5d5c8]">🎁 1st Booking (${b.freeClothes} free)</span>` : ''}
+                                  ${b.isFreeDayReward ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">🏆 Free 1-Day Winner Order</span>` : b.freeClothes > 0 ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#fdf2ee] text-[#be4016] border border-[#f5d5c8]">🎁 1st Booking (${b.freeClothes} free)</span>` : ''}
                                   ${chFeeSum > 0 ? `<span class="text-[11px] text-zinc-500 tabular-nums">(Gross ₹${fmtInr(b.grossCardHolderEarning !== undefined ? b.grossCardHolderEarning : (b.clothCount - (b.freeClothes || 0)) * 8)} − Fee/GST ₹${fmtInr(chFeeSum)})</span>` : ''}
                                   <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold border ${meta.bg} ${meta.border} ${meta.text}">${meta.label}</span>
                                   ${b.isOverdue ? `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800">OVERDUE</span>` : ''}

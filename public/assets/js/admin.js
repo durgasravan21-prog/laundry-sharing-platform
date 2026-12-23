@@ -12,7 +12,7 @@ import {
   renderSkeletonCards,
   openModal,
   getClientScheduleStatus,
-} from './core.js?v=20261222d';
+} from './core.js?v=20261223a';
 
 export       function renderAdminDashboard() {
         const pendingUsers = state.adminPendingUsers;
@@ -321,6 +321,26 @@ export       function renderAdminDashboard() {
                 </form>
               </div>
 
+              <!-- Referral Leaderboard On/Off Toggle -->
+              <div class="surface-card p-5 space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div class="flex items-center gap-2">
+                      <h3 class="text-base font-bold text-zinc-900">Referral Competition &amp; Client Leaderboard</h3>
+                      <span class="px-2.5 py-0.5 rounded-full text-xs font-bold border ${
+                        state.config.referralProgramActive !== false
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                          : 'bg-red-50 border-red-200 text-red-800'
+                      }">${state.config.referralProgramActive !== false ? `ON • ROUND #${Number(state.config.referralRound || 1)}` : 'OFF (HIDDEN)'}</span>
+                    </div>
+                    <p class="text-xs text-zinc-500 mt-0.5">Show or hide the referral sharing link, Home Page referral section, and separate client leaderboard.</p>
+                  </div>
+                  <button data-action="toggle-referral" class="px-4 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                    state.config.referralProgramActive !== false ? 'bg-red-700 hover:bg-red-800 text-white' : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                  }">${state.config.referralProgramActive !== false ? 'Turn Referral Board OFF' : 'Turn Referral Board ON'}</button>
+                </div>
+              </div>
+
               <!-- Gateway Fee & GST Protection (Zero Out-of-Pocket) -->
               <div class="surface-card p-5 space-y-3">
                 <div>
@@ -385,6 +405,121 @@ export       function renderAdminDashboard() {
               </div>
             </div>
           `;
+        } else if (state.adminTab === 'referrals') {
+          const refData = state.adminReferrals;
+          const refActive = refData ? refData.active !== false : state.config.referralProgramActive !== false;
+          const round = Number(refData?.round || state.config.referralRound || 1);
+          const rows = Array.isArray(refData?.leaderboard) ? refData.leaderboard : [];
+          const winners = Array.isArray(refData?.winners) ? refData.winners : [];
+          const creditHolders = Array.isArray(refData?.creditHolders) ? refData.creditHolders : [];
+          const topLeader = rows.find((r) => Number(r.qualifiedCount || 0) > 0) || null;
+
+          bodyHtml = !refData
+            ? renderSkeletonCards(2)
+            : `<div class="space-y-4">
+                <div class="surface-card p-5 space-y-3">
+                  <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div class="flex flex-wrap items-center gap-2">
+                        <h3 class="text-base font-bold text-zinc-900">Referral Competition &amp; Leaderboard Interface</h3>
+                        <span class="px-2.5 py-0.5 rounded-full text-xs font-bold border ${
+                          refActive ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-red-50 border-red-200 text-red-800'
+                        }">${refActive ? `ON (LIVE) • ROUND #${round}` : 'OFF (HIDDEN FROM CLIENTS)'}</span>
+                      </div>
+                      <p class="text-xs text-zinc-500 mt-0.5">
+                        Toggle ON/OFF to control visibility on Home Page, Client Dashboards, and <span class="font-mono">/leaderboard</span>. Points count on every referral's 1st paid booking.
+                      </p>
+                    </div>
+                    <button data-action="toggle-referral" class="px-4 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                      refActive ? 'bg-red-700 hover:bg-red-800 text-white' : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                    }">${refActive ? 'Turn Referral Interface OFF' : 'Turn Referral Interface ON'}</button>
+                  </div>
+
+                  <div class="pt-3 border-t border-[#e6e4df] flex flex-wrap items-center justify-between gap-3">
+                    <div class="text-xs text-zinc-600 tabular-nums">
+                      Round #${round} &bull; <strong>${Number(refData.totalQualifiedThisRound || 0)}</strong> qualified 1st booking(s) &bull; <strong>${rows.length}</strong> participant(s)
+                      ${topLeader ? ` &bull; Current Leader: <strong class="text-[#be4016]">${esc(topLeader.name)} (${topLeader.qualifiedCount} pts)</strong>` : ''}
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                      ${
+                        topLeader
+                          ? `<button data-action="admin-award-winner" data-winner-user-id="${esc(topLeader.userId)}" class="btn-primary px-3.5 py-2 text-xs cursor-pointer">🏆 Award Free 1-Day Laundry to #1 (${esc(topLeader.name)}) &amp; Next Round</button>`
+                          : `<button disabled class="btn-primary px-3.5 py-2 text-xs opacity-50 cursor-not-allowed">No Qualified Leader Yet</button>`
+                      }
+                      <button data-action="admin-reset-referral-round" class="btn-secondary px-3.5 py-2 text-xs cursor-pointer">Reset &amp; Start Next Round</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="surface-card overflow-hidden">
+                  <div class="px-5 py-3.5 border-b border-[#e6e4df] bg-[#f9f8f6] flex items-center justify-between">
+                    <h4 class="text-sm font-bold text-zinc-900">Round #${round} Standings</h4>
+                    <span class="text-xs text-zinc-500 tabular-nums">${rows.length} client(s)</span>
+                  </div>
+                  ${
+                    rows.length === 0
+                      ? `<div class="p-8 text-center text-sm text-zinc-500">No referral activity recorded in Round #${round} yet.</div>`
+                      : `<div class="divide-y divide-zinc-100">
+                          ${rows
+                            .map(
+                              (r) => `
+                              <div class="p-4 flex flex-wrap items-center justify-between gap-3">
+                                <div>
+                                  <div class="flex flex-wrap items-center gap-2">
+                                    <span class="font-extrabold text-sm text-zinc-900 tabular-nums">#${r.rank}</span>
+                                    <span class="font-bold text-sm text-zinc-900">${esc(r.name)}</span>
+                                    <span class="px-2 py-0.5 rounded bg-zinc-100 border border-zinc-200 text-zinc-800 text-[11px] font-mono">Reg: ${esc(r.registrationNumber || 'N/A')}</span>
+                                    <span class="px-2 py-0.5 rounded bg-[#fdf2ee] text-[#be4016] text-[11px] font-bold tabular-nums">${r.qualifiedCount} qualified • ${r.pendingCount} pending</span>
+                                  </div>
+                                  <div class="text-xs text-zinc-500 mt-0.5">${esc(r.email)} &bull; ${esc(r.hostel)} &bull; Code: <span class="font-mono">${esc(r.referralCode || 'N/A')}</span></div>
+                                </div>
+                                <button data-action="admin-award-winner" data-winner-user-id="${esc(r.userId)}" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">
+                                  Award Free 1-Day &amp; End Round
+                                </button>
+                              </div>
+                            `
+                            )
+                            .join('')}
+                        </div>`
+                  }
+                </div>
+
+                ${
+                  creditHolders.length > 0
+                    ? `<div class="surface-card p-5 space-y-2.5">
+                        <h4 class="text-sm font-bold text-zinc-900">Students With Unredeemed Free 1-Day Laundry Passes (${creditHolders.length})</h4>
+                        <div class="space-y-2">
+                          ${creditHolders
+                            .map(
+                              (c) => `<div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <div><strong>${esc(c.name)}</strong> (<span class="font-mono">${esc(c.registrationNumber || 'N/A')}</span> • ${esc(c.hostel)} • ${esc(c.email)})</div>
+                                <span class="px-2.5 py-0.5 rounded-full bg-white border border-emerald-300 font-bold text-emerald-800">${c.freeLaundryDayCredits} pass(es) active</span>
+                              </div>`
+                            )
+                            .join('')}
+                        </div>
+                      </div>`
+                    : ''
+                }
+
+                ${
+                  winners.length > 0
+                    ? `<div class="surface-card p-5 space-y-2.5">
+                        <h4 class="text-sm font-bold text-zinc-900">Past Weekly Winners (${winners.length})</h4>
+                        <div class="space-y-2">
+                          ${winners
+                            .map(
+                              (w) => `<div class="p-3 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <div>🏆 <strong>Round #${w.round}: ${esc(w.userName)}</strong> (<span class="font-mono">${esc(w.registrationNumber || 'N/A')}</span> • ${esc(w.hostel)})</div>
+                                <div class="text-zinc-500 tabular-nums">${w.qualifiedCount} referral(s) &bull; ${new Date(w.awardedAt).toLocaleDateString()}</div>
+                              </div>`
+                            )
+                            .join('')}
+                        </div>
+                      </div>`
+                    : ''
+                }
+              </div>`;
         } else if (state.adminTab === 'tickets') {
           bodyHtml =
             state.adminTickets.length === 0
@@ -540,6 +675,11 @@ export       function renderAdminDashboard() {
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 ${schedBadge}
+                <button data-action="toggle-referral" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                  state.config.referralProgramActive !== false
+                    ? 'bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+                    : 'bg-zinc-100 border border-zinc-300 text-zinc-700 hover:bg-zinc-200'
+                }">${state.config.referralProgramActive !== false ? 'Referral Board: ON' : 'Referral Board: OFF'}</button>
                 <button data-action="toggle-service" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
                   state.config.serviceActive !== false
                     ? 'bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100'
@@ -571,6 +711,7 @@ export       function renderAdminDashboard() {
             <div class="flex flex-wrap gap-2">
               ${tabBtn('pending', `Approvals (${pendingUsers.length})`)}
               ${tabBtn('payouts', `UPI Payouts (${pendingPayoutCount})`)}
+              ${tabBtn('referrals', `🏆 Referral Board (${state.adminReferrals?.leaderboard?.length ?? 0})`)}
               ${tabBtn('tickets', `Tickets (${openTicketsCount})`)}
               ${tabBtn('feedbacks', `Feedbacks (${state.adminFeedbacks.length})`)}
               ${tabBtn('bookings', `All Bookings (${state.adminBookings.length})`)}

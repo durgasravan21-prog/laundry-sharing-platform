@@ -13,7 +13,8 @@ import {
   renderSelfieCaptureWidget,
   defaultViewForUser,
   getClientScheduleStatus,
-} from './core.js?v=20261222d';
+  getReferralShareUrl,
+} from './core.js?v=20261223a';
 
       function openWelcomeOfferModal() {
         const user = state.user;
@@ -96,9 +97,25 @@ export       function renderHome() {
             </div>`
           : '';
 
+        const homeRefCode = String(state.registerForm?.referralCode || '').trim();
+        const refBoardActive = state.config.referralProgramActive !== false;
+        const lbData = state.referralLeaderboard || {};
+        const topLeaders = Array.isArray(lbData.leaderboard) ? lbData.leaderboard.slice(0, 3) : [];
+        const currentRound = Number(lbData.round || state.config.referralRound || 1);
+        const homeRefNotice = homeRefCode
+          ? `<div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-3 text-emerald-950">
+              <div class="text-xs sm:text-sm leading-relaxed">
+                <strong>🎁 Invited via Referral Code <span class="font-mono px-1.5 py-0.5 rounded bg-white border border-emerald-300">${esc(homeRefCode)}</span>!</strong>
+                <span class="block text-xs text-emerald-800 mt-0.5">Register and place your 1st booking (get 1st cloth FREE on 2+ clothes!) so your friend earns +1 point on the weekly leaderboard.</span>
+              </div>
+              <button data-nav="register" class="btn-primary px-4 py-2 text-xs shrink-0 cursor-pointer">Register with Referral →</button>
+            </div>`
+          : '';
+
         return `
           <div class="fade-in space-y-12">
             ${homeScheduleNotice}
+            ${homeRefNotice}
             <!-- Hero Section -->
             <section class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center pt-2">
               <div class="lg:col-span-7 space-y-5">
@@ -348,6 +365,76 @@ export       function renderHome() {
                 <div class="text-lg font-extrabold text-zinc-900 mt-0.5">3d + max 2×2d</div>
               </div>
             </section>
+
+            ${
+              refBoardActive
+                ? `<!-- Weekly Referral Leaderboard Feature -->
+            <section class="surface-card p-6 md:p-7 bg-gradient-to-r from-[#fdf2ee] via-[#fffaf7] to-[#f4fbf6] border-[#f5d5c8] space-y-5">
+              <div class="flex flex-wrap items-start justify-between gap-4">
+                <div class="space-y-1.5 max-w-2xl">
+                  <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-[#f5d5c8] text-[#be4016] text-xs font-extrabold uppercase tracking-wide">
+                    <i data-lucide="trophy" class="w-3.5 h-3.5"></i>
+                    <span>Weekly Referral Competition &bull; Round #${currentRound}</span>
+                  </div>
+                  <h2 class="text-2xl font-extrabold text-zinc-900">Refer Friends &amp; Win 1 Day FREE Laundry Every Week!</h2>
+                  <p class="text-xs sm:text-sm text-zinc-600 leading-relaxed">
+                    Share your personal LaundryShare referral link with hostel peers. Whenever a referred friend registers <strong>and completes their first paid booking</strong>, you earn <strong>+1 point</strong> on the live client leaderboard. The <strong>#1 leader at the end of the week</strong> is awarded a <strong>1-Day FREE Laundry pass</strong> by Admin, and then the next round starts!
+                  </p>
+                </div>
+                <div class="flex flex-wrap gap-2 shrink-0">
+                  <button data-nav="leaderboard" class="btn-primary px-4 py-2.5 text-xs sm:text-sm cursor-pointer">Open Live Leaderboard →</button>
+                  <button data-nav="${state.user ? 'leaderboard' : 'register'}" class="btn-secondary px-4 py-2.5 text-xs sm:text-sm cursor-pointer">${state.user ? 'Get My Sharing Link' : 'Join & Get Sharing Link'}</button>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div class="p-4 rounded-xl bg-white border border-[#e6e4df] space-y-1">
+                  <div class="text-xs font-extrabold text-[#be4016]">1. Share Your Personal Link</div>
+                  <p class="text-xs text-zinc-600 leading-relaxed">Every registered student gets a unique sharing link (<span class="font-mono">?ref=CODE</span>) right on their dashboard &amp; leaderboard.</p>
+                </div>
+                <div class="p-4 rounded-xl bg-white border border-[#e6e4df] space-y-1">
+                  <div class="text-xs font-extrabold text-[#be4016]">2. Friend's 1st Booking Counts</div>
+                  <p class="text-xs text-zinc-600 leading-relaxed">Points are credited automatically on every referred friend's <strong>first paid booking</strong> (plus they get 1st cloth FREE on 2+ clothes).</p>
+                </div>
+                <div class="p-4 rounded-xl bg-white border border-[#e6e4df] space-y-1">
+                  <div class="text-xs font-extrabold text-[#be4016]">3. #1 Wins 1 Day Free Clothes</div>
+                  <p class="text-xs text-zinc-600 leading-relaxed">Admin awards the <strong>Free 1-Day Laundry</strong> pass to the weekly #1 leader, then resets the board for the next competition!</p>
+                </div>
+              </div>
+
+              ${
+                topLeaders.length > 0
+                  ? `<div class="p-4 rounded-xl bg-white border border-[#e6e4df] space-y-2.5">
+                      <div class="flex items-center justify-between text-xs">
+                        <span class="font-bold text-zinc-900">Top Leaders — Round #${currentRound}</span>
+                        <button data-nav="leaderboard" class="text-[#d94e1f] font-semibold hover:underline cursor-pointer">Full Leaderboard →</button>
+                      </div>
+                      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        ${topLeaders
+                          .map((r) => {
+                            const medal = r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : '🥉';
+                            return `<div class="p-3 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] flex items-center justify-between gap-2">
+                              <div class="min-w-0">
+                                <div class="text-xs font-bold text-zinc-900 truncate">${medal} #${r.rank} ${esc(r.name)}</div>
+                                <div class="text-[11px] text-zinc-500">${esc(r.hostel)}</div>
+                              </div>
+                              <div class="text-right shrink-0 tabular-nums">
+                                <div class="text-sm font-extrabold text-[#be4016]">${r.qualifiedCount}</div>
+                                <div class="text-[10px] text-zinc-500">1st bookings</div>
+                              </div>
+                            </div>`;
+                          })
+                          .join('')}
+                      </div>
+                    </div>`
+                  : `<div class="p-3.5 rounded-xl bg-white/80 border border-[#e6e4df] text-xs text-zinc-600 flex flex-wrap items-center justify-between gap-2">
+                      <span>Round #${currentRound} is open! Be the first student to refer a friend and take the #1 spot.</span>
+                      <button data-nav="leaderboard" class="text-[#d94e1f] font-bold hover:underline cursor-pointer">View Leaderboard →</button>
+                    </div>`
+              }
+            </section>`
+                : ''
+            }
           </div>
         `;
       }
@@ -539,6 +626,16 @@ export       function renderRegister() {
               }
 
               ${renderSelfieCaptureWidget({ target: 'register', photo: f.idCardPhoto })}
+
+              <div>
+                <label class="block text-xs font-semibold text-zinc-700 mb-1">Referral Code (Optional — from a friend's sharing link)</label>
+                <input name="referralCode" value="${esc(f.referralCode || '')}" placeholder="e.g. LS7A9K2M (optional)" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm font-mono uppercase"/>
+                ${
+                  f.referralCode
+                    ? `<p class="text-[11px] text-emerald-700 font-semibold mt-1">Referral code applied! Place your 1st booking after registering to credit your friend on the leaderboard.</p>`
+                    : ''
+                }
+              </div>
 
               <button type="submit" class="btn-primary w-full py-2.5 text-sm cursor-pointer">Submit Registration</button>
             </form>
@@ -863,6 +960,206 @@ export function openForgotPasswordModal() {
         `;
       }
 
+      function renderLeaderboardPage() {
+        const user = state.user;
+        const data = state.referralLeaderboard || {};
+        const active = data.active !== undefined ? Boolean(data.active) : state.config.referralProgramActive !== false;
+        const round = Number(data.round || state.config.referralRound || 1);
+        const rows = Array.isArray(data.leaderboard) ? data.leaderboard : [];
+        const winners = Array.isArray(data.winners) ? data.winners : [];
+        const me = data.me || state.myReferralStats || null;
+        const myCode = me?.referralCode || user?.referralCode || '';
+        const myLink = getReferralShareUrl(myCode);
+        const freeCredits = Number(me?.freeLaundryDayCredits ?? user?.freeLaundryDayCredits ?? 0);
+        const backTarget = user ? defaultViewForUser(user) : 'home';
+
+        if (!active && !user?.isAdmin) {
+          return `
+            <div class="max-w-2xl mx-auto mt-6 space-y-6 fade-in">
+              <div class="surface-card p-8 text-center space-y-4">
+                <div class="w-12 h-12 rounded-2xl bg-zinc-100 border border-zinc-200 text-zinc-700 flex items-center justify-center mx-auto">
+                  <i data-lucide="trophy" class="w-6 h-6"></i>
+                </div>
+                <div class="inline-flex items-center px-3 py-1 rounded-full bg-zinc-100 border border-zinc-200 text-zinc-700 text-xs font-bold">
+                  Referral Competition Paused
+                </div>
+                <h1 class="text-2xl font-extrabold text-zinc-900">Weekly Referral Leaderboard Is Currently Off</h1>
+                <p class="text-sm text-zinc-500">Admin has temporarily paused the referral competition interface. Any already-earned Free 1-Day Laundry passes remain safely in your account.</p>
+                <div class="flex flex-wrap justify-center gap-2 pt-2">
+                  ${freeCredits > 0 && user ? `<button data-nav="search" class="btn-primary px-4 py-2.5 text-xs cursor-pointer">Use My Free 1-Day Laundry Pass (${freeCredits})</button>` : ''}
+                  <button data-nav="${backTarget}" class="btn-secondary px-4 py-2.5 text-xs cursor-pointer">${user ? 'Back to Dashboard' : 'Back to Home'}</button>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        return `
+          <div class="max-w-4xl mx-auto space-y-6 fade-in">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#fdf2ee] border border-[#f5d5c8] text-[#be4016] text-xs font-extrabold mb-2">
+                  <i data-lucide="trophy" class="w-3.5 h-3.5"></i>
+                  <span>Client Referral Leaderboard &bull; Round #${round} ${active ? '• LIVE' : '• PAUSED BY ADMIN'}</span>
+                </div>
+                <h1 class="text-2xl sm:text-3xl font-extrabold text-zinc-900">Weekly Free 1-Day Laundry Competition</h1>
+                <p class="text-xs sm:text-sm text-zinc-500 mt-1">
+                  Share your link &bull; Every friend who signs up and completes their <strong>1st paid booking</strong> gives you <strong>+1 point</strong> &bull; <strong>#1 Leader wins 1 Day FREE Laundry</strong> (awarded by Admin), then the next round starts!
+                </p>
+              </div>
+              <button data-nav="${backTarget}" class="btn-secondary px-3.5 py-2 text-xs cursor-pointer">← ${user ? 'Back to Dashboard' : 'Back to Home'}</button>
+            </div>
+
+            ${
+              freeCredits > 0 && user
+                ? `<div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div class="text-xs font-extrabold uppercase tracking-wide text-emerald-800">🏆 Weekly Winner Reward Active</div>
+                      <div class="text-sm font-bold text-zinc-900 mt-0.5">You have <strong>${freeCredits} Free 1-Day Laundry Pass${freeCredits > 1 ? 'es' : ''}</strong> (₹0 for 1–9 clothes on any Card Holder slot in ${esc(user.hostel)}).</div>
+                    </div>
+                    <button data-nav="search" class="btn-primary px-4 py-2 text-xs cursor-pointer">Claim Free Day Now →</button>
+                  </div>`
+                : ''
+            }
+
+            <!-- Personal Referral Sharing Card -->
+            <div class="surface-card p-5 sm:p-6 bg-gradient-to-r from-[#fdf2ee] via-[#fffaf7] to-[#f4fbf6] border-[#f5d5c8] space-y-4">
+              ${
+                user && !user.isAdmin
+                  ? `<div class="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h2 class="text-base font-extrabold text-zinc-900">Your Personal Referral Sharing Link</h2>
+                        <p class="text-xs text-zinc-600 mt-0.5">Send this link to hostel friends. They get 1st cloth FREE on their first booking, and you climb the leaderboard when their first booking completes!</p>
+                      </div>
+                      <div class="flex flex-wrap gap-2 text-xs tabular-nums">
+                        <span class="px-2.5 py-1 rounded-lg bg-white border border-[#e6e4df] font-bold text-zinc-900">Rank: ${me?.rank ? `#${me.rank}` : 'Unranked'}</span>
+                        <span class="px-2.5 py-1 rounded-lg bg-white border border-[#f5d5c8] font-bold text-[#be4016]">${me?.qualifiedCount ?? 0} Qualified</span>
+                        <span class="px-2.5 py-1 rounded-lg bg-white border border-[#e6e4df] font-semibold text-zinc-700">${me?.pendingCount ?? 0} Pending 1st Booking</span>
+                      </div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <input type="text" readonly value="${esc(myLink || 'Generating link...')}" class="flex-1 min-w-[220px] px-3.5 py-2.5 rounded-xl border border-[#e6e4df] bg-white text-xs font-mono text-zinc-800 select-all"/>
+                      <button type="button" data-action="copy-referral-link" data-ref-code="${esc(myCode)}" class="btn-primary px-4 py-2.5 text-xs cursor-pointer">Copy Sharing Link</button>
+                      <button type="button" data-action="share-referral-whatsapp" data-ref-code="${esc(myCode)}" class="px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer">Share on WhatsApp</button>
+                    </div>
+                    ${
+                      (me?.pendingReferrals?.length || me?.qualifiedReferrals?.length)
+                        ? `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 text-xs">
+                            <div class="p-3 rounded-xl bg-white border border-[#e6e4df]">
+                              <div class="font-bold text-emerald-800 mb-1">Qualified Referrals (1st Booking Done: ${me.qualifiedReferrals?.length || 0})</div>
+                              ${
+                                me.qualifiedReferrals?.length
+                                  ? me.qualifiedReferrals.slice(0, 5).map((r) => `<div class="text-zinc-600">• ${esc(r.name)} (${esc(r.hostel)})</div>`).join('')
+                                  : '<div class="text-zinc-400">None yet — share your link to start!</div>'
+                              }
+                            </div>
+                            <div class="p-3 rounded-xl bg-white border border-[#e6e4df]">
+                              <div class="font-bold text-amber-800 mb-1">Joined, Awaiting 1st Booking (${me.pendingReferrals?.length || 0})</div>
+                              ${
+                                me.pendingReferrals?.length
+                                  ? me.pendingReferrals.slice(0, 5).map((r) => `<div class="text-zinc-600">• ${esc(r.name)} (${esc(r.hostel)})</div>`).join('')
+                                  : '<div class="text-zinc-400">No pending signups.</div>'
+                              }
+                            </div>
+                          </div>`
+                        : ''
+                    }`
+                  : `<div class="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h2 class="text-base font-extrabold text-zinc-900">Get Your Personal Sharing Link</h2>
+                        <p class="text-xs text-zinc-600 mt-0.5">${user?.isAdmin ? 'Admin accounts manage and award the competition from the Admin Control Center.' : 'Sign in or register as a student to get your personal referral link and compete for 1 Day FREE Laundry every week!'}</p>
+                      </div>
+                      <div class="flex flex-wrap gap-2">
+                        ${
+                          user?.isAdmin
+                            ? `<button data-nav="admin" class="btn-primary px-4 py-2 text-xs cursor-pointer">Open Admin Referral Controls</button>`
+                            : `<button data-nav="register" class="btn-primary px-4 py-2 text-xs cursor-pointer">Register Free</button>
+                               <button data-nav="login" class="btn-secondary px-4 py-2 text-xs cursor-pointer">Sign In</button>`
+                        }
+                      </div>
+                    </div>`
+              }
+            </div>
+
+            <!-- Live Standings -->
+            <div class="surface-card overflow-hidden">
+              <div class="px-5 py-4 border-b border-[#e6e4df] flex flex-wrap items-center justify-between gap-2 bg-[#f9f8f6]">
+                <div>
+                  <h2 class="text-base font-extrabold text-zinc-900">Live Standings — Round #${round}</h2>
+                  <p class="text-xs text-zinc-500">Ranked by verified referrals who completed their first paid booking (ties broken by earliest completion).</p>
+                </div>
+                <span class="px-2.5 py-1 rounded-full bg-white border border-[#e6e4df] text-xs font-bold text-zinc-800 tabular-nums">
+                  ${Number(data.totalQualifiedThisRound || 0)} qualified booking(s) this round
+                </span>
+              </div>
+
+              ${
+                rows.length === 0
+                  ? `<div class="p-10 text-center space-y-2">
+                      <div class="font-bold text-zinc-900">No Referrals Yet in Round #${round}</div>
+                      <p class="text-xs text-zinc-500 max-w-md mx-auto">Be the first student to refer a friend! Once they register with your link and complete their first booking, you'll take the #1 spot.</p>
+                    </div>`
+                  : `<div class="divide-y divide-zinc-100">
+                      ${rows
+                        .map((r) => {
+                          const medal = r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : `#${r.rank}`;
+                          return `
+                            <div class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 ${r.isYou ? 'bg-[#fdf2ee]/70' : ''}">
+                              <div class="flex items-center gap-3 min-w-0">
+                                <div class="w-9 h-9 rounded-xl ${r.rank === 1 ? 'bg-amber-50 border border-amber-300 text-amber-800' : 'bg-[#f9f8f6] border border-[#e6e4df] text-zinc-800'} flex items-center justify-center font-extrabold text-sm shrink-0 tabular-nums">
+                                  ${medal}
+                                </div>
+                                <div class="min-w-0">
+                                  <div class="flex flex-wrap items-center gap-1.5">
+                                    <span class="font-bold text-sm text-zinc-900 truncate">${esc(r.name)}</span>
+                                    ${r.isYou ? `<span class="px-2 py-0.5 rounded-full bg-[#d94e1f] text-white text-[10px] font-bold">YOU</span>` : ''}
+                                    ${r.rank === 1 && r.qualifiedCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">CURRENT LEADER</span>` : ''}
+                                  </div>
+                                  <div class="text-xs text-zinc-500">${esc(r.hostel)} &bull; ${r.isCardHolder ? 'Card Holder' : 'Requester'}${r.freeLaundryWinsCount > 0 ? ` &bull; ${r.freeLaundryWinsCount}× past winner` : ''}</div>
+                                </div>
+                              </div>
+                              <div class="flex items-center gap-4 text-right tabular-nums">
+                                <div>
+                                  <div class="text-lg font-extrabold text-[#be4016] leading-none">${r.qualifiedCount}</div>
+                                  <div class="text-[10px] text-zinc-500 mt-0.5">1st Bookings</div>
+                                </div>
+                                <div class="pl-3 border-l border-[#e6e4df]">
+                                  <div class="text-sm font-bold text-zinc-700 leading-none">${r.pendingCount}</div>
+                                  <div class="text-[10px] text-zinc-400 mt-0.5">Pending</div>
+                                </div>
+                              </div>
+                            </div>
+                          `;
+                        })
+                        .join('')}
+                    </div>`
+              }
+            </div>
+
+            ${
+              winners.length > 0
+                ? `<div class="surface-card p-5 space-y-3">
+                    <h3 class="text-sm font-extrabold text-zinc-900">Past Weekly Winners (1-Day Free Laundry Awarded)</h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      ${winners
+                        .map(
+                          (w) => `<div class="p-3 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] flex items-center justify-between gap-2 text-xs">
+                            <div>
+                              <div class="font-bold text-zinc-900">🏆 Round #${w.round}: ${esc(w.name)}${w.isYou ? ' (You)' : ''}</div>
+                              <div class="text-zinc-500">${esc(w.hostel)} &bull; ${new Date(w.awardedAt).toLocaleDateString()}</div>
+                            </div>
+                            <span class="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold tabular-nums">${w.qualifiedCount} refs</span>
+                          </div>`
+                        )
+                        .join('')}
+                    </div>
+                  </div>`
+                : ''
+            }
+          </div>
+        `;
+      }
+
 
 export {
   openWelcomeOfferModal,
@@ -871,4 +1168,5 @@ export {
   renderRefundsPage,
   renderPrivacyPage,
   renderNotFoundPage,
+  renderLeaderboardPage,
 };

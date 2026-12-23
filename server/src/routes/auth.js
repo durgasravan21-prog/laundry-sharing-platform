@@ -20,7 +20,7 @@ import {
 import { db } from '../db/store.js';
 import { requireAuth, sanitizeUser, signAuthToken, verifyFirebaseIdToken } from '../middleware/auth.js';
 import { isCashfreeConfigured } from '../services/cashfree.js';
-import { cacheDel, cacheGet, cacheGetOrSet, cacheSet, cacheTtl } from '../services/cache.js';
+import { cacheDel, cacheGet, cacheGetOrSet, cacheInvalidatePrefix, cacheSet, cacheTtl } from '../services/cache.js';
 import { enqueueJob } from '../services/jobQueue.js';
 import { sendOnboardingEmail, sendOtpEmail } from '../services/notify.js';
 
@@ -31,12 +31,13 @@ const OTP_TTL_SECONDS = 600;
 const OTP_MAX_ATTEMPTS = 5;
 
 async function buildAuthUserPayload(user) {
+  const ensured = user?.referralCode ? user : await db.ensureUserReferralCode(user);
   const [feedback, hasBooking] = await Promise.all([
-    db.findFeedbackByUserId(user._id),
-    db.hasActivePaidBookingForRequester(user._id),
+    db.findFeedbackByUserId(ensured._id),
+    db.hasActivePaidBookingForRequester(ensured._id),
   ]);
   return {
-    ...sanitizeUser(user, { includeMobile: true, includeUpi: true, includeSensitiveProfile: true }),
+    ...sanitizeUser(ensured, { includeMobile: true, includeUpi: true, includeSensitiveProfile: true }),
     hasSubmittedFeedback: Boolean(feedback),
     isFirstBookingEligible: !hasBooking,
   };
@@ -64,6 +65,9 @@ router.get('/config', async (_req, res) => {
       cashfreeMode: env.cashfreeEnv,
       cashfreeConfigured: isCashfreeConfigured(),
       cashfreeSplitEnabled: env.cashfreeEnableSplit,
+      referralProgramActive: settings.referralProgramActive !== false,
+      referralRound: Math.max(1, Number(settings.referralRound || 1)),
+      referralRoundStartedAt: settings.referralRoundStartedAt || null,
       firebase: env.firebaseProjectId
         ? {
             projectId: env.firebaseProjectId,
@@ -100,6 +104,7 @@ router.post('/register', async (req, res) => {
       idCardPhoto,
       selfiePhoto,
       firebaseIdToken,
+      referralCode,
     } = req.body || {};
 
     const verificationPhoto = selfiePhoto || idCardPhoto;
@@ -186,7 +191,28 @@ router.post('/register', async (req, res) => {
       return res.status(409).json({ error: conflict.message, field: conflict.field });
     }
 
-    const passwordHash = await bcrypt.hash(String(password), 10);
+    let referredBy = '';
+    let referredByCode = '';
+    const cleanRefCode = String(referralCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (cleanRefCode && !isAdmin) {
+      const referrer = await db.findUserByReferralCode(cleanRefCode);
+      if (
+        referrer &&
+        !referrer.isBanned &&
+        !referrer.isAdmin &&
+        getCanonicalEmail(referrer.email) !== getCanonicalEmail(cleanEmail) &&
+        normalizeMobileNumber(referrer.mobileNumber) !== cleanMobile &&
+        normalizeRegistrationNumber(referrer.registrationNumber) !== cleanReg
+      ) {
+        referredBy = String(referrer._id);
+        referredByCode = String(referrer.referralCode || cleanRefCode);
+      }
+    }
+
+    const [passwordHash, myReferralCode] = await Promise.all([
+      bcrypt.hash(String(password), 10),
+      db.generateUniqueReferralCode(),
+    ]);
 
     // Provisional instant access so students can explore & order immediately while queued for Admin selfie review
     const user = await db.createUser({
@@ -215,7 +241,17 @@ router.post('/register', async (req, res) => {
       selfClothesLockedDate: '',
       reportCount: 0,
       idCardPhoto: String(verificationPhoto || ''),
+      referralCode: myReferralCode,
+      referredBy,
+      referredByCode,
+      referralQualified: false,
+      freeLaundryDayCredits: 0,
+      freeLaundryWinsCount: 0,
     });
+
+    if (referredBy) {
+      await cacheInvalidatePrefix('referrals:');
+    }
 
     if (!isAdmin) {
       enqueueJob('onboarding-email', () =>

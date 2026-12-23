@@ -19,10 +19,11 @@ import {
 import { sendAdminPaymentEmail, sendBookingConfirmationEmails } from '../services/notify.js';
 import { enqueueJob } from '../services/jobQueue.js';
 import { formatBookingForViewer, getCardHolderSlotStats } from '../services/slots.js';
+import { creditReferralIfFirstBooking } from './referrals.js';
 
 const router = express.Router();
 
-async function validateBookingEligibility(requester, cardHolderId, clothCount) {
+export async function validateBookingEligibility(requester, cardHolderId, clothCount) {
   if (!requester.isVerified && !requester.isAdmin) {
     return { status: 403, error: 'Your student account is awaiting admin verification.' };
   }
@@ -303,6 +304,11 @@ async function finalizePaidCashfreeOrder({ cleanOrderId, paymentOrder, requester
       payoutPaidAt: splitActive ? new Date().toISOString() : null,
     });
     await db.updatePaymentOrderByOrderId(cleanOrderId, { status: 'PAID' });
+    await creditReferralIfFirstBooking({
+      requesterUser,
+      booking,
+      settings: check.settings,
+    });
   } catch (createErr) {
     if (createErr?.code === 11000 || createErr?.status === 409) {
       const dup = await db.findBookingByOrderId(cleanOrderId);

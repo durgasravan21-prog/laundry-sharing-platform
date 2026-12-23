@@ -1,10 +1,12 @@
 import express from 'express';
 import {
+  calculateOrderPricing,
   getServiceScheduleStatus,
   getTodayIST,
   getWeekdayIST,
   isValidImageDataUrl,
   isValidUpiId,
+  roundMoney,
 } from '../config/env.js';
 import { db } from '../db/store.js';
 import { requireAuth, requirePasswordSet, requireServiceActive } from '../middleware/auth.js';
@@ -21,6 +23,8 @@ import {
 } from '../services/notify.js';
 import { formatBookingForViewer, formatBookingsForViewer, getCardHolderSlotStats } from '../services/slots.js';
 import { enqueueJob } from '../services/jobQueue.js';
+import { validateBookingEligibility } from './payment.js';
+import { creditReferralIfFirstBooking } from './referrals.js';
 
 const router = express.Router();
 
@@ -160,6 +164,7 @@ router.post('/', requireAuth, requirePasswordSet, requireServiceActive, async (r
       paymentId: paidPayment?.cf_payment_id ? String(paidPayment.cf_payment_id) : '',
     });
     await db.updatePaymentOrderByOrderId(cleanOrderId, { status: 'PAID' });
+    await creditReferralIfFirstBooking({ requesterUser: req.user, booking });
 
     enqueueJob('admin-payment-email', () =>
       sendAdminPaymentEmail({
@@ -187,6 +192,99 @@ router.post('/', requireAuth, requirePasswordSet, requireServiceActive, async (r
     return res.status(201).json({ booking: await formatBookingForViewer(booking, req.user) });
   } catch (err) {
     return res.status(err.status || 500).json({ error: err.status ? err.message : 'Booking creation failed.' });
+  }
+});
+
+router.post('/redeem-free-day', requireAuth, requirePasswordSet, requireServiceActive, async (req, res) => {
+  try {
+    const { cardHolderId, clothCount } = req.body || {};
+    if (Number(req.user.freeLaundryDayCredits || 0) < 1) {
+      return res.status(400).json({ error: 'You do not have an active Free 1-Day Laundry pass.' });
+    }
+
+    const check = await validateBookingEligibility(req.user, cardHolderId, clothCount);
+    if (!check.ok) {
+      return res.status(check.status).json({ error: check.error });
+    }
+
+    const consumedUser = await db.tryConsumeFreeLaundryDayCredit(req.user._id);
+    if (!consumedUser) {
+      return res.status(409).json({ error: 'Free 1-Day Laundry pass was already used.' });
+    }
+
+    const pricing = calculateOrderPricing(check.count, {
+      ...check.settings,
+      freeClothes: 0,
+      firstBookingOffer: false,
+    });
+    const orderId = `free_${String(check.holder._id).slice(-6)}_${Date.now()}`;
+
+    let booking;
+    try {
+      booking = await db.createBooking({
+        requesterId: String(req.user._id),
+        cardHolderId: String(check.holder._id),
+        hostel: req.user.hostel,
+        clothCount: check.count,
+        freeClothes: check.count,
+        discountAmount: roundMoney(check.count * 10),
+        baseAmount: 0,
+        customerFee: 0,
+        customerGst: 0,
+        totalAmount: 0,
+        grossCardHolderEarning: pricing.grossCardHolderEarning,
+        cardHolderFee: pricing.cardHolderOrderFee,
+        cardHolderGst: pricing.cardHolderGstAmount,
+        cardHolderEarning: pricing.cardHolderEarning,
+        platformFee: 0,
+        status: 'accepted',
+        bookingDateIST: getTodayIST(),
+        paymentOrderId: orderId,
+        paymentStatus: 'PAID',
+        paymentId: 'FREE_DAY_REWARD',
+        payoutStatus: 'PENDING',
+        isFreeDayReward: true,
+      });
+    } catch (createErr) {
+      await db.refundFreeLaundryDayCredit(req.user._id);
+      throw createErr;
+    }
+
+    await creditReferralIfFirstBooking({
+      requesterUser: req.user,
+      booking,
+      settings: check.settings,
+    });
+
+    enqueueJob('admin-payment-email', () =>
+      sendAdminPaymentEmail({
+        orderId,
+        clothCount: booking.clothCount,
+        totalAmount: 0,
+        baseAmount: 0,
+        customerTotalFee: 0,
+        cardHolderEarning: booking.cardHolderEarning,
+        platformFee: 0,
+        hostel: booking.hostel,
+        requesterName: `${req.user.name} (Weekly Referral Winner Free Day)`,
+        cardHolderName: check.holder.name,
+      })
+    );
+
+    enqueueJob('booking-confirmation-emails', () =>
+      sendBookingConfirmationEmails({
+        booking,
+        requester: req.user,
+        cardHolder: check.holder,
+      })
+    );
+
+    return res.status(201).json({
+      booking: await formatBookingForViewer(booking, req.user),
+      freeLaundryDayCredits: Number(consumedUser.freeLaundryDayCredits || 0),
+    });
+  } catch (err) {
+    return res.status(err.status || 500).json({ error: err.status ? err.message : 'Could not redeem free laundry day.' });
   }
 });
 
@@ -350,7 +448,11 @@ router.patch('/:id/cancel', requireAuth, async (req, res) => {
     }
 
     let refundId = booking.refundId || '';
-    if (booking.paymentStatus === 'PAID' && isCashfreeConfigured() && booking.paymentOrderId) {
+    const isCashfreePaid =
+      booking.paymentStatus === 'PAID' &&
+      !booking.isFreeDayReward &&
+      Number(booking.totalAmount || 0) > 0;
+    if (isCashfreePaid && isCashfreeConfigured() && booking.paymentOrderId) {
       try {
         const cfRefund = await refundCashfreeOrder({
           orderId: booking.paymentOrderId,
@@ -373,6 +475,10 @@ router.patch('/:id/cancel', requireAuth, async (req, res) => {
       payoutStatus: booking.paymentStatus === 'PAID' ? 'REFUNDED' : booking.payoutStatus,
       refundId,
     });
+    if (booking.isFreeDayReward) {
+      await db.refundFreeLaundryDayCredit(booking.requesterId);
+    }
+    await db.cancelQualifiedReferralByBookingId(booking._id);
     enqueueJob('stage-email-cancelled', async () => {
       const [requester, holder] = await Promise.all([
         db.findUserById(booking.requesterId),

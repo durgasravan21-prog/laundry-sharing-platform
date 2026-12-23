@@ -65,6 +65,9 @@
           },
           cashfreeMode: 'sandbox',
           cashfreeConfigured: false,
+          referralProgramActive: true,
+          referralRound: 1,
+          referralRoundStartedAt: null,
           todayIST: '',
           todayWeekdayIST: VALID_DAYS[new Date().getDay()],
           firebase: null,
@@ -74,6 +77,10 @@
         activeView: 'home',
         homeSimClothes: 3,
         loading: true,
+        referralLeaderboard: null,
+        myReferralStats: null,
+        adminReferrals: null,
+        useFreeDayReward: true,
   loadingHolders: false,
   searchFilter: '',
   searchDayFilter: '',
@@ -126,6 +133,7 @@
           depositDays: [],
           idCardPhoto: '',
           firebaseIdToken: '',
+          referralCode: '',
         },
         selfieCam: {
           active: false,
@@ -213,6 +221,7 @@
             'roomNumber',
             'laundryCardNumber',
             'upiId',
+            'referralCode',
           ]) {
             const el = regForm.elements.namedItem(field);
             if (el && typeof el.value === 'string') {
@@ -299,9 +308,15 @@ export function loadCashfreeSdk() {
 
 export async function ensureChunk(name) {
   if (chunkCache.has(name)) return chunkCache.get(name);
-  const p = import(`./${name}.js?v=20261222d`);
+  const p = import(`./${name}.js?v=20261223a`);
   chunkCache.set(name, p);
   return p;
+}
+
+export function getReferralShareUrl(code) {
+  const clean = String(code || '').trim().toUpperCase();
+  if (!clean) return '';
+  return `${window.location.origin}/?ref=${encodeURIComponent(clean)}`;
 }
 
 function randomHexFrontend(bytes) {
@@ -663,6 +678,32 @@ export       async function loadConfig() {
         }
       }
 
+export       async function loadReferralLeaderboard() {
+        try {
+          const res = await api('/api/referrals/leaderboard');
+          state.referralLeaderboard = res;
+          if (typeof res.active === 'boolean') {
+            state.config.referralProgramActive = res.active;
+          }
+          if (res.round) {
+            state.config.referralRound = Number(res.round);
+          }
+          if (res.roundStartedAt !== undefined) {
+            state.config.referralRoundStartedAt = res.roundStartedAt;
+          }
+          if (res.me && state.user) {
+            state.myReferralStats = res.me;
+          }
+        } catch {}
+      }
+
+export       async function loadAdminReferrals() {
+        if (!state.token || !state.user?.isAdmin) return;
+        try {
+          state.adminReferrals = await api('/api/admin/referrals');
+        } catch {}
+      }
+
       async function loadHolders() {
         state.loadingHolders = true;
         try {
@@ -702,10 +743,14 @@ export       async function loadConfig() {
         state.adminFeedbacks = dash.feedbacks || [];
         state.adminFeedbackMeta = dash.feedbackMeta || { total: 0, averageRating: 0 };
         state.adminMailStatus = dash.mailStatus || null;
+        if (dash.referrals) state.adminReferrals = dash.referrals;
         state.adminLedger = dash.ledger || { totalClothes: 0, platformFees: 0, holderPayouts: 0, pendingPayoutsAmount: 0, paidOutAmount: 0, gatewayFeesCollected: 0 };
         if (dash.settings) {
           state.config.serviceActive = dash.settings.serviceActive !== false;
           state.config.serviceMessage = dash.settings.serviceMessage || state.config.serviceMessage;
+          state.config.referralProgramActive = dash.settings.referralProgramActive !== false;
+          state.config.referralRound = Number(dash.settings.referralRound || state.config.referralRound || 1);
+          state.config.referralRoundStartedAt = dash.settings.referralRoundStartedAt || state.config.referralRoundStartedAt || null;
           if (Array.isArray(dash.settings.hostels) && dash.settings.hostels.length) {
             state.config.hostels = dash.settings.hostels;
           }
@@ -746,8 +791,10 @@ export       async function loadConfig() {
               tasks.push(loadHolders());
             } else if (targetView === 'admin' && cached.isAdmin) {
               tasks.push(loadAdminData());
+            } else if (targetView === 'leaderboard') {
+              tasks.push(loadReferralLeaderboard());
             } else if (targetView === 'requester' || targetView === 'cardHolder') {
-              tasks.push(loadBookings(), loadMyTickets());
+              tasks.push(loadBookings(), loadMyTickets(), loadReferralLeaderboard());
             }
             const [meRes] = await Promise.all(tasks);
             state.user = meRes.user;
@@ -764,8 +811,10 @@ export       async function loadConfig() {
                 await loadHolders();
               } else if (state.activeView === 'admin' && state.user.isAdmin) {
                 await loadAdminData();
+              } else if (state.activeView === 'leaderboard') {
+                await loadReferralLeaderboard();
               } else if (state.activeView === 'requester' || state.activeView === 'cardHolder') {
-                await Promise.all([loadBookings(), loadMyTickets()]);
+                await Promise.all([loadBookings(), loadMyTickets(), loadReferralLeaderboard()]);
               }
             }
           }
@@ -799,6 +848,7 @@ export       async function loadConfig() {
         '/dashboard': 'dashboard',
         '/admin': 'admin',
         '/search': 'search',
+        '/leaderboard': 'leaderboard',
         '/contact': 'contact',
         '/terms': 'terms',
         '/refunds': 'refunds',
@@ -815,6 +865,7 @@ export       async function loadConfig() {
         cardHolder: '/dashboard',
         admin: '/admin',
         search: '/search',
+        leaderboard: '/leaderboard',
         contact: '/contact',
         terms: '/terms',
         refunds: '/refunds',
@@ -879,9 +930,12 @@ export       function getViewFromPathname(pathname) {
         if (state.user && ['home', 'login', 'register', 'dashboard'].includes(mapped)) {
           syncUrlForView(resolved, { replace: true });
         }
-        if (state.user && ['requester', 'cardHolder', 'admin', 'search'].includes(state.activeView)) {
+        if (state.user && ['requester', 'cardHolder', 'admin', 'search', 'leaderboard'].includes(state.activeView)) {
           await refreshActiveViewData();
         } else {
+          if (state.activeView === 'leaderboard' || state.activeView === 'home') {
+            loadReferralLeaderboard().then(() => render());
+          }
           render();
         }
       });
@@ -1110,6 +1164,7 @@ function initWebVitalsTracker() {
           }">${label}</button>`;
         };
 
+        const showLeaderboardNav = state.config.referralProgramActive !== false;
         if (!user) {
           header.innerHTML = `
             <div class="max-w-[1040px] mx-auto px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
@@ -1120,6 +1175,7 @@ function initWebVitalsTracker() {
               </button>
               <div class="flex items-center gap-2">
                 ${navBtn('home', 'Home')}
+                ${showLeaderboardNav ? navBtn('leaderboard', '🏆 Leaderboard') : ''}
                 ${navBtn('login', 'Sign In')}
                 <button data-nav="register" class="btn-primary px-3.5 py-1.5 text-sm cursor-pointer">Register</button>
               </div>
@@ -1133,6 +1189,9 @@ function initWebVitalsTracker() {
           if (user.isAdmin) navHtml = navBtn('admin', 'Admin Panel');
           else if (user.isCardHolder) navHtml = navBtn('cardHolder', 'Card Holder');
           else navHtml = navBtn('requester', 'My Bookings') + navBtn('search', 'Find Card Holders');
+          if (showLeaderboardNav) {
+            navHtml += navBtn('leaderboard', '🏆 Leaderboard');
+          }
         }
 
         header.innerHTML = `
@@ -1201,6 +1260,9 @@ export async function render({ force = false } = {}) {
   } else if (state.config.serviceActive === false && (!user || !user.isAdmin) && state.activeView !== 'login') {
     const m = await ensureChunk('public');
     nextHtml = m.renderServiceStopped();
+  } else if (state.activeView === 'leaderboard') {
+    const m = await ensureChunk('public');
+    nextHtml = m.renderLeaderboardPage();
   } else if (!user) {
     const m = await ensureChunk('public');
     if (state.activeView === 'login') nextHtml = m.renderLogin();
@@ -1296,6 +1358,21 @@ function observeVirtualSentinels() {
 }
 
       async function bootstrap() {
+        const bootParams = new URLSearchParams(window.location.search);
+        const refParam = String(bootParams.get('ref') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (refParam && refParam.length >= 4 && refParam.length <= 20) {
+          try { localStorage.setItem('ls_referral_code', refParam); } catch {}
+          state.registerForm.referralCode = refParam;
+          if (!bootParams.get('order_id')) {
+            window.history.replaceState({}, document.title, window.location.pathname);
+          }
+        } else {
+          try {
+            const savedRef = localStorage.getItem('ls_referral_code') || '';
+            if (savedRef) state.registerForm.referralCode = savedRef;
+          } catch {}
+        }
+
         const initialPathView = getViewFromPathname(window.location.pathname);
         const cachedUser = state.token ? getCachedUser() : null;
         if (!initialPathView) {
@@ -1314,7 +1391,8 @@ function observeVirtualSentinels() {
         }
         render();
 
-        await Promise.all([loadConfig(), refreshActiveViewData()]);
+        await Promise.all([loadConfig(), loadReferralLeaderboard(), refreshActiveViewData()]);
+        render();
 
         const params = new URLSearchParams(window.location.search);
         const returnedOrderId = params.get('order_id');
@@ -1480,13 +1558,79 @@ function observeVirtualSentinels() {
           window.scrollTo({ top: 0, behavior: 'smooth' });
           if (state.activeView !== 'search') state.paymentError = '';
           render();
+          if (state.activeView === 'leaderboard' || state.activeView === 'home') {
+            loadReferralLeaderboard().then(() => render());
+          }
           if (
             state.user &&
-            !['home', 'login', 'register', 'contact', 'terms', 'refunds', 'privacy', 'paymentFailed', 'notFound'].includes(
+            !['home', 'login', 'register', 'leaderboard', 'contact', 'terms', 'refunds', 'privacy', 'paymentFailed', 'notFound'].includes(
               state.activeView
             )
           ) {
             await refreshActiveViewData();
+          }
+          return;
+        }
+
+        if (btn.dataset.action === 'copy-referral-link') {
+          const code = btn.dataset.refCode || state.user?.referralCode || state.myReferralStats?.referralCode || '';
+          const url = getReferralShareUrl(code);
+          if (!url) {
+            showToast('Your referral link is loading — please try again in a moment.', 'info');
+            return;
+          }
+          try {
+            await navigator.clipboard.writeText(url);
+            showToast('Referral sharing link copied! Share it with hostel friends.');
+          } catch {
+            showToast(`Share link: ${url}`, 'info');
+          }
+          return;
+        }
+
+        if (btn.dataset.action === 'share-referral-whatsapp') {
+          const code = btn.dataset.refCode || state.user?.referralCode || state.myReferralStats?.referralCode || '';
+          const url = getReferralShareUrl(code);
+          if (!url) {
+            showToast('Your referral link is loading — please try again in a moment.', 'info');
+            return;
+          }
+          const msg = `Join LaundryShare (₹10/cloth hostel laundry sharing & 1st cloth FREE on your first booking!) using my referral link: ${url}`;
+          window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+          return;
+        }
+
+        if (btn.dataset.action === 'toggle-free-day-mode') {
+          state.useFreeDayReward = !state.useFreeDayReward;
+          render();
+          return;
+        }
+
+        if (btn.dataset.redeemFreeDayHolder) {
+          const holderId = btn.dataset.redeemFreeDayHolder;
+          const holder = state.cardHolders.find((h) => h._id === holderId);
+          if (!holder) return;
+          const count = Math.min(state.selectedClothes[holderId] || Math.min(3, holder.remainingSlots), holder.remainingSlots);
+          try {
+            state.payingHolderId = holderId;
+            render();
+            const res = await api('/api/bookings/redeem-free-day', {
+              method: 'POST',
+              body: JSON.stringify({ cardHolderId: holderId, clothCount: count }),
+            });
+            state.payingHolderId = '';
+            if (state.user) {
+              state.user.freeLaundryDayCredits = Number(res.freeLaundryDayCredits ?? Math.max(0, Number(state.user.freeLaundryDayCredits || 1) - 1));
+              setCachedUser(state.user);
+            }
+            showToast(`Free 1-Day Laundry booked (${count} cloth${count > 1 ? 'es' : ''} for ₹0)!`);
+            state.activeView = 'requester';
+            syncUrlForView('requester', { replace: true });
+            await refreshActiveViewData();
+          } catch (err) {
+            state.payingHolderId = '';
+            showToast(err.message || 'Could not redeem free laundry day.', 'error');
+            render();
           }
           return;
         }
@@ -1516,6 +1660,8 @@ function observeVirtualSentinels() {
           state.tickets = [];
           state.cardHolders = [];
           state.adminFeedbacks = [];
+          state.myReferralStats = null;
+          state.adminReferrals = null;
           state.failedPayment = null;
           state.feedbackPromptDismissed = false;
           state.activeView = 'home';
@@ -1724,8 +1870,8 @@ function observeVirtualSentinels() {
           return;
         }
 
-        if (btn.dataset.bookHolder) {
-          const holderId = btn.dataset.bookHolder;
+        if (btn.dataset.bookHolder || btn.dataset.payHolder) {
+          const holderId = btn.dataset.bookHolder || btn.dataset.payHolder;
           const holder = state.cardHolders.find((h) => h._id === holderId);
           if (!holder) return;
           const offerEligible = Boolean(state.user && state.user.isFirstBookingEligible);
@@ -1954,6 +2100,8 @@ function observeVirtualSentinels() {
           render();
           if (state.adminTab === 'perf') {
             loadAdminPerformance().then(() => render());
+          } else if (state.adminTab === 'referrals') {
+            loadAdminReferrals().then(() => render());
           }
           return;
         }
@@ -2125,6 +2273,68 @@ function observeVirtualSentinels() {
           } catch (err) {
             state.config.serviceActive = prev;
             render();
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (btn.dataset.action === 'toggle-referral') {
+          const prev = state.config.referralProgramActive !== false;
+          const next = !prev;
+          state.config.referralProgramActive = next;
+          if (state.adminReferrals) state.adminReferrals.active = next;
+          render();
+          try {
+            const res = await api('/api/admin/settings', {
+              method: 'PATCH',
+              body: JSON.stringify({ referralProgramActive: next }),
+            });
+            state.config.referralProgramActive = res.settings.referralProgramActive !== false;
+            if (state.adminReferrals) state.adminReferrals.active = state.config.referralProgramActive;
+            showToast(
+              state.config.referralProgramActive
+                ? 'Referral Leaderboard is now ON (Live on Home & Client Dashboards).'
+                : 'Referral Leaderboard turned OFF (hidden from clients).',
+              'info'
+            );
+            render();
+          } catch (err) {
+            state.config.referralProgramActive = prev;
+            if (state.adminReferrals) state.adminReferrals.active = prev;
+            render();
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (btn.dataset.action === 'admin-award-winner') {
+          const winnerUserId = btn.dataset.winnerUserId || '';
+          try {
+            const res = await api('/api/admin/referrals/award-winner', {
+              method: 'POST',
+              body: JSON.stringify(winnerUserId ? { userId: winnerUserId } : {}),
+            });
+            state.config.referralRound = res.nextRound || (Number(state.config.referralRound || 1) + 1);
+            showToast(
+              `Awarded 1-Day Free Laundry to ${res.winner?.name || 'Winner'}! Round #${state.config.referralRound} started.`
+            );
+            await Promise.all([loadAdminReferrals(), loadReferralLeaderboard(), refreshActiveViewData()]);
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (btn.dataset.action === 'admin-reset-referral-round') {
+          try {
+            const res = await api('/api/admin/referrals/reset-round', {
+              method: 'POST',
+              body: JSON.stringify({}),
+            });
+            state.config.referralRound = res.nextRound || (Number(state.config.referralRound || 1) + 1);
+            showToast(`Started fresh Round #${state.config.referralRound}!`, 'info');
+            await Promise.all([loadAdminReferrals(), loadReferralLeaderboard(), refreshActiveViewData()]);
+          } catch (err) {
             showToast(err.message, 'error');
           }
           return;
@@ -2423,8 +2633,11 @@ function observeVirtualSentinels() {
                 selfiePhoto: f.idCardPhoto,
                 idCardPhoto: f.idCardPhoto,
                 firebaseIdToken: f.firebaseIdToken || undefined,
+                referralCode: String(fd.get('referralCode') || f.referralCode || '').trim() || undefined,
               }),
             });
+            try { localStorage.removeItem('ls_referral_code'); } catch {}
+            state.registerForm.referralCode = '';
             stopSelfieCamera();
             setToken(res.token);
             state.user = res.user;
@@ -2896,6 +3109,9 @@ export {
   syncUrlForView,
   refreshActiveViewData,
   defaultViewForUser,
+  getReferralShareUrl,
+  loadReferralLeaderboard,
+  loadAdminReferrals,
 };
 
 let lastOpenState = getClientScheduleStatus().isWithinServiceHours;
