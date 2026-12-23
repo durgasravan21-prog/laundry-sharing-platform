@@ -24,8 +24,7 @@ import {
   loadCashfreeSdk,
   defaultViewForUser,
   getClientScheduleStatus,
-  getReferralShareUrl,
-} from './core.js?v=20261223b';
+} from './core.js?v=20261223c';
 
 export       async function verifyAndFinalizeOrder(orderId, fallbackMeta = {}) {
         try {
@@ -465,59 +464,6 @@ export function renderSearchCardHolders() {
         `;
       }
 
-      function renderClientReferralWidget(user) {
-        if (!user || user.isAdmin) return '';
-        const freeCredits = Number(user.freeLaundryDayCredits || 0);
-        const refActive = state.config.referralProgramActive !== false;
-        if (freeCredits <= 0 && !refActive) return '';
-
-        const me = state.referralLeaderboard?.me || state.myReferralStats || null;
-        const code = me?.referralCode || user.referralCode || '';
-        const shareUrl = getReferralShareUrl(code);
-        const round = Number(state.referralLeaderboard?.round || state.config.referralRound || 1);
-
-        return `
-          <div class="mb-5 space-y-3">
-            ${
-              freeCredits > 0
-                ? `<div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div class="text-xs font-extrabold uppercase tracking-wide text-emerald-800">🏆 Weekly Referral Winner Reward</div>
-                      <div class="text-sm font-bold text-zinc-900 mt-0.5">You won <strong>${freeCredits} Free 1-Day Laundry Pass${freeCredits > 1 ? 'es' : ''}</strong>! Book 1–9 clothes in ${esc(user.hostel)} for ₹0.</div>
-                    </div>
-                    <button data-nav="search" class="btn-primary px-4 py-2 text-xs cursor-pointer">Claim Free 1-Day Laundry →</button>
-                  </div>`
-                : ''
-            }
-            ${
-              refActive
-                ? `<div class="surface-card p-4 sm:p-5 bg-gradient-to-r from-[#fdf2ee] via-[#fffaf7] to-[#f4fbf6] border-[#f5d5c8] space-y-3">
-                    <div class="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <div class="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wide text-[#be4016]">
-                          <i data-lucide="trophy" class="w-3.5 h-3.5"></i>
-                          <span>Refer &amp; Win 1 Day FREE Laundry &bull; Round #${round}</span>
-                        </div>
-                        <p class="text-xs text-zinc-600 mt-0.5">Every friend who joins with your link and places their <strong>1st paid booking</strong> gives you +1 point. #1 wins 1 Day FREE Laundry!</p>
-                      </div>
-                      <div class="flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
-                        <span class="px-2.5 py-1 rounded-lg bg-white border border-[#e6e4df] font-bold text-zinc-900">Rank: ${me?.rank ? `#${me.rank}` : '—'}</span>
-                        <span class="px-2.5 py-1 rounded-lg bg-white border border-[#f5d5c8] font-bold text-[#be4016]">${me?.qualifiedCount ?? 0} Qualified</span>
-                        <button data-nav="leaderboard" class="btn-secondary px-3 py-1 text-xs cursor-pointer">Open Leaderboard →</button>
-                      </div>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-2">
-                      <input type="text" readonly value="${esc(shareUrl || 'Loading your link...')}" class="flex-1 min-w-[200px] px-3 py-2 rounded-xl border border-[#e6e4df] bg-white text-xs font-mono text-zinc-800 select-all"/>
-                      <button type="button" data-action="copy-referral-link" data-ref-code="${esc(code)}" class="btn-primary px-3.5 py-2 text-xs cursor-pointer">Copy Link</button>
-                      <button type="button" data-action="share-referral-whatsapp" data-ref-code="${esc(code)}" class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer">WhatsApp</button>
-                    </div>
-                  </div>`
-                : ''
-            }
-          </div>
-        `;
-      }
-
       function renderRequesterDashboard() {
         const user = state.user;
         const myBookings = state.bookings.filter((b) => String(b.requesterId) === String(user._id));
@@ -528,7 +474,6 @@ export function renderSearchCardHolders() {
           <div class="fade-in">
             ${renderSelfieReviewBanner(user)}
             ${renderPasswordSetupBanner()}
-            ${renderClientReferralWidget(user)}
             ${renderFirstOrderFeedbackBanner(myBookings)}
             ${
               !sched.isWithinServiceHours
@@ -669,7 +614,6 @@ export function renderSearchCardHolders() {
         return `
           <div class="fade-in space-y-5">
             ${renderSelfieReviewBanner(user)}
-            ${renderClientReferralWidget(user)}
             ${
               !user.upiId
                 ? `<div class="p-4 rounded-2xl bg-red-50 border border-red-200 flex flex-wrap items-center justify-between gap-3">
