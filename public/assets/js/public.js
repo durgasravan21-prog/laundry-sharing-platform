@@ -14,7 +14,7 @@ import {
   defaultViewForUser,
   getClientScheduleStatus,
   getReferralShareUrl,
-} from './core.js?v=20261223c';
+} from './core.js?v=20261223d';
 
       function openWelcomeOfferModal() {
         const user = state.user;
@@ -390,7 +390,7 @@ export       function renderHome() {
               <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div class="p-4 rounded-xl bg-white border border-[#e6e4df] space-y-1">
                   <div class="text-xs font-extrabold text-[#be4016]">1. Share Your Personal Link</div>
-                  <p class="text-xs text-zinc-600 leading-relaxed">Every registered student gets a unique sharing link (<span class="font-mono">?ref=CODE</span>) right on their dashboard &amp; leaderboard.</p>
+                  <p class="text-xs text-zinc-600 leading-relaxed">Every registered student gets a unique sharing link (<span class="font-mono">?ref=CODE</span>) inside the Leaderboard tab.</p>
                 </div>
                 <div class="p-4 rounded-xl bg-white border border-[#e6e4df] space-y-1">
                   <div class="text-xs font-extrabold text-[#be4016]">2. Friend's 1st Booking Counts</div>
@@ -399,6 +399,21 @@ export       function renderHome() {
                 <div class="p-4 rounded-xl bg-white border border-[#e6e4df] space-y-1">
                   <div class="text-xs font-extrabold text-[#be4016]">3. #1 Wins 1 Day Free Clothes</div>
                   <p class="text-xs text-zinc-600 leading-relaxed">Admin awards the <strong>Free 1-Day Laundry</strong> pass to the weekly #1 leader, then resets the board for the next competition!</p>
+                </div>
+              </div>
+
+              <div class="p-4 rounded-xl bg-white/90 border border-[#e6e4df] space-y-2.5">
+                <div class="text-xs font-extrabold uppercase tracking-wide text-zinc-800">Benefits for Everyone on LaundryShare</div>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-zinc-600 leading-relaxed">
+                  <div>
+                    <strong class="text-zinc-900">For You (Referrer):</strong> Top the weekly leaderboard to win <strong>1 Day FREE Laundry (1–9 clothes for ₹0)</strong> — wash, gateway fee, and GST all waived.
+                  </div>
+                  <div>
+                    <strong class="text-zinc-900">For Your Friends:</strong> They automatically receive <strong>1st cloth FREE (−₹10)</strong> on their first booking of 2+ clothes with zero extra charges.
+                  </div>
+                  <div>
+                    <strong class="text-zinc-900">For Card Holders:</strong> More hostel bookings fill spare daily slots faster, and Card Holders still earn full <strong>₹8/cloth</strong> payouts even on Free-Day winner orders.
+                  </div>
                 </div>
               </div>
 
@@ -1079,6 +1094,22 @@ export function openForgotPasswordModal() {
                       </div>
                     </div>`
               }
+            </div>
+
+            <!-- Referral Benefits & How It Works -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div class="surface-card p-4 space-y-1">
+                <div class="text-xs font-extrabold text-[#be4016]">🏆 #1 Winner: 1 Day FREE (₹0)</div>
+                <p class="text-xs text-zinc-600 leading-relaxed">Finish #1 when Admin closes Round #${round} to receive a <strong>Free 1-Day Laundry Pass</strong> — book <strong>1–9 clothes for ₹0</strong> (wash + gateway fee + GST waived) on any Card Holder in your hostel.</p>
+              </div>
+              <div class="surface-card p-4 space-y-1">
+                <div class="text-xs font-extrabold text-emerald-700">🎁 Referred Friends Benefit Too</div>
+                <p class="text-xs text-zinc-600 leading-relaxed">Friends who join via your link get <strong>1st cloth FREE (−₹10)</strong> on their first booking of 2+ clothes. Once their 1st booking is paid, your <strong>+1 point</strong> is credited.</p>
+              </div>
+              <div class="surface-card p-4 space-y-1">
+                <div class="text-xs font-extrabold text-zinc-900">🔁 Weekly Rounds &amp; Full Payouts</div>
+                <p class="text-xs text-zinc-600 leading-relaxed">Card Holders still earn their normal <strong>₹8/cloth</strong> payout on Free-Day orders. After Admin awards #1, a fresh round starts so everyone can compete again!</p>
+              </div>
             </div>
 
             <!-- Live Standings -->
