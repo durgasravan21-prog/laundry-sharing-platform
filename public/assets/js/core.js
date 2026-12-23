@@ -310,7 +310,7 @@ export function loadCashfreeSdk() {
 
 export async function ensureChunk(name) {
   if (chunkCache.has(name)) return chunkCache.get(name);
-  const p = import(`./${name}.js?v=20261223f`);
+  const p = import(`./${name}.js?v=20261223g`);
   chunkCache.set(name, p);
   return p;
 }
@@ -1476,6 +1476,16 @@ function observeVirtualSentinels() {
               state.registerForm.email = unmatchedEmail;
               state.registerForm.name = loginErr.data.name || cred.user.displayName || '';
               state.registerForm.firebaseIdToken = firebaseIdToken;
+              if (!state.registerForm.referralCode) {
+                try {
+                  const savedRef = localStorage.getItem('ls_referral_code') || '';
+                  const savedLocked = localStorage.getItem('ls_referral_locked') === '1';
+                  if (savedRef) {
+                    state.registerForm.referralCode = savedRef;
+                    state.registerForm.referralCodeLocked = savedLocked;
+                  }
+                } catch {}
+              }
               state.activeView = 'register';
               syncUrlForView('register');
               render();

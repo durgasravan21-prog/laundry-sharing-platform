@@ -14,7 +14,7 @@ import {
   defaultViewForUser,
   getClientScheduleStatus,
   getReferralShareUrl,
-} from './core.js?v=20261223f';
+} from './core.js?v=20261223g';
 
       function openWelcomeOfferModal() {
         const user = state.user;
@@ -544,7 +544,23 @@ export       function renderRegister() {
         return `
           <div class="max-w-xl mx-auto surface-card p-7 fade-in">
             <h2 class="text-xl font-extrabold text-zinc-900">LPU Student Registration</h2>
-            <p class="text-sm text-zinc-500 mt-1 mb-5">Your student ID is verified by the admin. Hostel access is strictly isolated to your selected hostel.</p>
+            <p class="text-sm text-zinc-500 mt-1 mb-4">Your student ID is verified by the admin. Hostel access is strictly isolated to your selected hostel.</p>
+
+            ${
+              !f.firebaseIdToken
+                ? `<div class="mb-4 space-y-2.5">
+                    <button type="button" data-action="google-login" class="btn-secondary w-full py-2.5 px-4 text-sm flex items-center justify-center gap-2 cursor-pointer">
+                      <i data-lucide="chrome" class="w-4 h-4 text-[#d94e1f]"></i>
+                      <span>Continue with Google (Auto-Fill Name &amp; Email)</span>
+                    </button>
+                    <div class="flex items-center gap-3 text-[11px] text-zinc-400">
+                      <span class="flex-1 h-px bg-[#e6e4df]"></span>
+                      <span>or fill details below</span>
+                      <span class="flex-1 h-px bg-[#e6e4df]"></span>
+                    </div>
+                  </div>`
+                : ''
+            }
 
             <form id="registerForm" class="space-y-4">
               <div>
@@ -578,7 +594,7 @@ export       function renderRegister() {
 
               ${
                 f.firebaseIdToken
-                  ? `<div class="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-medium">Google account linked (${esc(f.email)}). Set your mandatory password &amp; complete student details below.</div>`
+                  ? `<div class="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-medium">Google account linked (${esc(f.email)})${f.referralCode ? ` &bull; Referral code <span class="font-mono font-bold">${esc(f.referralCode)}</span> applied` : ''}. Set your mandatory password &amp; complete student details below.</div>`
                   : ''
               }
               <div>
