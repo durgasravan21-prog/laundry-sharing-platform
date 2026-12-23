@@ -87,6 +87,7 @@ router.get('/leaderboard', async (req, res) => {
       const details = await db.getUserReferralDetails(viewerId, round);
       me = {
         referralCode: ensured.referralCode || '',
+        referredByName: details.referredByName || '',
         rank: myRow ? myRow.rank : null,
         qualifiedCount: details.qualifiedCount,
         allTimeQualifiedCount: details.allTimeQualifiedCount,
@@ -129,6 +130,7 @@ router.get('/my-stats', requireAuth, async (req, res) => {
       active: settings.referralProgramActive !== false,
       round,
       referralCode: userWithCode.referralCode || '',
+      referredByName: details.referredByName || '',
       rank: myRow ? myRow.rank : null,
       qualifiedCount: details.qualifiedCount,
       allTimeQualifiedCount: details.allTimeQualifiedCount,

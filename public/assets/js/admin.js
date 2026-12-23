@@ -12,7 +12,7 @@ import {
   renderSkeletonCards,
   openModal,
   getClientScheduleStatus,
-} from './core.js?v=20261223d';
+} from './core.js?v=20261223e';
 
 export       function renderAdminDashboard() {
         const pendingUsers = state.adminPendingUsers;
@@ -268,6 +268,7 @@ export       function renderAdminDashboard() {
                     <button data-action="admin-send-approval-report" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Send Approval Report Now</button>
                     <button data-action="admin-resend-onboarding" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Send Welcome Mail to All Students</button>
                     <button data-action="admin-send-offer-mail" class="btn-primary px-3 py-1.5 text-xs cursor-pointer">Send 1-Cloth-Free Offer Mail</button>
+                    <button data-action="admin-send-referral-mail" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Send Referral Mail to All Students</button>
                   </div>
                 </div>
                 ${
@@ -447,13 +448,25 @@ export       function renderAdminDashboard() {
                           : `<button disabled class="btn-primary px-3.5 py-2 text-xs opacity-50 cursor-not-allowed">No Qualified Leader Yet</button>`
                       }
                       <button data-action="admin-reset-referral-round" class="btn-secondary px-3.5 py-2 text-xs cursor-pointer">Reset &amp; Start Next Round</button>
+                      <button data-action="admin-send-referral-mail" class="btn-secondary px-3.5 py-2 text-xs cursor-pointer">📧 Email All Students About Referrals</button>
                     </div>
                   </div>
+                  ${
+                    state.adminMailReport
+                      ? `<div class="p-3 rounded-xl border text-xs space-y-1 ${
+                          state.adminMailReport.failedCount > 0 ? 'bg-amber-50 border-amber-200 text-amber-950' : 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                        }">
+                          <div class="font-bold">${esc(state.adminMailReport.summary)}</div>
+                          ${state.adminMailReport.sentTo?.length ? `<div>Delivered (${state.adminMailReport.sentTo.length}): <span class="font-mono">${esc(state.adminMailReport.sentTo.join(', '))}</span></div>` : ''}
+                          ${state.adminMailReport.failed?.length ? `<div class="text-red-800">Failed: ${esc(state.adminMailReport.failed.map((f) => `${f.email} (${f.reason})`).join('; '))}</div>` : ''}
+                        </div>`
+                      : ''
+                  }
                 </div>
 
                 <div class="surface-card overflow-hidden">
                   <div class="px-5 py-3.5 border-b border-[#e6e4df] bg-[#f9f8f6] flex items-center justify-between">
-                    <h4 class="text-sm font-bold text-zinc-900">Round #${round} Standings</h4>
+                    <h4 class="text-sm font-bold text-zinc-900">Round #${round} Standings &amp; Referred Names</h4>
                     <span class="text-xs text-zinc-500 tabular-nums">${rows.length} client(s)</span>
                   </div>
                   ${
@@ -463,19 +476,38 @@ export       function renderAdminDashboard() {
                           ${rows
                             .map(
                               (r) => `
-                              <div class="p-4 flex flex-wrap items-center justify-between gap-3">
-                                <div>
-                                  <div class="flex flex-wrap items-center gap-2">
-                                    <span class="font-extrabold text-sm text-zinc-900 tabular-nums">#${r.rank}</span>
-                                    <span class="font-bold text-sm text-zinc-900">${esc(r.name)}</span>
-                                    <span class="px-2 py-0.5 rounded bg-zinc-100 border border-zinc-200 text-zinc-800 text-[11px] font-mono">Reg: ${esc(r.registrationNumber || 'N/A')}</span>
-                                    <span class="px-2 py-0.5 rounded bg-[#fdf2ee] text-[#be4016] text-[11px] font-bold tabular-nums">${r.qualifiedCount} qualified • ${r.pendingCount} pending</span>
+                              <div class="p-4 space-y-2.5">
+                                <div class="flex flex-wrap items-center justify-between gap-3">
+                                  <div>
+                                    <div class="flex flex-wrap items-center gap-2">
+                                      <span class="font-extrabold text-sm text-zinc-900 tabular-nums">#${r.rank}</span>
+                                      <span class="font-bold text-sm text-zinc-900">${esc(r.name)}</span>
+                                      <span class="px-2 py-0.5 rounded bg-zinc-100 border border-zinc-200 text-zinc-800 text-[11px] font-mono">Reg: ${esc(r.registrationNumber || 'N/A')}</span>
+                                      <span class="px-2 py-0.5 rounded bg-[#fdf2ee] text-[#be4016] text-[11px] font-bold tabular-nums">${r.qualifiedCount} qualified • ${r.pendingCount} pending</span>
+                                    </div>
+                                    <div class="text-xs text-zinc-500 mt-0.5">${esc(r.email)} &bull; ${esc(r.hostel)} &bull; Code: <span class="font-mono">${esc(r.referralCode || 'N/A')}</span></div>
                                   </div>
-                                  <div class="text-xs text-zinc-500 mt-0.5">${esc(r.email)} &bull; ${esc(r.hostel)} &bull; Code: <span class="font-mono">${esc(r.referralCode || 'N/A')}</span></div>
+                                  <button data-action="admin-award-winner" data-winner-user-id="${esc(r.userId)}" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">
+                                    Award Free 1-Day &amp; End Round
+                                  </button>
                                 </div>
-                                <button data-action="admin-award-winner" data-winner-user-id="${esc(r.userId)}" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">
-                                  Award Free 1-Day &amp; End Round
-                                </button>
+                                ${
+                                  Array.isArray(r.referrals) && r.referrals.length > 0
+                                    ? `<div class="pl-4 border-l-2 border-[#f5d5c8] flex flex-wrap gap-1.5">
+                                        ${r.referrals
+                                          .map(
+                                            (child) => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] border ${
+                                              child.qualified
+                                                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                                                : 'bg-amber-50 border-amber-200 text-amber-900'
+                                            }">
+                                              <strong>${esc(child.name)}</strong> (${esc(child.hostel)}${child.registrationNumber ? ` • ${esc(child.registrationNumber)}` : ''}) — ${child.qualified ? '1st Booking Done' : 'Pending 1st Booking'}
+                                            </span>`
+                                          )
+                                          .join('')}
+                                      </div>`
+                                    : ''
+                                }
                               </div>
                             `
                             )
@@ -483,6 +515,35 @@ export       function renderAdminDashboard() {
                         </div>`
                   }
                 </div>
+
+                ${
+                  Array.isArray(refData.allTimeReferrers) && refData.allTimeReferrers.length > 0
+                    ? `<div class="surface-card p-5 space-y-3">
+                        <h4 class="text-sm font-bold text-zinc-900">All-Time Referrals Directory (${refData.allTimeReferrers.length} Referrer(s))</h4>
+                        <div class="space-y-2.5">
+                          ${refData.allTimeReferrers
+                            .map(
+                              (ar) => `<div class="p-3 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] space-y-1.5 text-xs">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                  <div><strong>${esc(ar.name)}</strong> (${esc(ar.hostel)} • <span class="font-mono">${esc(ar.registrationNumber || 'N/A')}</span> • Code: <span class="font-mono">${esc(ar.referralCode || '')}</span>)</div>
+                                  <span class="font-bold text-[#be4016] tabular-nums">${ar.qualifiedCount} qualified • ${ar.pendingCount} pending</span>
+                                </div>
+                                <div class="flex flex-wrap gap-1.5">
+                                  ${(ar.referrals || [])
+                                    .map(
+                                      (child) => `<span class="px-2 py-0.5 rounded bg-white border border-[#e6e4df] text-[11px] text-zinc-700">
+                                        ${esc(child.name)} (${esc(child.hostel)}) — <strong class="${child.qualified ? 'text-emerald-700' : 'text-amber-700'}">${child.qualified ? 'Done' : 'Pending'}</strong>
+                                      </span>`
+                                    )
+                                    .join('')}
+                                </div>
+                              </div>`
+                            )
+                            .join('')}
+                        </div>
+                      </div>`
+                    : ''
+                }
 
                 ${
                   creditHolders.length > 0
@@ -630,6 +691,18 @@ export       function renderAdminDashboard() {
                     <div class="text-xs text-zinc-500 mt-0.5">
                       Reg: <span class="font-mono text-zinc-700">${esc(u.registrationNumber || 'N/A')}</span> • ${esc(u.email)} • ${esc(u.mobileNumber || 'No Mobile')} • ${esc(u.hostel)} Room ${esc(u.roomNumber)} • ${u.isAdmin ? 'Admin' : u.isCardHolder ? `Card Holder (${esc(u.laundryCardNumber)}, UPI: ${esc(u.upiId || 'No UPI')}, Days: ${(u.depositDays || []).join(', ')})` : 'Requester'} • Reports: ${u.reportCount}
                     </div>
+                    ${
+                      u.referredByName || (Array.isArray(u.referredStudents) && u.referredStudents.length > 0)
+                        ? `<div class="text-[11px] text-zinc-600 mt-1 flex flex-wrap gap-2">
+                            ${u.referredByName ? `<span class="px-2 py-0.5 rounded bg-[#f9f8f6] border border-[#e6e4df]">Referred by: <strong>${esc(u.referredByName)}</strong></span>` : ''}
+                            ${
+                              Array.isArray(u.referredStudents) && u.referredStudents.length > 0
+                                ? `<span class="px-2 py-0.5 rounded bg-[#fdf2ee] border border-[#f5d5c8] text-[#be4016]">Referrals (${u.referredStudents.length}): ${u.referredStudents.map((c) => `${esc(c.name)} (${c.qualified ? 'Done' : 'Pending'})`).join(', ')}</span>`
+                                : ''
+                            }
+                          </div>`
+                        : ''
+                    }
                   </div>
                   ${
                     !u.isAdmin

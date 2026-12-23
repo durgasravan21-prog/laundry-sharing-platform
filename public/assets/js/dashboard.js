@@ -24,7 +24,7 @@ import {
   loadCashfreeSdk,
   defaultViewForUser,
   getClientScheduleStatus,
-} from './core.js?v=20261223d';
+} from './core.js?v=20261223e';
 
 export       async function verifyAndFinalizeOrder(orderId, fallbackMeta = {}) {
         try {
@@ -464,6 +464,76 @@ export function renderSearchCardHolders() {
         `;
       }
 
+      function renderDashboardReferralNamesSection(user) {
+        if (!user || user.isAdmin) return '';
+        const details = user.referralDetails || state.referralLeaderboard?.me || state.myReferralStats || null;
+        const qualified = Array.isArray(details?.qualifiedReferrals) ? details.qualifiedReferrals : [];
+        const pending = Array.isArray(details?.pendingReferrals) ? details.pendingReferrals : [];
+        const referredByName = details?.referredByName || '';
+        const refActive = state.config.referralProgramActive !== false;
+        if (!refActive && qualified.length === 0 && pending.length === 0 && !referredByName) {
+          return '';
+        }
+
+        return `
+          <div class="mt-8 pt-6 border-t border-[#e6e4df] space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-base font-bold text-zinc-900">My Referrals (${qualified.length} Qualified • ${pending.length} Pending)</h3>
+                <p class="text-xs text-zinc-500 mt-0.5">
+                  Students who joined with your referral link.${referredByName ? ` You were referred by <strong class="text-zinc-800">${esc(referredByName)}</strong>.` : ''}
+                </p>
+              </div>
+              ${
+                refActive
+                  ? `<button data-nav="leaderboard" class="btn-secondary px-3.5 py-2 text-xs font-semibold cursor-pointer">🏆 Share Link &amp; Leaderboard →</button>`
+                  : ''
+              }
+            </div>
+            ${
+              qualified.length === 0 && pending.length === 0
+                ? `<div class="surface-card p-5 text-xs text-zinc-500">No referrals yet. Share your link from the <strong>🏆 Leaderboard</strong> tab — once a friend completes their 1st booking, their name appears here.</div>`
+                : `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="surface-card p-4 space-y-2">
+                      <div class="text-xs font-bold text-emerald-800">1st Booking Done (+1 pt each) — ${qualified.length}</div>
+                      ${
+                        qualified.length === 0
+                          ? `<div class="text-xs text-zinc-400">None qualified yet.</div>`
+                          : `<div class="space-y-1.5">
+                              ${qualified
+                                .map(
+                                  (r) => `<div class="flex items-center justify-between gap-2 text-xs py-1 border-b border-zinc-100 last:border-0">
+                                    <span class="font-semibold text-zinc-900">${esc(r.name)}</span>
+                                    <span class="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold">${esc(r.hostel)} • Qualified</span>
+                                  </div>`
+                                )
+                                .join('')}
+                            </div>`
+                      }
+                    </div>
+                    <div class="surface-card p-4 space-y-2">
+                      <div class="text-xs font-bold text-amber-800">Joined, Awaiting 1st Booking — ${pending.length}</div>
+                      ${
+                        pending.length === 0
+                          ? `<div class="text-xs text-zinc-400">No pending referrals.</div>`
+                          : `<div class="space-y-1.5">
+                              ${pending
+                                .map(
+                                  (r) => `<div class="flex items-center justify-between gap-2 text-xs py-1 border-b border-zinc-100 last:border-0">
+                                    <span class="font-semibold text-zinc-900">${esc(r.name)}</span>
+                                    <span class="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">${esc(r.hostel)} • Pending</span>
+                                  </div>`
+                                )
+                                .join('')}
+                            </div>`
+                      }
+                    </div>
+                  </div>`
+            }
+          </div>
+        `;
+      }
+
       function renderRequesterDashboard() {
         const user = state.user;
         const myBookings = state.bookings.filter((b) => String(b.requesterId) === String(user._id));
@@ -579,6 +649,7 @@ export function renderSearchCardHolders() {
                       .join('')}
                   </div>`
             }
+            ${renderDashboardReferralNamesSection(user)}
             ${renderSupportTicketsSection()}
           </div>
         `;
@@ -810,6 +881,7 @@ export function renderSearchCardHolders() {
                       .join('')
               }
             </div>
+            ${renderDashboardReferralNamesSection(user)}
             ${renderSupportTicketsSection()}
           </div>
         `;

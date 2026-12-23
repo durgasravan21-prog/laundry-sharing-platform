@@ -528,6 +528,38 @@ export async function sendOtpEmail({ email, name, code, purpose = 'login' }) {
   });
 }
 
+export async function sendReferralProgramEmail({ email, name, hostel, isCardHolder, referralCode, round = 1 }) {
+  if (!email) return { sent: false, reason: 'No recipient email' };
+  const safeHostel = hostel || 'your hostel';
+  const shareUrl = referralCode ? `${SITE_URL}/register?ref=${encodeURIComponent(referralCode)}` : `${SITE_URL}/leaderboard`;
+  const roleBenefit = isCardHolder
+    ? `<p><strong>Card Holder benefit:</strong> More referrals in ${escHtml(safeHostel)} fill your spare 9-cloth daily slots faster, and you still earn your normal <strong>INR 8/cloth</strong> payout (minus fee &amp; GST) even on Free-Day winner bookings.</p>`
+    : `<p><strong>Welcome perk for friends:</strong> Every new friend gets <strong>1st cloth FREE (INR 10)</strong> on their first booking of 2+ clothes.</p>`;
+
+  const html = wrapCleanInboxHtml(`
+    <p>Hi ${escHtml(name || 'Student')},</p>
+    <p>Our <strong>Weekly Referral Leaderboard (Round #${Number(round || 1)})</strong> is now live on LaundryShare! Share your personal link with hostel friends to win <strong>1 Day FREE Laundry (1–9 clothes for INR 0)</strong>.</p>
+    <p><strong>Your personal sharing link:</strong><br/>
+    <a href="${escHtml(shareUrl)}" style="color:#b45309;">${escHtml(shareUrl)}</a></p>
+    <p><strong>How it works &amp; benefits:</strong><br/>
+    1. Share your link with friends in ${escHtml(safeHostel)} or other LPU hostels.<br/>
+    2. When a friend joins with your link and completes their <strong>first paid booking</strong>, you earn <strong>+1 point</strong> on the live leaderboard (and see their name under your dashboard &amp; Leaderboard).<br/>
+    3. The <strong>#1 leader</strong> at the end of the week is awarded a <strong>1-Day FREE Laundry pass</strong> by Admin (wash, gateway fee &amp; GST all INR 0), and then the next weekly round begins!</p>
+    ${roleBenefit}
+    <p>Check live standings anytime: <a href="${escHtml(SITE_URL)}/leaderboard" style="color:#b45309;">${escHtml(SITE_URL)}/leaderboard</a></p>
+    <p>Regards,<br/>LaundryShare Student Team</p>
+  `);
+
+  const text = `Hi ${name || 'Student'},\n\nOur Weekly Referral Leaderboard (Round #${Number(round || 1)}) is live on LaundryShare! Share your link to win 1 Day FREE Laundry (1-9 clothes for INR 0).\n\nYour personal sharing link: ${shareUrl}\n\nHow it works:\n1. Share your link with hostel friends.\n2. Whenever a friend joins and completes their first paid booking, you get +1 point (and they get 1st cloth FREE on 2+ clothes).\n3. #1 at the end of the week wins 1 Day FREE Laundry awarded by Admin, then a new round starts.\n\nView Leaderboard: ${SITE_URL}/leaderboard\n\nRegards,\nLaundryShare Student Team`;
+
+  return sendServiceEmail({
+    to: email,
+    subject: `Refer friends & win 1 Day FREE Laundry on LaundryShare (${safeHostel})`,
+    html,
+    text,
+  });
+}
+
 export async function sendReferralWinnerEmail({ email, name, hostel, round, qualifiedCount }) {
   if (!email) return { sent: false, reason: 'No winner email' };
   const html = wrapCleanInboxHtml(`

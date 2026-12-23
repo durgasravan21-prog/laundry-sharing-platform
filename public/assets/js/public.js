@@ -14,7 +14,7 @@ import {
   defaultViewForUser,
   getClientScheduleStatus,
   getReferralShareUrl,
-} from './core.js?v=20261223d';
+} from './core.js?v=20261223e';
 
       function openWelcomeOfferModal() {
         const user = state.user;
@@ -1058,13 +1058,18 @@ export function openForgotPasswordModal() {
                       <button type="button" data-action="share-referral-whatsapp" data-ref-code="${esc(myCode)}" class="px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer">Share on WhatsApp</button>
                     </div>
                     ${
+                      me?.referredByName
+                        ? `<div class="text-xs text-zinc-600">Invited by: <strong class="text-zinc-900">${esc(me.referredByName)}</strong></div>`
+                        : ''
+                    }
+                    ${
                       (me?.pendingReferrals?.length || me?.qualifiedReferrals?.length)
                         ? `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 text-xs">
                             <div class="p-3 rounded-xl bg-white border border-[#e6e4df]">
                               <div class="font-bold text-emerald-800 mb-1">Qualified Referrals (1st Booking Done: ${me.qualifiedReferrals?.length || 0})</div>
                               ${
                                 me.qualifiedReferrals?.length
-                                  ? me.qualifiedReferrals.slice(0, 5).map((r) => `<div class="text-zinc-600">• ${esc(r.name)} (${esc(r.hostel)})</div>`).join('')
+                                  ? me.qualifiedReferrals.map((r) => `<div class="text-zinc-700">• <strong>${esc(r.name)}</strong> (${esc(r.hostel)})</div>`).join('')
                                   : '<div class="text-zinc-400">None yet — share your link to start!</div>'
                               }
                             </div>
@@ -1072,7 +1077,7 @@ export function openForgotPasswordModal() {
                               <div class="font-bold text-amber-800 mb-1">Joined, Awaiting 1st Booking (${me.pendingReferrals?.length || 0})</div>
                               ${
                                 me.pendingReferrals?.length
-                                  ? me.pendingReferrals.slice(0, 5).map((r) => `<div class="text-zinc-600">• ${esc(r.name)} (${esc(r.hostel)})</div>`).join('')
+                                  ? me.pendingReferrals.map((r) => `<div class="text-zinc-700">• <strong>${esc(r.name)}</strong> (${esc(r.hostel)})</div>`).join('')
                                   : '<div class="text-zinc-400">No pending signups.</div>'
                               }
                             </div>

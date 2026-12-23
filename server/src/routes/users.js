@@ -9,7 +9,9 @@ const router = express.Router();
 
 router.get('/me', requireAuth, async (req, res) => {
   try {
-    const [slotStats, feedback, hasBooking] = await Promise.all([
+    const settings = await db.getSettings();
+    const round = Math.max(1, Number(settings.referralRound || 1));
+    const [slotStats, feedback, hasBooking, referralDetails] = await Promise.all([
       req.user.isCardHolder
         ? getCardHolderSlotStats(req.user)
         : Promise.resolve({
@@ -22,6 +24,9 @@ router.get('/me', requireAuth, async (req, res) => {
           }),
       db.findFeedbackByUserId(String(req.user._id)),
       db.hasActivePaidBookingForRequester(String(req.user._id)),
+      req.user.isAdmin
+        ? Promise.resolve(null)
+        : db.getUserReferralDetails(String(req.user._id), round),
     ]);
 
     let currentUser = req.user;
@@ -51,6 +56,7 @@ router.get('/me', requireAuth, async (req, res) => {
         ...slotStats,
         hasSubmittedFeedback: Boolean(feedback),
         isFirstBookingEligible: !hasBooking,
+        referralDetails,
       },
     });
   } catch (err) {

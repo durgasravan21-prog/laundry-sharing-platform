@@ -308,7 +308,7 @@ export function loadCashfreeSdk() {
 
 export async function ensureChunk(name) {
   if (chunkCache.has(name)) return chunkCache.get(name);
-  const p = import(`./${name}.js?v=20261223d`);
+  const p = import(`./${name}.js?v=20261223e`);
   chunkCache.set(name, p);
   return p;
 }
@@ -316,7 +316,7 @@ export async function ensureChunk(name) {
 export function getReferralShareUrl(code) {
   const clean = String(code || '').trim().toUpperCase();
   if (!clean) return '';
-  return `${window.location.origin}/?ref=${encodeURIComponent(clean)}`;
+  return `${window.location.origin}/register?ref=${encodeURIComponent(clean)}`;
 }
 
 function randomHexFrontend(bytes) {
@@ -1360,7 +1360,8 @@ function observeVirtualSentinels() {
       async function bootstrap() {
         const bootParams = new URLSearchParams(window.location.search);
         const refParam = String(bootParams.get('ref') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-        if (refParam && refParam.length >= 4 && refParam.length <= 20) {
+        const hasValidRefParam = Boolean(refParam && refParam.length >= 4 && refParam.length <= 20);
+        if (hasValidRefParam) {
           try { localStorage.setItem('ls_referral_code', refParam); } catch {}
           state.registerForm.referralCode = refParam;
           if (!bootParams.get('order_id')) {
@@ -1385,6 +1386,10 @@ function observeVirtualSentinels() {
             syncUrlForView(state.activeView, { replace: true });
           }
           state.loading = false;
+        } else if (hasValidRefParam && !bootParams.get('order_id')) {
+          state.activeView = 'register';
+          syncUrlForView('register', { replace: true });
+          state.loading = false;
         } else {
           state.activeView = resolveViewForState(initialPathView, null);
           state.loading = Boolean(state.token);
@@ -1392,6 +1397,10 @@ function observeVirtualSentinels() {
         render();
 
         await Promise.all([loadConfig(), loadReferralLeaderboard(), refreshActiveViewData()]);
+        if (hasValidRefParam && !state.user && !bootParams.get('order_id')) {
+          state.activeView = 'register';
+          syncUrlForView('register', { replace: true });
+        }
         render();
 
         const params = new URLSearchParams(window.location.search);
@@ -1416,7 +1425,7 @@ function observeVirtualSentinels() {
             state.activeView = 'paymentFailed';
             render();
           }
-        } else {
+        } else if (!hasValidRefParam) {
           setTimeout(() => { ensureChunk('public').then((m) => m.maybeOpenWelcomeOfferModal()).catch(() => {}); }, 350);
         }
       }
@@ -1820,6 +1829,36 @@ function observeVirtualSentinels() {
             };
             if (res.sentCount > 0 && res.failedCount === 0) {
               showToast(`Sent 1-cloth-free offer email to ${res.sentCount} eligible student(s)!`);
+            } else {
+              showToast(state.adminMailReport.summary, res.sentCount > 0 ? 'info' : 'error');
+            }
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (btn.dataset.action === 'admin-send-referral-mail') {
+          try {
+            showToast('Sending referral leaderboard emails to all registered students...');
+            const res = await api('/api/admin/mail-referrals-all', {
+              method: 'POST',
+              body: JSON.stringify({}),
+            });
+            state.adminMailStatus = res.mailStatus || state.adminMailStatus;
+            state.adminMailReport = {
+              failedCount: res.failedCount || 0,
+              skippedCount: res.skippedCount || 0,
+              sentTo: res.sentTo || [],
+              failed: res.failed || [],
+              summary:
+                res.sentCount > 0 && res.failedCount === 0
+                  ? `Referral link & leaderboard email delivered to all ${res.sentCount} registered student(s)!`
+                  : `Referral mail: sent ${res.sentCount}/${res.total} (${res.failedCount} failed${res.sampleReason ? ': ' + res.sampleReason : ''})`,
+            };
+            if (res.sentCount > 0 && res.failedCount === 0) {
+              showToast(`Sent referral email to all ${res.sentCount} student(s)!`);
             } else {
               showToast(state.adminMailReport.summary, res.sentCount > 0 ? 'info' : 'error');
             }

@@ -15,6 +15,7 @@ import {
   getMailStatus,
   sendFirstBookingOfferEmail,
   sendOnboardingEmail,
+  sendReferralProgramEmail,
   sendReferralWinnerEmail,
   sendTestEmail,
   sendVerificationApprovedEmail,
@@ -92,9 +93,35 @@ router.get('/dashboard', async (req, res) => {
       db.listFeedbacks(),
     ]);
 
-    const users = rawUsers.map((u) =>
+    const usersBase = rawUsers.map((u) =>
       sanitizeUser(u, { includeIdPhoto: false, includeMobile: true, includeSensitiveProfile: true, includeUpi: true })
     );
+    const round = Math.max(1, Number(settings.referralRound || 1));
+    const referralsSnapshot = await db.getReferralRoundSnapshot(round);
+    const userByIdMap = new Map(rawUsers.map((u) => [String(u._id), u]));
+    const referredChildrenMap = new Map();
+    for (const u of rawUsers) {
+      if (u.referredBy) {
+        const pid = String(u.referredBy);
+        if (!referredChildrenMap.has(pid)) referredChildrenMap.set(pid, []);
+        referredChildrenMap.get(pid).push({
+          userId: String(u._id),
+          name: u.name,
+          hostel: u.hostel || '',
+          registrationNumber: u.registrationNumber || '',
+          qualified: Boolean(u.referralQualified),
+        });
+      }
+    }
+    const users = usersBase.map((u) => {
+      const raw = userByIdMap.get(String(u._id));
+      const parent = raw?.referredBy ? userByIdMap.get(String(raw.referredBy)) : null;
+      return {
+        ...u,
+        referredByName: parent ? parent.name : '',
+        referredStudents: referredChildrenMap.get(String(u._id)) || [],
+      };
+    });
     const regByUserId = new Map(
       users.map((u) => [String(u._id), u.registrationNumber || ''])
     );
@@ -114,9 +141,6 @@ router.get('/dashboard', async (req, res) => {
         ? Math.round((enrichedFeedbacks.reduce((sum, f) => sum + Number(f.rating || 0), 0) / feedbackTotal) * 10) / 10
         : 0;
 
-    const round = Math.max(1, Number(settings.referralRound || 1));
-    const referralsSnapshot = await db.getReferralRoundSnapshot(round);
-
     return res.json({
       users,
       bookings,
@@ -132,6 +156,7 @@ router.get('/dashboard', async (req, res) => {
         roundStartedAt: settings.referralRoundStartedAt || null,
         totalQualifiedThisRound: referralsSnapshot.totalQualifiedThisRound,
         leaderboard: referralsSnapshot.leaderboard,
+        allTimeReferrers: referralsSnapshot.allTimeReferrers || [],
         winners: referralsSnapshot.winners,
         creditHolders: referralsSnapshot.creditHolders,
       },
@@ -951,6 +976,78 @@ router.post('/mail-offer-all', async (req, res) => {
   }
 });
 
+router.post('/mail-referrals-all', async (_req, res) => {
+  try {
+    const [settings, allStudents] = await Promise.all([
+      db.getSettings(),
+      db.listUsers({ isAdmin: false }, '_id email name hostel isCardHolder isBanned referralCode'),
+    ]);
+    const round = Math.max(1, Number(settings.referralRound || 1));
+    const seen = new Set();
+    const students = [];
+    let skippedCount = 0;
+
+    for (const u of allStudents) {
+      if (u.isBanned) {
+        skippedCount += 1;
+        continue;
+      }
+      const email = String(u.email || '').trim().toLowerCase();
+      if (!email || /@(test|example|invalid)\./i.test(email) || seen.has(email)) {
+        skippedCount += 1;
+        continue;
+      }
+      seen.add(email);
+      const ensured = u.referralCode ? u : await db.ensureUserReferralCode(u);
+      students.push(ensured || u);
+    }
+
+    let sentCount = 0;
+    let failedCount = 0;
+    let sampleReason = '';
+    const sentTo = [];
+    const failed = [];
+
+    for (let i = 0; i < students.length; i += 1) {
+      const u = students[i];
+      const o = await sendReferralProgramEmail({
+        email: u.email,
+        name: u.name,
+        hostel: u.hostel,
+        isCardHolder: u.isCardHolder,
+        referralCode: u.referralCode || '',
+        round,
+      });
+      if (o?.sent) {
+        sentCount += 1;
+        sentTo.push(u.email);
+      } else {
+        failedCount += 1;
+        const reason = o?.reason || 'Unknown delivery error';
+        failed.push({ email: u.email, reason });
+        if (!sampleReason) sampleReason = reason;
+      }
+      if (i < students.length - 1) {
+        await new Promise((r) => setTimeout(r, 700));
+      }
+    }
+
+    return res.json({
+      total: students.length,
+      round,
+      skippedCount,
+      sentCount,
+      failedCount,
+      sentTo,
+      failed,
+      sampleReason,
+      mailStatus: getMailStatus(),
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to send referral announcement emails.' });
+  }
+});
+
 router.post('/approve-all-pending', async (_req, res) => {
   try {
     const result = await approveAllPendingUsersAndNotify();
@@ -990,6 +1087,7 @@ router.get('/referrals', async (_req, res) => {
       roundStartedAt: settings.referralRoundStartedAt || null,
       totalQualifiedThisRound: snapshot.totalQualifiedThisRound,
       leaderboard: snapshot.leaderboard,
+      allTimeReferrers: snapshot.allTimeReferrers || [],
       winners: snapshot.winners,
       creditHolders: snapshot.creditHolders,
     });
