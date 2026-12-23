@@ -25,7 +25,7 @@ import {
   defaultViewForUser,
   getClientScheduleStatus,
   getReferralShareUrl,
-} from './core.js?v=20261223a';
+} from './core.js?v=20261223b';
 
 export       async function verifyAndFinalizeOrder(orderId, fallbackMeta = {}) {
         try {

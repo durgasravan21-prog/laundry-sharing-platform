@@ -14,7 +14,7 @@ import {
   defaultViewForUser,
   getClientScheduleStatus,
   getReferralShareUrl,
-} from './core.js?v=20261223a';
+} from './core.js?v=20261223b';
 
       function openWelcomeOfferModal() {
         const user = state.user;

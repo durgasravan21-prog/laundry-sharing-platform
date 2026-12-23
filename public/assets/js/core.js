@@ -308,7 +308,7 @@ export function loadCashfreeSdk() {
 
 export async function ensureChunk(name) {
   if (chunkCache.has(name)) return chunkCache.get(name);
-  const p = import(`./${name}.js?v=20261223a`);
+  const p = import(`./${name}.js?v=20261223b`);
   chunkCache.set(name, p);
   return p;
 }
@@ -3109,9 +3109,6 @@ export {
   syncUrlForView,
   refreshActiveViewData,
   defaultViewForUser,
-  getReferralShareUrl,
-  loadReferralLeaderboard,
-  loadAdminReferrals,
 };
 
 let lastOpenState = getClientScheduleStatus().isWithinServiceHours;
