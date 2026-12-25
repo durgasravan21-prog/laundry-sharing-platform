@@ -14,7 +14,7 @@ import {
   defaultViewForUser,
   getClientScheduleStatus,
   getReferralShareUrl,
-} from './core.js?v=20261225b';
+} from './core.js?v=20261225c';
 
       function openWelcomeOfferModal() {
         const user = state.user;
@@ -1007,7 +1007,7 @@ export function openForgotPasswordModal() {
               }
             </div>
 
-            <!-- Live Standings: #1 Tall Board + Side #2/#3 + Remaining Down -->
+            <!-- Live Standings: 2 - 1 - 3 Stepped Podium + Remaining (#4+) Below -->
             <div class="space-y-3">
               <div class="flex items-center justify-between gap-2">
                 <h2 class="text-sm font-extrabold text-zinc-900">Live Standings — Round #${round}</h2>
@@ -1021,84 +1021,75 @@ export function openForgotPasswordModal() {
                 const second = rows[1] || null;
                 const third = rows[2] || null;
                 const rest = rows.slice(3);
-                const sideSlot = (entry, rankNum, medal) =>
-                  entry
-                    ? `<div class="surface-card p-3.5 flex-1 flex items-center justify-between gap-3 ${entry.isYou ? 'bg-[#fdf2ee]/70 border-[#f5d5c8]' : ''}">
-                        <div class="flex items-center gap-2.5 min-w-0">
-                          <span class="w-8 h-8 rounded-lg bg-[#f9f8f6] border border-[#e6e4df] flex items-center justify-center font-extrabold text-sm shrink-0">${medal}</span>
-                          <div class="min-w-0">
-                            <div class="flex items-center gap-1.5">
-                              <span class="font-bold text-sm text-zinc-900 truncate">${esc(entry.name)}</span>
-                              ${entry.isYou ? `<span class="px-1.5 py-0.5 rounded-full bg-[#d94e1f] text-white text-[10px] font-bold">YOU</span>` : ''}
-                            </div>
-                            <div class="text-[11px] text-zinc-500">#${rankNum} &bull; ${esc(entry.hostel)}</div>
-                          </div>
+
+                const podiumStep = ({ entry, rankNum, medal, blockHeightClass, blockStyleClass, isLeader = false }) => {
+                  const hasEntry = Boolean(entry);
+                  const ptsText = hasEntry ? `${entry.qualifiedCount} pt${entry.qualifiedCount === 1 ? '' : 's'}` : '0 pts';
+                  const pendText = hasEntry && entry.pendingCount > 0 ? ` (${entry.pendingCount} pend)` : '';
+                  return `
+                    <div class="flex flex-col items-center justify-end min-w-0">
+                      <!-- Student Info Above Step -->
+                      <div class="w-full text-center px-1.5 pb-2 space-y-0.5 min-w-0">
+                        <div class="text-lg sm:text-xl leading-none">${medal}</div>
+                        <div class="font-extrabold text-xs sm:text-sm ${hasEntry ? 'text-zinc-900' : 'text-zinc-400'} truncate">
+                          ${hasEntry ? esc(entry.name) : 'Empty'}
                         </div>
-                        <div class="text-right tabular-nums shrink-0">
-                          <div class="text-base font-extrabold text-[#be4016] leading-none">${entry.qualifiedCount} <span class="text-[10px] font-semibold text-zinc-500">pts</span></div>
-                          ${entry.pendingCount > 0 ? `<div class="text-[10px] text-zinc-400 mt-0.5">${entry.pendingCount} pend</div>` : ''}
+                        <div class="text-[10px] sm:text-[11px] text-zinc-500 truncate">
+                          ${hasEntry ? `${esc(entry.hostel)}${entry.isYou ? ' • YOU' : ''}` : `Rank #${rankNum}`}
                         </div>
-                      </div>`
-                    : `<div class="surface-card p-3.5 flex-1 flex items-center justify-between gap-2 bg-[#f9f8f6]/70 border-dashed">
-                        <div class="flex items-center gap-2.5 text-xs text-zinc-400">
-                          <span class="w-8 h-8 rounded-lg bg-white border border-[#e6e4df] flex items-center justify-center text-sm">${medal}</span>
-                          <div>
-                            <div class="font-bold text-zinc-600">#${rankNum} Rank</div>
-                            <div class="text-[11px] text-zinc-400">Empty</div>
-                          </div>
+                        <div class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-extrabold tabular-nums ${
+                          isLeader && hasEntry
+                            ? 'bg-[#fdf2ee] border border-[#f5d5c8] text-[#be4016]'
+                            : 'bg-white border border-[#e6e4df] text-zinc-700'
+                        }">
+                          ${ptsText}${pendText}
                         </div>
-                        <span class="text-[11px] text-zinc-400 tabular-nums">0 pts</span>
-                      </div>`;
+                      </div>
+
+                      <!-- Stepped Podium Block -->
+                      <div class="w-full ${blockHeightClass} ${blockStyleClass} rounded-t-2xl border flex flex-col items-center justify-center px-2 py-2 text-center shadow-sm">
+                        <div class="text-2xl sm:text-3xl font-display font-extrabold leading-none tabular-nums">${rankNum}</div>
+                        ${
+                          isLeader
+                            ? `<div class="text-[10px] font-bold uppercase tracking-wider mt-1 opacity-95">1 Day FREE</div>`
+                            : `<div class="text-[10px] font-semibold mt-1 opacity-75">#${rankNum} Spot</div>`
+                        }
+                      </div>
+                    </div>
+                  `;
+                };
 
                 return `
-                  <div class="grid grid-cols-1 min-[500px]:grid-cols-12 gap-3 items-stretch">
-                    <!-- #1 Rank Board (Tall Featured Card) -->
-                    <div class="min-[500px]:col-span-7">
-                      ${
-                        first
-                          ? `<div class="surface-card h-full min-h-[168px] p-5 bg-gradient-to-br from-amber-50/90 via-[#fffaf7] to-[#fdf2ee] border-amber-300 flex flex-col justify-between gap-4">
-                              <div class="flex items-start justify-between gap-3">
-                                <div class="flex items-center gap-3 min-w-0">
-                                  <div class="w-12 h-12 rounded-2xl bg-white border border-amber-300 shadow-sm flex items-center justify-center text-2xl shrink-0">🥇</div>
-                                  <div class="min-w-0">
-                                    <div class="flex flex-wrap items-center gap-1.5">
-                                      <span class="px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-extrabold uppercase">#1 Rank Leader</span>
-                                      ${first.isYou ? `<span class="px-2 py-0.5 rounded-full bg-[#d94e1f] text-white text-[10px] font-bold">YOU</span>` : ''}
-                                    </div>
-                                    <div class="text-lg sm:text-xl font-extrabold text-zinc-900 truncate mt-1">${esc(first.name)}</div>
-                                    <div class="text-xs text-zinc-600">${esc(first.hostel)} &bull; ${first.isCardHolder ? 'Card Holder' : 'Requester'}${first.freeLaundryWinsCount > 0 ? ` &bull; ${first.freeLaundryWinsCount}× winner` : ''}</div>
-                                  </div>
-                                </div>
-                              </div>
-                              <div class="pt-3 border-t border-amber-200/80 flex flex-wrap items-end justify-between gap-2 tabular-nums">
-                                <div class="text-xs font-semibold text-emerald-800">🏆 Leading for 1 Day FREE Laundry (₹0)</div>
-                                <div class="text-right">
-                                  <span class="text-2xl font-extrabold text-[#be4016] leading-none">${first.qualifiedCount}</span>
-                                  <span class="text-xs font-bold text-zinc-600 ml-1">pts</span>
-                                  ${first.pendingCount > 0 ? `<span class="text-[11px] text-zinc-500 ml-2">(${first.pendingCount} pending)</span>` : ''}
-                                </div>
-                              </div>
-                            </div>`
-                          : `<div class="surface-card h-full min-h-[168px] p-5 bg-gradient-to-br from-amber-50/60 via-white to-[#fdf2ee]/60 border-dashed border-amber-300 flex flex-col justify-between gap-3">
-                              <div class="flex items-center gap-3">
-                                <div class="w-12 h-12 rounded-2xl bg-white border border-amber-200 flex items-center justify-center text-2xl shrink-0">🥇</div>
-                                <div>
-                                  <span class="px-2 py-0.5 rounded-full bg-amber-100 border border-amber-200 text-amber-900 text-[10px] font-extrabold uppercase">#1 Rank Board</span>
-                                  <div class="text-base font-extrabold text-zinc-700 mt-1">Empty — No Leader Yet</div>
-                                </div>
-                              </div>
-                              <div class="pt-2 border-t border-amber-200/60 flex items-center justify-between text-xs text-zinc-500">
-                                <span>Share your link to claim #1 (1 Day FREE)!</span>
-                                <span class="font-bold tabular-nums">0 pts</span>
-                              </div>
-                            </div>`
-                      }
-                    </div>
-
-                    <!-- Side Standings (#2 and #3) -->
-                    <div class="min-[500px]:col-span-5 flex flex-col gap-3">
-                      ${sideSlot(second, 2, '🥈')}
-                      ${sideSlot(third, 3, '🥉')}
+                  <div class="surface-card px-3 sm:px-5 pt-5 pb-0 bg-gradient-to-b from-white to-[#f9f8f6] overflow-hidden">
+                    <div class="grid grid-cols-3 gap-2 sm:gap-3.5 items-end max-w-2xl mx-auto">
+                      ${podiumStep({
+                        entry: second,
+                        rankNum: 2,
+                        medal: '🥈',
+                        blockHeightClass: 'h-[104px] sm:h-[116px]',
+                        blockStyleClass: second
+                          ? 'bg-zinc-100 border-zinc-300 text-zinc-800'
+                          : 'bg-zinc-50 border-dashed border-zinc-300 text-zinc-400',
+                      })}
+                      ${podiumStep({
+                        entry: first,
+                        rankNum: 1,
+                        medal: '🥇',
+                        blockHeightClass: 'h-[140px] sm:h-[156px]',
+                        blockStyleClass: first
+                          ? 'bg-[#d94e1f] border-[#be4016] text-white'
+                          : 'bg-[#fdf2ee] border-dashed border-[#d94e1f]/50 text-[#be4016]',
+                        isLeader: true,
+                      })}
+                      ${podiumStep({
+                        entry: third,
+                        rankNum: 3,
+                        medal: '🥉',
+                        blockHeightClass: 'h-[80px] sm:h-[90px]',
+                        blockStyleClass: third
+                          ? 'bg-amber-50 border-amber-300 text-amber-900'
+                          : 'bg-zinc-50 border-dashed border-zinc-300 text-zinc-400',
+                      })}
                     </div>
                   </div>
 
