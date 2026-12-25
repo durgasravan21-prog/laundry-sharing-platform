@@ -14,7 +14,7 @@ import {
   defaultViewForUser,
   getClientScheduleStatus,
   getReferralShareUrl,
-} from './core.js?v=20261225a';
+} from './core.js?v=20261225b';
 
       function openWelcomeOfferModal() {
         const user = state.user;
@@ -1042,15 +1042,18 @@ export function openForgotPasswordModal() {
                     : `<div class="surface-card p-3.5 flex-1 flex items-center justify-between gap-2 bg-[#f9f8f6]/70 border-dashed">
                         <div class="flex items-center gap-2.5 text-xs text-zinc-400">
                           <span class="w-8 h-8 rounded-lg bg-white border border-[#e6e4df] flex items-center justify-center text-sm">${medal}</span>
-                          <span>#${rankNum} Spot Open</span>
+                          <div>
+                            <div class="font-bold text-zinc-600">#${rankNum} Rank</div>
+                            <div class="text-[11px] text-zinc-400">Empty</div>
+                          </div>
                         </div>
-                        <span class="text-[11px] text-zinc-400">0 pts</span>
+                        <span class="text-[11px] text-zinc-400 tabular-nums">0 pts</span>
                       </div>`;
 
                 return `
-                  <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-stretch">
+                  <div class="grid grid-cols-1 min-[500px]:grid-cols-12 gap-3 items-stretch">
                     <!-- #1 Rank Board (Tall Featured Card) -->
-                    <div class="md:col-span-7">
+                    <div class="min-[500px]:col-span-7">
                       ${
                         first
                           ? `<div class="surface-card h-full min-h-[168px] p-5 bg-gradient-to-br from-amber-50/90 via-[#fffaf7] to-[#fdf2ee] border-amber-300 flex flex-col justify-between gap-4">
@@ -1076,30 +1079,39 @@ export function openForgotPasswordModal() {
                                 </div>
                               </div>
                             </div>`
-                          : `<div class="surface-card h-full min-h-[168px] p-5 bg-gradient-to-br from-amber-50/60 via-white to-[#fdf2ee]/60 border-dashed border-amber-300 flex flex-col justify-center items-center text-center space-y-1.5">
-                              <div class="text-2xl">🥇</div>
-                              <div class="text-sm font-extrabold text-zinc-900">#1 Rank Spot Open</div>
-                              <div class="text-xs text-zinc-500">Share your link to take #1 and win 1 Day FREE Laundry!</div>
+                          : `<div class="surface-card h-full min-h-[168px] p-5 bg-gradient-to-br from-amber-50/60 via-white to-[#fdf2ee]/60 border-dashed border-amber-300 flex flex-col justify-between gap-3">
+                              <div class="flex items-center gap-3">
+                                <div class="w-12 h-12 rounded-2xl bg-white border border-amber-200 flex items-center justify-center text-2xl shrink-0">🥇</div>
+                                <div>
+                                  <span class="px-2 py-0.5 rounded-full bg-amber-100 border border-amber-200 text-amber-900 text-[10px] font-extrabold uppercase">#1 Rank Board</span>
+                                  <div class="text-base font-extrabold text-zinc-700 mt-1">Empty — No Leader Yet</div>
+                                </div>
+                              </div>
+                              <div class="pt-2 border-t border-amber-200/60 flex items-center justify-between text-xs text-zinc-500">
+                                <span>Share your link to claim #1 (1 Day FREE)!</span>
+                                <span class="font-bold tabular-nums">0 pts</span>
+                              </div>
                             </div>`
                       }
                     </div>
 
                     <!-- Side Standings (#2 and #3) -->
-                    <div class="md:col-span-5 flex flex-col gap-3">
+                    <div class="min-[500px]:col-span-5 flex flex-col gap-3">
                       ${sideSlot(second, 2, '🥈')}
                       ${sideSlot(third, 3, '🥉')}
                     </div>
                   </div>
 
                   <!-- Remaining Rankings (#4+) Down Below -->
-                  ${
-                    rest.length > 0
-                      ? `<div class="surface-card overflow-hidden">
-                          <div class="px-4 py-2 border-b border-[#e6e4df] bg-[#f9f8f6] flex items-center justify-between text-xs">
-                            <span class="font-bold text-zinc-800">Remaining Standings (#4+)</span>
-                            <span class="text-zinc-500 tabular-nums">${rest.length} more</span>
-                          </div>
-                          <div class="divide-y divide-zinc-100 max-h-[260px] overflow-y-auto">
+                  <div class="surface-card overflow-hidden">
+                    <div class="px-4 py-2 border-b border-[#e6e4df] bg-[#f9f8f6] flex items-center justify-between text-xs">
+                      <span class="font-bold text-zinc-800">Remaining Standings (#4+)</span>
+                      <span class="text-zinc-500 tabular-nums">${rest.length > 0 ? `${rest.length} more` : 'Empty'}</span>
+                    </div>
+                    ${
+                      rest.length === 0
+                        ? `<div class="px-4 py-3 text-center text-xs text-zinc-400">No remaining standings yet — refer friends to climb the board!</div>`
+                        : `<div class="divide-y divide-zinc-100 max-h-[260px] overflow-y-auto">
                             ${rest
                               .map(
                                 (r) => `
@@ -1122,10 +1134,9 @@ export function openForgotPasswordModal() {
                               `
                               )
                               .join('')}
-                          </div>
-                        </div>`
-                      : ''
-                  }
+                          </div>`
+                    }
+                  </div>
                 `;
               })()}
             </div>
