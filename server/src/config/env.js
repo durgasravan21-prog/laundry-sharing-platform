@@ -238,28 +238,52 @@ export function calculateOrderPricing(clothCount, settings = {}) {
   const gstPct =
     settings.gstPercent !== undefined ? Number(settings.gstPercent) : DEFAULT_FEE_SETTINGS.gstPercent;
 
-  const freeClothes =
-    settings.firstBookingOffer && count >= 2 ? 1 : Math.min(count, Math.max(0, Number(settings.freeClothes || 0)));
-  const billableClothes = Math.max(0, count - freeClothes);
-  const discountAmount = roundMoney(freeClothes * 10);
+  const refDiscountPct =
+    settings.referralDiscountPercent !== undefined
+      ? Math.max(0, Math.min(100, Number(settings.referralDiscountPercent || 0)))
+      : 0;
 
-  const baseAmount = roundMoney(billableClothes * 10);
+  let freeClothes = 0;
+  let billableClothes = count;
+  let discountAmount = 0;
+  let baseAmount = roundMoney(count * 10);
+  let grossCardHolderEarning = roundMoney(count * 8);
+  let platformFee = roundMoney(count * 2);
+
+  if (refDiscountPct === 100) {
+    freeClothes = count;
+    billableClothes = 0;
+    discountAmount = baseAmount;
+    baseAmount = 0;
+    platformFee = 0;
+  } else if (refDiscountPct > 0) {
+    discountAmount = roundMoney(baseAmount * (refDiscountPct / 100));
+    baseAmount = roundMoney(Math.max(0, baseAmount - discountAmount));
+    platformFee = roundMoney(Math.max(0, baseAmount - grossCardHolderEarning));
+  } else {
+    freeClothes =
+      settings.firstBookingOffer && count >= 2 ? 1 : Math.min(count, Math.max(0, Number(settings.freeClothes || 0)));
+    billableClothes = Math.max(0, count - freeClothes);
+    discountAmount = roundMoney(freeClothes * 10);
+    baseAmount = roundMoney(billableClothes * 10);
+    grossCardHolderEarning = roundMoney(billableClothes * 8);
+    platformFee = roundMoney(billableClothes * 2);
+  }
+
   const customerGatewayFee = roundMoney(baseAmount * (custPct / 100));
   const customerGstAmount = roundMoney(customerGatewayFee * (gstPct / 100));
   const customerTotalFee = roundMoney(customerGatewayFee + customerGstAmount);
   const totalAmount = roundMoney(baseAmount + customerTotalFee);
 
-  const grossCardHolderEarning = roundMoney(billableClothes * 8);
   const cardHolderOrderFee = roundMoney(grossCardHolderEarning * (chPct / 100));
   const cardHolderGstAmount = roundMoney(cardHolderOrderFee * (gstPct / 100));
   const cardHolderTotalFee = roundMoney(cardHolderOrderFee + cardHolderGstAmount);
   const cardHolderEarning = roundMoney(Math.max(0, grossCardHolderEarning - cardHolderTotalFee));
 
-  const platformFee = roundMoney(billableClothes * 2);
-
   return {
     clothCount: count,
     freeClothes,
+    referralDiscountPercent: refDiscountPct,
     billableClothes,
     discountAmount,
     baseAmount,

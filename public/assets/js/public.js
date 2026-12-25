@@ -14,7 +14,7 @@ import {
   defaultViewForUser,
   getClientScheduleStatus,
   getReferralShareUrl,
-} from './core.js?v=20261225c';
+} from './core.js?v=20261225d';
 
       function openWelcomeOfferModal() {
         const user = state.user;
@@ -126,7 +126,7 @@ export       function renderHome() {
               </div>
 
               <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-700">
-                <span><strong class="text-[#be4016]">#1 Weekly:</strong> 1 Day FREE (1–9 clothes, ₹0)</span>
+                <span><strong class="text-[#be4016]">#1:</strong> 1 Day FREE &bull; <strong>#2:</strong> 50% Off &bull; <strong>#3:</strong> 25% Off</span>
                 <span><strong class="text-emerald-700">Friends:</strong> 1st cloth FREE (−₹10)</span>
                 <span><strong class="text-zinc-900">Card Holders:</strong> Full ₹8/cloth payout</span>
                 <span class="text-zinc-500">• Friend's 1st paid booking = +1 pt</span>
@@ -923,6 +923,12 @@ export function openForgotPasswordModal() {
         const myCode = me?.referralCode || user?.referralCode || '';
         const myLink = getReferralShareUrl(myCode);
         const freeCredits = Number(me?.freeLaundryDayCredits ?? user?.freeLaundryDayCredits ?? 0);
+        const d50Credits = Number(me?.referralDiscount50Credits ?? user?.referralDiscount50Credits ?? 0);
+        const d25Credits = Number(me?.referralDiscount25Credits ?? user?.referralDiscount25Credits ?? 0);
+        const rewardBadges = [];
+        if (freeCredits > 0) rewardBadges.push(`${freeCredits}× 1 Day FREE (₹0)`);
+        if (d50Credits > 0) rewardBadges.push(`${d50Credits}× 50% Off`);
+        if (d25Credits > 0) rewardBadges.push(`${d25Credits}× 25% Off`);
         const backTarget = user ? defaultViewForUser(user) : 'home';
 
         if (!active && !user?.isAdmin) {
@@ -936,9 +942,9 @@ export function openForgotPasswordModal() {
                   Referral Competition Paused
                 </div>
                 <h1 class="text-2xl font-extrabold text-zinc-900">Weekly Referral Leaderboard Is Currently Off</h1>
-                <p class="text-sm text-zinc-500">Admin has temporarily paused the referral competition interface. Any already-earned Free 1-Day Laundry passes remain safely in your account.</p>
+                <p class="text-sm text-zinc-500">Admin has temporarily paused the referral competition interface. Any already-earned referral passes remain safely in your account.</p>
                 <div class="flex flex-wrap justify-center gap-2 pt-2">
-                  ${freeCredits > 0 && user ? `<button data-nav="search" class="btn-primary px-4 py-2.5 text-xs cursor-pointer">Use My Free 1-Day Laundry Pass (${freeCredits})</button>` : ''}
+                  ${rewardBadges.length > 0 && user ? `<button data-nav="search" class="btn-primary px-4 py-2.5 text-xs cursor-pointer">Use Reward Pass (${rewardBadges.join(', ')})</button>` : ''}
                   <button data-nav="${backTarget}" class="btn-secondary px-4 py-2.5 text-xs cursor-pointer">${user ? 'Back to Dashboard' : 'Back to Home'}</button>
                 </div>
               </div>
@@ -959,9 +965,9 @@ export function openForgotPasswordModal() {
             </div>
 
             ${
-              freeCredits > 0 && user
+              rewardBadges.length > 0 && user
                 ? `<div class="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-zinc-900">
-                    <span>🏆 <strong class="text-emerald-800">${freeCredits} Free 1-Day Pass Active</strong> — Book 1–9 clothes in ${esc(user.hostel)} for ₹0!</span>
+                    <span>🏆 <strong class="text-emerald-800">Active Referral Reward(s): ${rewardBadges.join(' • ')}</strong> — Book 1–9 clothes in ${esc(user.hostel)}!</span>
                     <button data-nav="search" class="btn-primary px-3.5 py-1.5 text-xs cursor-pointer">Claim Now →</button>
                   </div>`
                 : ''
@@ -1022,7 +1028,7 @@ export function openForgotPasswordModal() {
                 const third = rows[2] || null;
                 const rest = rows.slice(3);
 
-                const podiumStep = ({ entry, rankNum, medal, blockHeightClass, blockStyleClass, isLeader = false }) => {
+                const podiumStep = ({ entry, rankNum, medal, prizeLabel, blockHeightClass, blockStyleClass, isLeader = false }) => {
                   const hasEntry = Boolean(entry);
                   const ptsText = hasEntry ? `${entry.qualifiedCount} pt${entry.qualifiedCount === 1 ? '' : 's'}` : '0 pts';
                   const pendText = hasEntry && entry.pendingCount > 0 ? ` (${entry.pendingCount} pend)` : '';
@@ -1049,11 +1055,7 @@ export function openForgotPasswordModal() {
                       <!-- Stepped Podium Block -->
                       <div class="w-full ${blockHeightClass} ${blockStyleClass} rounded-t-2xl border flex flex-col items-center justify-center px-2 py-2 text-center shadow-sm">
                         <div class="text-2xl sm:text-3xl font-display font-extrabold leading-none tabular-nums">${rankNum}</div>
-                        ${
-                          isLeader
-                            ? `<div class="text-[10px] font-bold uppercase tracking-wider mt-1 opacity-95">1 Day FREE</div>`
-                            : `<div class="text-[10px] font-semibold mt-1 opacity-75">#${rankNum} Spot</div>`
-                        }
+                        <div class="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wide mt-1 ${isLeader ? 'opacity-95' : 'opacity-90'}">${prizeLabel}</div>
                       </div>
                     </div>
                   `;
@@ -1066,15 +1068,17 @@ export function openForgotPasswordModal() {
                         entry: second,
                         rankNum: 2,
                         medal: '🥈',
+                        prizeLabel: '50% Discount',
                         blockHeightClass: 'h-[104px] sm:h-[116px]',
                         blockStyleClass: second
-                          ? 'bg-zinc-100 border-zinc-300 text-zinc-800'
-                          : 'bg-zinc-50 border-dashed border-zinc-300 text-zinc-400',
+                          ? 'bg-zinc-100 border-zinc-300 text-zinc-900'
+                          : 'bg-zinc-50 border-dashed border-zinc-300 text-zinc-500',
                       })}
                       ${podiumStep({
                         entry: first,
                         rankNum: 1,
                         medal: '🥇',
+                        prizeLabel: '1 Day FREE',
                         blockHeightClass: 'h-[140px] sm:h-[156px]',
                         blockStyleClass: first
                           ? 'bg-[#d94e1f] border-[#be4016] text-white'
@@ -1085,10 +1089,11 @@ export function openForgotPasswordModal() {
                         entry: third,
                         rankNum: 3,
                         medal: '🥉',
+                        prizeLabel: '25% Discount',
                         blockHeightClass: 'h-[80px] sm:h-[90px]',
                         blockStyleClass: third
                           ? 'bg-amber-50 border-amber-300 text-amber-900'
-                          : 'bg-zinc-50 border-dashed border-zinc-300 text-zinc-400',
+                          : 'bg-zinc-50 border-dashed border-zinc-300 text-zinc-500',
                       })}
                     </div>
                   </div>
@@ -1134,7 +1139,7 @@ export function openForgotPasswordModal() {
 
             <!-- Compact Benefits Strip -->
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
-              <div class="surface-card px-3 py-2"><strong class="text-[#be4016]">🏆 #1 Weekly:</strong> 1 Day FREE (1–9 clothes, ₹0)</div>
+              <div class="surface-card px-3 py-2"><strong class="text-[#be4016]">Podium:</strong> 🥇 1 Day FREE &bull; 🥈 50% Off &bull; 🥉 25% Off</div>
               <div class="surface-card px-3 py-2"><strong class="text-emerald-700">🎁 Friends:</strong> 1st cloth FREE (−₹10)</div>
               <div class="surface-card px-3 py-2"><strong class="text-zinc-900">💰 Card Holders:</strong> Full ₹8/cloth payout</div>
             </div>
@@ -1145,12 +1150,15 @@ export function openForgotPasswordModal() {
                     <h3 class="text-xs font-extrabold text-zinc-900 uppercase tracking-wide">Past Winners</h3>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       ${winners
-                        .map(
-                          (w) => `<div class="px-3 py-2 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] flex items-center justify-between gap-2 text-xs">
-                            <span class="font-bold text-zinc-900 truncate">🏆 R#${w.round}: ${esc(w.name)}${w.isYou ? ' (You)' : ''} <span class="font-normal text-zinc-500">(${esc(w.hostel)})</span></span>
-                            <span class="font-bold text-emerald-800 tabular-nums shrink-0">${w.qualifiedCount} pts</span>
-                          </div>`
-                        )
+                        .map((w) => {
+                          const wRank = Number(w.rank || 1);
+                          const medal = wRank === 1 ? '🥇' : wRank === 2 ? '🥈' : '🥉';
+                          const rewardTag = w.rewardLabel || (wRank === 2 ? '50% Off' : wRank === 3 ? '25% Off' : '1 Day FREE');
+                          return `<div class="px-3 py-2 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] flex items-center justify-between gap-2 text-xs">
+                            <span class="font-bold text-zinc-900 truncate">${medal} R#${w.round}: ${esc(w.name)}${w.isYou ? ' (You)' : ''} <span class="font-normal text-zinc-500">(${esc(w.hostel)})</span></span>
+                            <span class="font-bold text-emerald-800 tabular-nums shrink-0">${esc(rewardTag)} &bull; ${w.qualifiedCount} pts</span>
+                          </div>`;
+                        })
                         .join('')}
                     </div>
                   </div>`

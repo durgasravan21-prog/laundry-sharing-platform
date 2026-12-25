@@ -169,29 +169,51 @@
         };
       }
 
-      function calculateOrderPricing(clothCount, { applyFirstOffer = false } = {}) {
+      function calculateOrderPricing(clothCount, { applyFirstOffer = false, referralDiscountPercent = 0 } = {}) {
         const count = Number(clothCount || 0);
         const rates = getFeeRates();
-        const freeClothes = applyFirstOffer && count >= 2 ? 1 : 0;
-        const billableClothes = Math.max(0, count - freeClothes);
-        const discountAmount = roundMoney(freeClothes * 10);
+        const refPct = Math.max(0, Math.min(100, Number(referralDiscountPercent || 0)));
 
-        const baseAmount = roundMoney(billableClothes * 10);
+        let freeClothes = 0;
+        let billableClothes = count;
+        let discountAmount = 0;
+        let baseAmount = roundMoney(count * 10);
+        let grossCardHolderEarning = roundMoney(count * 8);
+        let platformFee = roundMoney(count * 2);
+
+        if (refPct === 100) {
+          freeClothes = count;
+          billableClothes = 0;
+          discountAmount = baseAmount;
+          baseAmount = 0;
+          platformFee = 0;
+        } else if (refPct > 0) {
+          discountAmount = roundMoney(baseAmount * (refPct / 100));
+          baseAmount = roundMoney(Math.max(0, baseAmount - discountAmount));
+          platformFee = roundMoney(Math.max(0, baseAmount - grossCardHolderEarning));
+        } else {
+          freeClothes = applyFirstOffer && count >= 2 ? 1 : 0;
+          billableClothes = Math.max(0, count - freeClothes);
+          discountAmount = roundMoney(freeClothes * 10);
+          baseAmount = roundMoney(billableClothes * 10);
+          grossCardHolderEarning = roundMoney(billableClothes * 8);
+          platformFee = roundMoney(billableClothes * 2);
+        }
+
         const customerGatewayFee = roundMoney(baseAmount * (rates.customerGatewayFeePercent / 100));
         const customerGstAmount = roundMoney(customerGatewayFee * (rates.gstPercent / 100));
         const customerTotalFee = roundMoney(customerGatewayFee + customerGstAmount);
         const totalAmount = roundMoney(baseAmount + customerTotalFee);
 
-        const grossCardHolderEarning = roundMoney(billableClothes * 8);
         const cardHolderOrderFee = roundMoney(grossCardHolderEarning * (rates.cardHolderFeePercent / 100));
         const cardHolderGstAmount = roundMoney(cardHolderOrderFee * (rates.gstPercent / 100));
         const cardHolderTotalFee = roundMoney(cardHolderOrderFee + cardHolderGstAmount);
         const cardHolderEarning = roundMoney(Math.max(0, grossCardHolderEarning - cardHolderTotalFee));
-        const platformFee = roundMoney(billableClothes * 2);
 
         return {
           clothCount: count,
           freeClothes,
+          referralDiscountPercent: refPct,
           billableClothes,
           discountAmount,
           baseAmount,
@@ -310,7 +332,7 @@ export function loadCashfreeSdk() {
 
 export async function ensureChunk(name) {
   if (chunkCache.has(name)) return chunkCache.get(name);
-  const p = import(`./${name}.js?v=20261225c`);
+  const p = import(`./${name}.js?v=20261225d`);
   chunkCache.set(name, p);
   return p;
 }
@@ -1933,10 +1955,18 @@ function observeVirtualSentinels() {
           const holderId = btn.dataset.bookHolder || btn.dataset.payHolder;
           const holder = state.cardHolders.find((h) => h._id === holderId);
           if (!holder) return;
-          const offerEligible = Boolean(state.user && state.user.isFirstBookingEligible);
+          const hasDiscountPass =
+            state.useFreeDayReward !== false &&
+            (Number(state.user?.referralDiscount50Credits || 0) > 0 ||
+              Number(state.user?.referralDiscount25Credits || 0) > 0);
+          const offerEligible = Boolean(state.user && state.user.isFirstBookingEligible && !hasDiscountPass);
           const defaultCount = offerEligible && holder.remainingSlots >= 2 ? 2 : Math.min(3, holder.remainingSlots);
           const count = Math.min(state.selectedClothes[holderId] || defaultCount, holder.remainingSlots);
-          await (await ensureChunk('dashboard')).handleCashfreeCheckout(holderId, count);
+          await (await ensureChunk('dashboard')).handleCashfreeCheckout(
+            holderId,
+            count,
+            state.useFreeDayReward !== false
+          );
           return;
         }
 
@@ -2368,14 +2398,21 @@ function observeVirtualSentinels() {
 
         if (btn.dataset.action === 'admin-award-winner') {
           const winnerUserId = btn.dataset.winnerUserId || '';
+          const winnerRank = Number(btn.dataset.winnerRank || 0);
+          const payload = {};
+          if (winnerUserId) payload.userId = winnerUserId;
+          if ([1, 2, 3].includes(winnerRank)) payload.rank = winnerRank;
           try {
             const res = await api('/api/admin/referrals/award-winner', {
               method: 'POST',
-              body: JSON.stringify(winnerUserId ? { userId: winnerUserId } : {}),
+              body: JSON.stringify(payload),
             });
             state.config.referralRound = res.nextRound || (Number(state.config.referralRound || 1) + 1);
+            const listSummary = Array.isArray(res.winners) && res.winners.length > 0
+              ? res.winners.map((w) => `#${w.rank} ${w.name} (${w.rewardLabel})`).join(', ')
+              : `${res.winner?.name || 'Winner'} rewarded`;
             showToast(
-              `Awarded 1-Day Free Laundry to ${res.winner?.name || 'Winner'}! Round #${state.config.referralRound} started.`
+              `Awarded ${listSummary}! Round #${state.config.referralRound} started.`
             );
             await Promise.all([loadAdminReferrals(), loadReferralLeaderboard(), refreshActiveViewData()]);
           } catch (err) {

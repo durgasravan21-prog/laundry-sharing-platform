@@ -244,6 +244,7 @@ router.post('/redeem-free-day', requireAuth, requirePasswordSet, requireServiceA
         paymentId: 'FREE_DAY_REWARD',
         payoutStatus: 'PENDING',
         isFreeDayReward: true,
+        referralDiscountPercent: 100,
       });
     } catch (createErr) {
       await db.refundFreeLaundryDayCredit(req.user._id);
@@ -477,6 +478,8 @@ router.patch('/:id/cancel', requireAuth, async (req, res) => {
     });
     if (booking.isFreeDayReward) {
       await db.refundFreeLaundryDayCredit(booking.requesterId);
+    } else if (Number(booking.referralDiscountPercent || 0) === 50 || Number(booking.referralDiscountPercent || 0) === 25) {
+      await db.refundReferralDiscountCredit(booking.requesterId, booking.referralDiscountPercent);
     }
     await db.cancelQualifiedReferralByBookingId(booking._id);
     enqueueJob('stage-email-cancelled', async () => {

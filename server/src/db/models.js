@@ -50,6 +50,8 @@ const userSchema = new mongoose.Schema(
     referralQualifiedAt: { type: Date, default: null },
     referralQualifiedBookingId: { type: String, default: '' },
     freeLaundryDayCredits: { type: Number, default: 0, min: 0 },
+    referralDiscount50Credits: { type: Number, default: 0, min: 0 },
+    referralDiscount25Credits: { type: Number, default: 0, min: 0 },
     freeLaundryWinsCount: { type: Number, default: 0, min: 0 },
   },
   { timestamps: true, strict: false }
@@ -70,6 +72,7 @@ const bookingSchema = new mongoose.Schema(
     hostel: { type: String, required: true, trim: true },
     clothCount: { type: Number, required: true, min: 1, max: 9 },
     freeClothes: { type: Number, default: 0 },
+    referralDiscountPercent: { type: Number, default: 0, min: 0, max: 100 },
     discountAmount: { type: Number, default: 0 },
     baseAmount: { type: Number, default: 0 },
     customerFee: { type: Number, default: 0 },
@@ -107,6 +110,7 @@ const bookingSchema = new mongoose.Schema(
     payoutReference: { type: String, default: '' },
     payoutPaidAt: { type: Date, default: null },
     isFreeDayReward: { type: Boolean, default: false },
+    referralDiscountPercent: { type: Number, default: 0, min: 0, max: 100 },
   },
   { timestamps: true, strict: false }
 );
@@ -126,6 +130,7 @@ const paymentOrderSchema = new mongoose.Schema(
     hostel: { type: String, required: true },
     clothCount: { type: Number, required: true, min: 1, max: 9 },
     freeClothes: { type: Number, default: 0 },
+    referralDiscountPercent: { type: Number, default: 0, min: 0, max: 100 },
     discountAmount: { type: Number, default: 0 },
     baseAmount: { type: Number, required: true },
     customerFee: { type: Number, default: 0 },
@@ -229,6 +234,9 @@ referralEventSchema.index({ referredUserId: 1, status: 1 });
 const referralWinnerSchema = new mongoose.Schema(
   {
     round: { type: Number, required: true, index: true },
+    rank: { type: Number, default: 1, min: 1, max: 3 },
+    discountPercent: { type: Number, default: 100 },
+    rewardLabel: { type: String, default: '1 Day FREE Laundry' },
     userId: { type: String, required: true, index: true },
     userName: { type: String, required: true, trim: true },
     userEmail: { type: String, default: '', trim: true, lowercase: true },
@@ -241,7 +249,7 @@ const referralWinnerSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-referralWinnerSchema.index({ round: -1, awardedAt: -1 });
+referralWinnerSchema.index({ round: -1, rank: 1, awardedAt: -1 });
 
 export const UserModel = mongoose.models.User || mongoose.model('User', userSchema);
 export const BookingModel = mongoose.models.Booking || mongoose.model('Booking', bookingSchema);

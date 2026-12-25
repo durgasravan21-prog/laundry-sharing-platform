@@ -394,6 +394,8 @@ export const db = {
       referralQualifiedAt: null,
       referralQualifiedBookingId: '',
       freeLaundryDayCredits: 0,
+      referralDiscount50Credits: 0,
+      referralDiscount25Credits: 0,
       freeLaundryWinsCount: 0,
       ...data,
       email: normalizedEmail,
@@ -881,17 +883,80 @@ export const db = {
     return clonePlain(memUsers[idx]);
   },
 
-  async grantFreeLaundryDayReward({ userId, round, qualifiedCount = 0, awardedBy = '' }) {
+  async tryConsumeReferralDiscountCredit(userId, discountPercent) {
+    const sid = String(userId || '');
+    const pct = Number(discountPercent || 0);
+    const field = pct === 50 ? 'referralDiscount50Credits' : pct === 25 ? 'referralDiscount25Credits' : '';
+    if (!sid || !field) return null;
+    if (usingMongo) {
+      if (!mongoose.Types.ObjectId.isValid(sid)) return null;
+      const doc = await UserModel.findOneAndUpdate(
+        { _id: sid, [field]: { $gte: 1 } },
+        { $inc: { [field]: -1 } },
+        { new: true }
+      )
+        .select(DEFAULT_USER_PROJECTION)
+        .lean();
+      return clonePlain(doc);
+    }
+    const idx = memUsers.findIndex((u) => u._id === sid && Number(u[field] || 0) >= 1);
+    if (idx === -1) return null;
+    memUsers[idx] = {
+      ...memUsers[idx],
+      [field]: Number(memUsers[idx][field] || 0) - 1,
+      updatedAt: new Date().toISOString(),
+    };
+    return clonePlain(memUsers[idx]);
+  },
+
+  async refundReferralDiscountCredit(userId, discountPercent) {
+    const sid = String(userId || '');
+    const pct = Number(discountPercent || 0);
+    const field = pct === 50 ? 'referralDiscount50Credits' : pct === 25 ? 'referralDiscount25Credits' : '';
+    if (!sid || !field) return null;
+    if (usingMongo) {
+      if (!mongoose.Types.ObjectId.isValid(sid)) return null;
+      const doc = await UserModel.findByIdAndUpdate(
+        sid,
+        { $inc: { [field]: 1 } },
+        { new: true }
+      )
+        .select(DEFAULT_USER_PROJECTION)
+        .lean();
+      return clonePlain(doc);
+    }
+    const idx = memUsers.findIndex((u) => u._id === sid);
+    if (idx === -1) return null;
+    memUsers[idx] = {
+      ...memUsers[idx],
+      [field]: Number(memUsers[idx][field] || 0) + 1,
+      updatedAt: new Date().toISOString(),
+    };
+    return clonePlain(memUsers[idx]);
+  },
+
+  async grantReferralPodiumReward({ userId, round, rank = 1, qualifiedCount = 0, awardedBy = '' }) {
     const sid = String(userId || '');
     const user = await this.findUserById(sid);
     if (!user) return null;
+
+    const cleanRank = [1, 2, 3].includes(Number(rank)) ? Number(rank) : 1;
+    const creditField =
+      cleanRank === 1
+        ? 'freeLaundryDayCredits'
+        : cleanRank === 2
+        ? 'referralDiscount50Credits'
+        : 'referralDiscount25Credits';
+    const discountPercent = cleanRank === 1 ? 100 : cleanRank === 2 ? 50 : 25;
+    const rewardLabel =
+      cleanRank === 1 ? '1 Day FREE Laundry' : cleanRank === 2 ? '50% Discount' : '25% Discount';
 
     let updatedUser = null;
     if (usingMongo) {
       updatedUser = clonePlain(
         await UserModel.findByIdAndUpdate(
           sid,
-          { $inc: { freeLaundryDayCredits: 1, freeLaundryWinsCount: 1 } },
+          { $inc: { [creditField]: 1, freeLaundryWinsCount: 1 } },
           { new: true }
         )
           .select(DEFAULT_USER_PROJECTION)
@@ -899,6 +964,9 @@ export const db = {
       );
       await ReferralWinnerModel.create({
         round: Number(round || 1),
+        rank: cleanRank,
+        discountPercent,
+        rewardLabel,
         userId: sid,
         userName: user.name,
         userEmail: user.email,
@@ -913,7 +981,7 @@ export const db = {
       if (idx !== -1) {
         memUsers[idx] = {
           ...memUsers[idx],
-          freeLaundryDayCredits: Number(memUsers[idx].freeLaundryDayCredits || 0) + 1,
+          [creditField]: Number(memUsers[idx][creditField] || 0) + 1,
           freeLaundryWinsCount: Number(memUsers[idx].freeLaundryWinsCount || 0) + 1,
           updatedAt: new Date().toISOString(),
         };
@@ -922,6 +990,9 @@ export const db = {
       memReferralWinners.unshift({
         _id: newId('rw'),
         round: Number(round || 1),
+        rank: cleanRank,
+        discountPercent,
+        rewardLabel,
         userId: sid,
         userName: user.name,
         userEmail: user.email,
@@ -935,6 +1006,10 @@ export const db = {
     }
     await cacheInvalidatePrefix('referrals:');
     return updatedUser;
+  },
+
+  async grantFreeLaundryDayReward({ userId, round, rank = 1, qualifiedCount = 0, awardedBy = '' }) {
+    return this.grantReferralPodiumReward({ userId, round, rank, qualifiedCount, awardedBy });
   },
 
   async recordQualifiedReferral({ referrerId, referredUserId, bookingId, round = 1 }) {
@@ -1049,15 +1124,17 @@ export const db = {
         })
           .select('_id name email registrationNumber hostel referredBy referralQualified referralQualifiedAt createdAt')
           .lean(),
-        ReferralWinnerModel.find({}).sort({ round: -1, awardedAt: -1 }).limit(20).lean(),
+        ReferralWinnerModel.find({}).sort({ round: -1, rank: 1, awardedAt: -1 }).limit(30).lean(),
         UserModel.find({ isAdmin: { $ne: true }, isBanned: { $ne: true } })
-          .select('_id name email registrationNumber hostel isCardHolder referralCode referredBy freeLaundryDayCredits freeLaundryWinsCount')
+          .select('_id name email registrationNumber hostel isCardHolder referralCode referredBy freeLaundryDayCredits referralDiscount50Credits referralDiscount25Credits freeLaundryWinsCount')
           .lean(),
       ]);
     } else {
       events = memReferralEvents.filter((e) => Number(e.round) === targetRound && e.status === 'qualified');
       allReferredUsers = memUsers.filter((u) => u.referredBy && !u.isBanned);
-      winners = [...memReferralWinners].sort((a, b) => Number(b.round) - Number(a.round));
+      winners = [...memReferralWinners].sort(
+        (a, b) => Number(b.round) - Number(a.round) || Number(a.rank || 1) - Number(b.rank || 1)
+      );
       allNonAdminUsers = memUsers.filter((u) => !u.isAdmin && !u.isBanned);
     }
 
@@ -1151,6 +1228,8 @@ export const db = {
         isCardHolder: Boolean(u.isCardHolder),
         referralCode: u.referralCode || '',
         freeLaundryDayCredits: Number(u.freeLaundryDayCredits || 0),
+        referralDiscount50Credits: Number(u.referralDiscount50Credits || 0),
+        referralDiscount25Credits: Number(u.referralDiscount25Credits || 0),
         freeLaundryWinsCount: Number(u.freeLaundryWinsCount || 0),
         qualifiedCount: st.qualifiedCount,
         pendingCount: st.pendingCount,
@@ -1192,7 +1271,12 @@ export const db = {
     allTimeReferrers.sort((a, b) => b.qualifiedCount - a.qualifiedCount || b.pendingCount - a.pendingCount);
 
     const creditHolders = allNonAdminUsers
-      .filter((u) => Number(u.freeLaundryDayCredits || 0) > 0)
+      .filter(
+        (u) =>
+          Number(u.freeLaundryDayCredits || 0) > 0 ||
+          Number(u.referralDiscount50Credits || 0) > 0 ||
+          Number(u.referralDiscount25Credits || 0) > 0
+      )
       .map((u) => ({
         userId: String(u._id),
         name: u.name,
@@ -1200,6 +1284,8 @@ export const db = {
         registrationNumber: u.registrationNumber || '',
         hostel: u.hostel,
         freeLaundryDayCredits: Number(u.freeLaundryDayCredits || 0),
+        referralDiscount50Credits: Number(u.referralDiscount50Credits || 0),
+        referralDiscount25Credits: Number(u.referralDiscount25Credits || 0),
         freeLaundryWinsCount: Number(u.freeLaundryWinsCount || 0),
       }));
 

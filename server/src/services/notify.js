@@ -538,43 +538,66 @@ export async function sendReferralProgramEmail({ email, name, hostel, isCardHold
 
   const html = wrapCleanInboxHtml(`
     <p>Hi ${escHtml(name || 'Student')},</p>
-    <p>Our <strong>Weekly Referral Leaderboard (Round #${Number(round || 1)})</strong> is now live on LaundryShare! Share your personal link with hostel friends to win <strong>1 Day FREE Laundry (1–9 clothes for INR 0)</strong>.</p>
+    <p>Our <strong>Weekly Referral Leaderboard (Round #${Number(round || 1)})</strong> is now live on LaundryShare! Share your personal link with hostel friends to win weekly laundry rewards:</p>
+    <p><strong>Weekly Podium Prizes:</strong><br/>
+    🥇 <strong>1st Rank:</strong> 1 Day FREE Laundry (1–9 clothes for INR 0)<br/>
+    🥈 <strong>2nd Rank:</strong> 50% Discount on 1 laundry booking<br/>
+    🥉 <strong>3rd Rank:</strong> 25% Discount on 1 laundry booking</p>
     <p><strong>Your personal sharing link:</strong><br/>
     <a href="${escHtml(shareUrl)}" style="color:#b45309;">${escHtml(shareUrl)}</a></p>
-    <p><strong>How it works &amp; benefits:</strong><br/>
+    <p><strong>How it works:</strong><br/>
     1. Share your link with friends in ${escHtml(safeHostel)} or other LPU hostels.<br/>
     2. When a friend joins with your link and completes their <strong>first paid booking</strong>, you earn <strong>+1 point</strong> on the live leaderboard (and see their name under your dashboard &amp; Leaderboard).<br/>
-    3. The <strong>#1 leader</strong> at the end of the week is awarded a <strong>1-Day FREE Laundry pass</strong> by Admin (wash, gateway fee &amp; GST all INR 0), and then the next weekly round begins!</p>
+    3. At the end of the week, Admin awards Top 3 podium rewards, and then the next round begins!</p>
     ${roleBenefit}
     <p>Check live standings anytime: <a href="${escHtml(SITE_URL)}/leaderboard" style="color:#b45309;">${escHtml(SITE_URL)}/leaderboard</a></p>
     <p>Regards,<br/>LaundryShare Student Team</p>
   `);
 
-  const text = `Hi ${name || 'Student'},\n\nOur Weekly Referral Leaderboard (Round #${Number(round || 1)}) is live on LaundryShare! Share your link to win 1 Day FREE Laundry (1-9 clothes for INR 0).\n\nYour personal sharing link: ${shareUrl}\n\nHow it works:\n1. Share your link with hostel friends.\n2. Whenever a friend joins and completes their first paid booking, you get +1 point (and they get 1st cloth FREE on 2+ clothes).\n3. #1 at the end of the week wins 1 Day FREE Laundry awarded by Admin, then a new round starts.\n\nView Leaderboard: ${SITE_URL}/leaderboard\n\nRegards,\nLaundryShare Student Team`;
+  const text = `Hi ${name || 'Student'},\n\nOur Weekly Referral Leaderboard (Round #${Number(round || 1)}) is live on LaundryShare! Share your link to win weekly prizes:\n- #1 Rank: 1 Day FREE Laundry (1-9 clothes for INR 0)\n- #2 Rank: 50% Discount\n- #3 Rank: 25% Discount\n\nYour personal sharing link: ${shareUrl}\n\nHow it works:\n1. Share your link with hostel friends.\n2. Whenever a friend joins and completes their first paid booking, you get +1 point (and they get 1st cloth FREE on 2+ clothes).\n3. Top 3 winners at the end of the week receive their rewards from Admin, then a new round starts.\n\nView Leaderboard: ${SITE_URL}/leaderboard\n\nRegards,\nLaundryShare Student Team`;
 
   return sendServiceEmail({
     to: email,
-    subject: `Refer friends & win 1 Day FREE Laundry on LaundryShare (${safeHostel})`,
+    subject: `Refer friends & win Free Laundry or 50%/25% Off on LaundryShare (${safeHostel})`,
     html,
     text,
   });
 }
 
-export async function sendReferralWinnerEmail({ email, name, hostel, round, qualifiedCount }) {
+export async function sendReferralWinnerEmail({
+  email,
+  name,
+  hostel,
+  round,
+  rank = 1,
+  discountPercent,
+  rewardLabel,
+  qualifiedCount,
+}) {
   if (!email) return { sent: false, reason: 'No winner email' };
+  const cleanRank = [1, 2, 3].includes(Number(rank)) ? Number(rank) : 1;
+  const pct = Number(discountPercent || (cleanRank === 1 ? 100 : cleanRank === 2 ? 50 : 25));
+  const label =
+    rewardLabel ||
+    (cleanRank === 1 ? '1 Day FREE Laundry (1–9 clothes for INR 0)' : `${pct}% Discount Pass`);
+  const claimDesc =
+    pct === 100
+      ? `your account has been credited with <strong>1 Day FREE Laundry</strong> (valid for 1–9 clothes on a Card Holder slot in ${escHtml(hostel || 'your hostel')} for INR 0).`
+      : `your account has been credited with a <strong>${pct}% Discount Pass</strong> (valid on your next booking of 1–9 clothes in ${escHtml(hostel || 'your hostel')}).`;
+
   const html = wrapCleanInboxHtml(`
     <p>Hi ${escHtml(name || 'Student')},</p>
-    <p>Congratulations! You finished <strong>#1 on the LaundryShare Referral Leaderboard (Round #${Number(round || 1)})</strong> with <strong>${Number(qualifiedCount || 0)} qualified referral(s)</strong>.</p>
-    <p>Admin has credited your account with <strong>1 Day FREE Laundry</strong> (valid for 1–9 clothes on a Card Holder slot in ${escHtml(hostel || 'your hostel')}).</p>
-    <p>Open your dashboard and pick any available Card Holder to claim your ₹0 free wash: <a href="${escHtml(SITE_URL)}/search" style="color:#b45309;">${escHtml(SITE_URL)}/search</a></p>
-    <p>The next weekly referral round has also started — keep sharing your link to win again!</p>
+    <p>Congratulations! You finished <strong>#${cleanRank} on the LaundryShare Referral Leaderboard (Round #${Number(round || 1)})</strong> with <strong>${Number(qualifiedCount || 0)} qualified referral(s)</strong>.</p>
+    <p>Admin has awarded your Rank #${cleanRank} prize: ${claimDesc}</p>
+    <p>Open your booking page to claim your ${escHtml(label)}: <a href="${escHtml(SITE_URL)}/search" style="color:#b45309;">${escHtml(SITE_URL)}/search</a></p>
+    <p>The next weekly referral round has started — keep sharing your link to climb to #1!</p>
     <p>Regards,<br/>LaundryShare Student Team</p>
   `);
   return sendServiceEmail({
     to: email,
-    subject: `You won 1 Day FREE Laundry on LaundryShare (Round #${Number(round || 1)})!`,
+    subject: `You finished #${cleanRank} & won ${label} on LaundryShare (Round #${Number(round || 1)})!`,
     html,
-    text: `Congrats ${name}! You topped Round #${Number(round || 1)} of the LaundryShare Referral Leaderboard (${qualifiedCount} referrals) and won 1 Day FREE Laundry. Visit ${SITE_URL}/search to claim it.`,
+    text: `Congrats ${name}! You finished #${cleanRank} in Round #${Number(round || 1)} of the LaundryShare Referral Leaderboard (${qualifiedCount} referrals) and won ${label}. Visit ${SITE_URL}/search to claim it.`,
   });
 }
 

@@ -722,6 +722,8 @@ router.patch('/bookings/:id/resolve', async (req, res) => {
     if (resolution === 'cancelled') {
       if (booking.isFreeDayReward) {
         await db.refundFreeLaundryDayCredit(booking.requesterId);
+      } else if (Number(booking.referralDiscountPercent || 0) === 50 || Number(booking.referralDiscountPercent || 0) === 25) {
+        await db.refundReferralDiscountCredit(booking.requesterId, booking.referralDiscountPercent);
       }
       await db.cancelQualifiedReferralByBookingId(booking._id);
     }
@@ -1102,10 +1104,13 @@ router.post('/referrals/award-winner', async (req, res) => {
     const round = Math.max(1, Number(settings.referralRound || 1));
     const snapshot = await db.getReferralRoundSnapshot(round);
     const requestedUserId = String(req.body?.userId || '').trim();
+    const requestedRank = Number(req.body?.rank || 0);
+    const advanceRound = req.body?.advanceRound !== false;
 
-    let targetEntry = null;
+    const grantsToProcess = [];
+
     if (requestedUserId) {
-      targetEntry = snapshot.leaderboard.find((r) => r.userId === requestedUserId) || null;
+      let targetEntry = snapshot.leaderboard.find((r) => r.userId === requestedUserId) || null;
       if (!targetEntry) {
         const u = await db.findUserById(requestedUserId);
         if (!u || u.isAdmin || u.isBanned) {
@@ -1113,62 +1118,97 @@ router.post('/referrals/award-winner', async (req, res) => {
         }
         targetEntry = {
           userId: String(u._id),
+          rank: 1,
           name: u.name,
           email: u.email,
           hostel: u.hostel,
           qualifiedCount: 0,
         };
       }
+      const assignRank = [1, 2, 3].includes(requestedRank)
+        ? requestedRank
+        : [1, 2, 3].includes(Number(targetEntry.rank))
+        ? Number(targetEntry.rank)
+        : 1;
+      grantsToProcess.push({ entry: targetEntry, rank: assignRank });
     } else {
-      targetEntry = snapshot.leaderboard.find((r) => Number(r.qualifiedCount || 0) > 0) || null;
-      if (!targetEntry) {
+      const qualifiedTop3 = snapshot.leaderboard.filter((r) => Number(r.qualifiedCount || 0) > 0).slice(0, 3);
+      if (qualifiedTop3.length === 0) {
         return res.status(400).json({
           error: 'No student has qualified referrals (completed 1st bookings) in the current round yet.',
         });
       }
+      qualifiedTop3.forEach((entry, idx) => {
+        grantsToProcess.push({ entry, rank: idx + 1 });
+      });
     }
 
-    const updatedWinner = await db.grantFreeLaundryDayReward({
-      userId: targetEntry.userId,
-      round,
-      qualifiedCount: Number(targetEntry.qualifiedCount || 0),
-      awardedBy: req.user?.email || 'admin',
-    });
-    if (!updatedWinner) {
+    const awardedWinners = [];
+    for (const item of grantsToProcess) {
+      const updatedWinner = await db.grantReferralPodiumReward({
+        userId: item.entry.userId,
+        round,
+        rank: item.rank,
+        qualifiedCount: Number(item.entry.qualifiedCount || 0),
+        awardedBy: req.user?.email || 'admin',
+      });
+      if (!updatedWinner) continue;
+
+      const discountPercent = item.rank === 1 ? 100 : item.rank === 2 ? 50 : 25;
+      const rewardLabel =
+        item.rank === 1 ? '1 Day FREE Laundry' : item.rank === 2 ? '50% Discount' : '25% Discount';
+
+      awardedWinners.push({
+        rank: item.rank,
+        discountPercent,
+        rewardLabel,
+        userId: String(updatedWinner._id),
+        name: updatedWinner.name,
+        email: updatedWinner.email,
+        hostel: updatedWinner.hostel,
+        qualifiedCount: Number(item.entry.qualifiedCount || 0),
+        freeLaundryDayCredits: Number(updatedWinner.freeLaundryDayCredits || 0),
+        referralDiscount50Credits: Number(updatedWinner.referralDiscount50Credits || 0),
+        referralDiscount25Credits: Number(updatedWinner.referralDiscount25Credits || 0),
+      });
+
+      enqueueJob(`referral-winner-email-r${item.rank}`, () =>
+        sendReferralWinnerEmail({
+          email: updatedWinner.email,
+          name: updatedWinner.name,
+          hostel: updatedWinner.hostel,
+          round,
+          rank: item.rank,
+          discountPercent,
+          rewardLabel,
+          qualifiedCount: Number(item.entry.qualifiedCount || 0),
+        })
+      ).catch((mailErr) => {
+        console.error('[MAIL] Referral winner email error:', mailErr?.message || mailErr);
+      });
+    }
+
+    if (awardedWinners.length === 0) {
       return res.status(404).json({ error: 'Winner user not found.' });
     }
 
-    const nextRound = round + 1;
-    const nextSettings = await db.updateSettings({
-      referralRound: nextRound,
-      referralRoundStartedAt: new Date().toISOString(),
-    });
+    let nextRound = round;
+    let nextSettings = settings;
+    if (advanceRound) {
+      nextRound = round + 1;
+      nextSettings = await db.updateSettings({
+        referralRound: nextRound,
+        referralRoundStartedAt: new Date().toISOString(),
+      });
+    }
     await cacheInvalidatePrefix('referrals:');
-
-    enqueueJob('referral-winner-email', () =>
-      sendReferralWinnerEmail({
-        email: updatedWinner.email,
-        name: updatedWinner.name,
-        hostel: updatedWinner.hostel,
-        round,
-        qualifiedCount: Number(targetEntry.qualifiedCount || 0),
-      })
-    ).catch((mailErr) => {
-      console.error('[MAIL] Referral winner email error:', mailErr?.message || mailErr);
-    });
 
     return res.json({
       awarded: true,
       roundAwarded: round,
       nextRound,
-      winner: {
-        userId: String(updatedWinner._id),
-        name: updatedWinner.name,
-        email: updatedWinner.email,
-        hostel: updatedWinner.hostel,
-        qualifiedCount: Number(targetEntry.qualifiedCount || 0),
-        freeLaundryDayCredits: Number(updatedWinner.freeLaundryDayCredits || 0),
-      },
+      winner: awardedWinners[0],
+      winners: awardedWinners,
       settings: nextSettings,
     });
   } catch (err) {

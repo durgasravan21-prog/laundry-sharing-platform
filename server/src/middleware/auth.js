@@ -189,6 +189,8 @@ export function sanitizeUser(
           referredByCode: user.referredByCode || '',
           referralQualified: Boolean(user.referralQualified),
           freeLaundryDayCredits: Number(user.freeLaundryDayCredits || 0),
+          referralDiscount50Credits: Number(user.referralDiscount50Credits || 0),
+          referralDiscount25Credits: Number(user.referralDiscount25Credits || 0),
           freeLaundryWinsCount: Number(user.freeLaundryWinsCount || 0),
         }
       : {}),

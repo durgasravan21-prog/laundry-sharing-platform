@@ -73,6 +73,11 @@ router.get('/leaderboard', async (req, res) => {
 
     const publicWinners = (snapshot.winners || []).map((w) => ({
       round: Number(w.round || 1),
+      rank: Number(w.rank || 1),
+      discountPercent: Number(w.discountPercent || (Number(w.rank || 1) === 2 ? 50 : Number(w.rank || 1) === 3 ? 25 : 100)),
+      rewardLabel:
+        w.rewardLabel ||
+        (Number(w.rank || 1) === 2 ? '50% Discount' : Number(w.rank || 1) === 3 ? '25% Discount' : '1 Day FREE Laundry'),
       name: w.userName,
       hostel: w.hostel,
       qualifiedCount: Number(w.qualifiedCount || 0),
@@ -95,6 +100,8 @@ router.get('/leaderboard', async (req, res) => {
         pendingReferrals: details.pendingReferrals,
         qualifiedReferrals: details.qualifiedReferrals,
         freeLaundryDayCredits: Number(ensured.freeLaundryDayCredits || 0),
+        referralDiscount50Credits: Number(ensured.referralDiscount50Credits || 0),
+        referralDiscount25Credits: Number(ensured.referralDiscount25Credits || 0),
         freeLaundryWinsCount: Number(ensured.freeLaundryWinsCount || 0),
       };
     }
@@ -138,6 +145,8 @@ router.get('/my-stats', requireAuth, async (req, res) => {
       pendingReferrals: details.pendingReferrals,
       qualifiedReferrals: details.qualifiedReferrals,
       freeLaundryDayCredits: Number(userWithCode.freeLaundryDayCredits || 0),
+      referralDiscount50Credits: Number(userWithCode.referralDiscount50Credits || 0),
+      referralDiscount25Credits: Number(userWithCode.referralDiscount25Credits || 0),
       freeLaundryWinsCount: Number(userWithCode.freeLaundryWinsCount || 0),
     });
   } catch (err) {

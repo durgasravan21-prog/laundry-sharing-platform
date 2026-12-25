@@ -246,6 +246,8 @@ router.post('/register', async (req, res) => {
       referredByCode,
       referralQualified: false,
       freeLaundryDayCredits: 0,
+      referralDiscount50Credits: 0,
+      referralDiscount25Credits: 0,
       freeLaundryWinsCount: 0,
     });
 

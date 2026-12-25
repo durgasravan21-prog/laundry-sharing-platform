@@ -105,7 +105,7 @@ export async function validateBookingEligibility(requester, cardHolderId, clothC
 
 router.post('/create-order', requireAuth, requirePasswordSet, requireServiceActive, async (req, res) => {
   try {
-    const { cardHolderId, clothCount } = req.body || {};
+    const { cardHolderId, clothCount, useReferralReward } = req.body || {};
     const [check, hasBooking] = await Promise.all([
       validateBookingEligibility(req.user, cardHolderId, clothCount),
       db.hasActivePaidBookingForRequester(req.user._id),
@@ -114,16 +114,27 @@ router.post('/create-order', requireAuth, requirePasswordSet, requireServiceActi
       return res.status(check.status).json({ error: check.error });
     }
 
-    const firstBookingOffer = !hasBooking;
+    const wantRefReward = useReferralReward !== false;
+    let referralDiscountPercent = 0;
+    if (wantRefReward) {
+      if (Number(req.user.referralDiscount50Credits || 0) >= 1) {
+        referralDiscountPercent = 50;
+      } else if (Number(req.user.referralDiscount25Credits || 0) >= 1) {
+        referralDiscountPercent = 25;
+      }
+    }
+
+    const firstBookingOffer = !hasBooking && referralDiscountPercent === 0;
     const pricing = calculateOrderPricing(check.count, {
       ...check.settings,
       firstBookingOffer,
+      referralDiscountPercent,
     });
     const amount = pricing.totalAmount;
     const orderId = `ls_${String(check.holder._id).slice(-6)}_${Date.now()}`;
 
     let orderSplits;
-    if (env.cashfreeEnableSplit && check.holder.upiId) {
+    if (env.cashfreeEnableSplit && check.holder.upiId && pricing.cardHolderEarning <= amount) {
       const vendorId = await ensureCashfreeVendor(check.holder);
       if (vendorId) {
         if (!check.holder.cashfreeVendorId) {
@@ -136,6 +147,13 @@ router.post('/create-order', requireAuth, requirePasswordSet, requireServiceActi
     const reqOrigin = String(req.headers.origin || '').trim();
     const returnOrigin = reqOrigin.startsWith('https://') ? reqOrigin : '';
 
+    const noteSuffix =
+      referralDiscountPercent > 0
+        ? ` (${referralDiscountPercent}% Referral Discount)`
+        : pricing.freeClothes
+        ? ' (1st Cloth Free)'
+        : '';
+
     const cfOrder = await createCashfreeOrder({
       orderId,
       amount,
@@ -143,7 +161,7 @@ router.post('/create-order', requireAuth, requirePasswordSet, requireServiceActi
       customerName: req.user.name,
       customerEmail: req.user.email,
       customerPhone: req.user.mobileNumber,
-      orderNote: `LaundryShare ${check.count} clothes${pricing.freeClothes ? ' (1st Cloth Free)' : ''} (${req.user.hostel})`,
+      orderNote: `LaundryShare ${check.count} clothes${noteSuffix} (${req.user.hostel})`,
       orderSplits,
       orderTags: {
         requester_id: String(req.user._id),
@@ -162,6 +180,7 @@ router.post('/create-order', requireAuth, requirePasswordSet, requireServiceActi
       hostel: req.user.hostel,
       clothCount: check.count,
       freeClothes: pricing.freeClothes,
+      referralDiscountPercent,
       discountAmount: pricing.discountAmount,
       baseAmount: pricing.baseAmount,
       customerFee: pricing.customerGatewayFee,
@@ -267,7 +286,25 @@ async function finalizePaidCashfreeOrder({ cleanOrderId, paymentOrder, requester
     throw err;
   }
 
-  const splitActive = Boolean(env.cashfreeEnableSplit && check.holder.cashfreeVendorId);
+  const refDiscountPct = Number(paymentOrder.referralDiscountPercent || 0);
+  if (refDiscountPct === 50 || refDiscountPct === 25) {
+    const consumedDiscount = await db.tryConsumeReferralDiscountCredit(
+      paymentOrder.requesterId,
+      refDiscountPct
+    );
+    if (!consumedDiscount) {
+      const err = new Error(`Your ${refDiscountPct}% referral discount pass was already used.`);
+      err.status = 409;
+      throw err;
+    }
+  }
+
+  const paidFinalAmount = paidOrderAmount || Number(paymentOrder.expectedAmount);
+  const splitActive = Boolean(
+    env.cashfreeEnableSplit &&
+      check.holder.cashfreeVendorId &&
+      Number(paymentOrder.cardHolderEarning) <= paidFinalAmount
+  );
   let booking;
   try {
     booking = await db.createBooking({
@@ -276,11 +313,12 @@ async function finalizePaidCashfreeOrder({ cleanOrderId, paymentOrder, requester
       hostel: paymentOrder.hostel || requesterUser.hostel,
       clothCount: Number(paymentOrder.clothCount),
       freeClothes: Number(paymentOrder.freeClothes || 0),
+      referralDiscountPercent: refDiscountPct,
       discountAmount: Number(paymentOrder.discountAmount || 0),
       baseAmount: Number(paymentOrder.baseAmount),
       customerFee: Number(paymentOrder.customerFee || 0),
       customerGst: Number(paymentOrder.customerGst || 0),
-      totalAmount: paidOrderAmount || Number(paymentOrder.expectedAmount),
+      totalAmount: paidFinalAmount,
       grossCardHolderEarning: Number(paymentOrder.grossCardHolderEarning),
       cardHolderFee: Number(paymentOrder.cardHolderFee || 0),
       cardHolderGst: Number(paymentOrder.cardHolderGst || 0),
@@ -313,8 +351,14 @@ async function finalizePaidCashfreeOrder({ cleanOrderId, paymentOrder, requester
     if (createErr?.code === 11000 || createErr?.status === 409) {
       const dup = await db.findBookingByOrderId(cleanOrderId);
       if (dup) {
+        if (refDiscountPct === 50 || refDiscountPct === 25) {
+          await db.refundReferralDiscountCredit(paymentOrder.requesterId, refDiscountPct);
+        }
         return { booking: dup, alreadyExisted: true };
       }
+    }
+    if (refDiscountPct === 50 || refDiscountPct === 25) {
+      await db.refundReferralDiscountCredit(paymentOrder.requesterId, refDiscountPct);
     }
     throw createErr;
   }

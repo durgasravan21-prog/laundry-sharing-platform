@@ -12,7 +12,7 @@ import {
   renderSkeletonCards,
   openModal,
   getClientScheduleStatus,
-} from './core.js?v=20261225c';
+} from './core.js?v=20261225d';
 
 export       function renderAdminDashboard() {
         const pendingUsers = state.adminPendingUsers;
@@ -444,7 +444,7 @@ export       function renderAdminDashboard() {
                     <div class="flex flex-wrap gap-2">
                       ${
                         topLeader
-                          ? `<button data-action="admin-award-winner" data-winner-user-id="${esc(topLeader.userId)}" class="btn-primary px-3.5 py-2 text-xs cursor-pointer">🏆 Award Free 1-Day Laundry to #1 (${esc(topLeader.name)}) &amp; Next Round</button>`
+                          ? `<button data-action="admin-award-winner" class="btn-primary px-3.5 py-2 text-xs cursor-pointer">🏆 Award Top 3 Podium (#1 Free, #2 50%, #3 25%) &amp; Next Round</button>`
                           : `<button disabled class="btn-primary px-3.5 py-2 text-xs opacity-50 cursor-not-allowed">No Qualified Leader Yet</button>`
                       }
                       <button data-action="admin-reset-referral-round" class="btn-secondary px-3.5 py-2 text-xs cursor-pointer">Reset &amp; Start Next Round</button>
@@ -487,9 +487,17 @@ export       function renderAdminDashboard() {
                                     </div>
                                     <div class="text-xs text-zinc-500 mt-0.5">${esc(r.email)} &bull; ${esc(r.hostel)} &bull; Code: <span class="font-mono">${esc(r.referralCode || 'N/A')}</span></div>
                                   </div>
-                                  <button data-action="admin-award-winner" data-winner-user-id="${esc(r.userId)}" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">
-                                    Award Free 1-Day &amp; End Round
-                                  </button>
+                                  <div class="flex flex-wrap gap-1.5">
+                                    <button data-action="admin-award-winner" data-winner-user-id="${esc(r.userId)}" data-winner-rank="1" class="btn-secondary px-2.5 py-1 text-[11px] cursor-pointer">
+                                      🥇 #1 Free Day
+                                    </button>
+                                    <button data-action="admin-award-winner" data-winner-user-id="${esc(r.userId)}" data-winner-rank="2" class="btn-secondary px-2.5 py-1 text-[11px] cursor-pointer">
+                                      🥈 #2 50% Off
+                                    </button>
+                                    <button data-action="admin-award-winner" data-winner-user-id="${esc(r.userId)}" data-winner-rank="3" class="btn-secondary px-2.5 py-1 text-[11px] cursor-pointer">
+                                      🥉 #3 25% Off
+                                    </button>
+                                  </div>
                                 </div>
                                 ${
                                   Array.isArray(r.referrals) && r.referrals.length > 0
@@ -548,15 +556,19 @@ export       function renderAdminDashboard() {
                 ${
                   creditHolders.length > 0
                     ? `<div class="surface-card p-5 space-y-2.5">
-                        <h4 class="text-sm font-bold text-zinc-900">Students With Unredeemed Free 1-Day Laundry Passes (${creditHolders.length})</h4>
+                        <h4 class="text-sm font-bold text-zinc-900">Students With Active Referral Reward Passes (${creditHolders.length})</h4>
                         <div class="space-y-2">
                           ${creditHolders
-                            .map(
-                              (c) => `<div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                            .map((c) => {
+                              const tags = [];
+                              if (c.freeLaundryDayCredits > 0) tags.push(`${c.freeLaundryDayCredits}× 1-Day FREE`);
+                              if (c.referralDiscount50Credits > 0) tags.push(`${c.referralDiscount50Credits}× 50% Off`);
+                              if (c.referralDiscount25Credits > 0) tags.push(`${c.referralDiscount25Credits}× 25% Off`);
+                              return `<div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs">
                                 <div><strong>${esc(c.name)}</strong> (<span class="font-mono">${esc(c.registrationNumber || 'N/A')}</span> • ${esc(c.hostel)} • ${esc(c.email)})</div>
-                                <span class="px-2.5 py-0.5 rounded-full bg-white border border-emerald-300 font-bold text-emerald-800">${c.freeLaundryDayCredits} pass(es) active</span>
-                              </div>`
-                            )
+                                <span class="px-2.5 py-0.5 rounded-full bg-white border border-emerald-300 font-bold text-emerald-800">${tags.join(' • ')}</span>
+                              </div>`;
+                            })
                             .join('')}
                         </div>
                       </div>`
@@ -566,15 +578,18 @@ export       function renderAdminDashboard() {
                 ${
                   winners.length > 0
                     ? `<div class="surface-card p-5 space-y-2.5">
-                        <h4 class="text-sm font-bold text-zinc-900">Past Weekly Winners (${winners.length})</h4>
+                        <h4 class="text-sm font-bold text-zinc-900">Past Weekly Podium Winners (${winners.length})</h4>
                         <div class="space-y-2">
                           ${winners
-                            .map(
-                              (w) => `<div class="p-3 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] flex flex-wrap items-center justify-between gap-2 text-xs">
-                                <div>🏆 <strong>Round #${w.round}: ${esc(w.userName)}</strong> (<span class="font-mono">${esc(w.registrationNumber || 'N/A')}</span> • ${esc(w.hostel)})</div>
+                            .map((w) => {
+                              const wRank = Number(w.rank || 1);
+                              const medal = wRank === 1 ? '🥇' : wRank === 2 ? '🥈' : '🥉';
+                              const rLabel = w.rewardLabel || (wRank === 2 ? '50% Discount' : wRank === 3 ? '25% Discount' : '1 Day FREE Laundry');
+                              return `<div class="p-3 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <div>${medal} <strong>Round #${w.round} (#${wRank} • ${esc(rLabel)}): ${esc(w.userName)}</strong> (<span class="font-mono">${esc(w.registrationNumber || 'N/A')}</span> • ${esc(w.hostel)})</div>
                                 <div class="text-zinc-500 tabular-nums">${w.qualifiedCount} referral(s) &bull; ${new Date(w.awardedAt).toLocaleDateString()}</div>
-                              </div>`
-                            )
+                              </div>`;
+                            })
                             .join('')}
                         </div>
                       </div>`
