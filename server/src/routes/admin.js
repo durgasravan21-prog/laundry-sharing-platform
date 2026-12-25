@@ -18,6 +18,7 @@ import {
   sendReferralProgramEmail,
   sendReferralWinnerEmail,
   sendTestEmail,
+  sendTicketReplyEmail,
   sendVerificationApprovedEmail,
   sendVerificationRejectedEmail,
 } from '../services/notify.js';
@@ -790,6 +791,18 @@ router.patch('/tickets/:id/resolve', async (req, res) => {
       patch.resolvedAt = new Date().toISOString();
     }
     const updated = await db.updateTicketById(ticket._id, patch);
+    if (adminReply && updated?.userEmail) {
+      enqueueJob('ticket-reply-email', () =>
+        sendTicketReplyEmail({
+          email: updated.userEmail,
+          name: updated.userName,
+          subject: updated.subject,
+          category: updated.category,
+          adminReply,
+          status: nextStatus,
+        })
+      ).catch(() => {});
+    }
     return res.json({ ticket: updated });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to update ticket.' });

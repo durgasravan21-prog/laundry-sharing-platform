@@ -81,12 +81,18 @@
         myReferralStats: null,
         adminReferrals: null,
         useFreeDayReward: true,
+        rewardPopupShownSig: '',
+        publicQuerySuccess: null,
+        queryDraft: null,
   loadingHolders: false,
   searchFilter: '',
   searchDayFilter: '',
   searchVisibleCount: 12,
   adminUserQuery: '',
   adminBookingQuery: '',
+  adminTicketQuery: '',
+  adminTicketStatus: 'all',
+  adminTicketCategory: 'all',
   adminUsersVisibleCount: 25,
   adminBookingsVisibleCount: 25,
   adminPerf: null,
@@ -332,7 +338,7 @@ export function loadCashfreeSdk() {
 
 export async function ensureChunk(name) {
   if (chunkCache.has(name)) return chunkCache.get(name);
-  const p = import(`./${name}.js?v=20261225d`);
+  const p = import(`./${name}.js?v=20261225e`);
   chunkCache.set(name, p);
   return p;
 }
@@ -371,7 +377,20 @@ export       function showToast(msg, tone = 'success') {
         if (window.lucide) window.lucide.createIcons();
       }
 
+      function markRewardPopupSeenIfOpen() {
+        const root = document.getElementById('modalRoot');
+        const sigEl = root?.querySelector('[data-reward-sig]');
+        const sig = sigEl?.dataset?.rewardSig || '';
+        if (sig) {
+          state.rewardPopupShownSig = sig;
+          try {
+            localStorage.setItem('ls_reward_popup_seen', sig);
+          } catch {}
+        }
+      }
+
       function closeModal() {
+        markRewardPopupSeenIfOpen();
         const root = document.getElementById('modalRoot');
         if (!root) return;
         root.classList.add('hidden');
@@ -702,6 +721,32 @@ export       async function loadConfig() {
         }
       }
 
+      function getReferralRewardSignature(u) {
+        if (!u || u.isAdmin || !u.isVerified || u.isBanned || !u.hasPassword) return '';
+        const c1 = Number(u.freeLaundryDayCredits || 0);
+        const c2 = Number(u.referralDiscount50Credits || 0);
+        const c3 = Number(u.referralDiscount25Credits || 0);
+        if (c1 + c2 + c3 <= 0) return '';
+        return `${u._id}:${c1}:${c2}:${c3}:${Number(u.freeLaundryWinsCount || 0)}`;
+      }
+
+      async function maybeOpenReferralRewardPopup(u) {
+        const sig = getReferralRewardSignature(u);
+        if (!sig) return;
+        let seenSig = state.rewardPopupShownSig || '';
+        try {
+          seenSig = seenSig || localStorage.getItem('ls_reward_popup_seen') || '';
+        } catch {}
+        if (seenSig === sig) return;
+        const root = document.getElementById('modalRoot');
+        if (root && !root.classList.contains('hidden')) return;
+        try {
+          state.rewardPopupShownSig = sig;
+          const m = await ensureChunk('dashboard');
+          m.openReferralRewardWinnerModal(u, sig);
+        } catch {}
+      }
+
 export       async function loadReferralLeaderboard() {
         try {
           const res = await api('/api/referrals/leaderboard');
@@ -717,6 +762,15 @@ export       async function loadReferralLeaderboard() {
           }
           if (res.me && state.user) {
             state.myReferralStats = res.me;
+            state.user = {
+              ...state.user,
+              freeLaundryDayCredits: Number(res.me.freeLaundryDayCredits ?? state.user.freeLaundryDayCredits ?? 0),
+              referralDiscount50Credits: Number(res.me.referralDiscount50Credits ?? state.user.referralDiscount50Credits ?? 0),
+              referralDiscount25Credits: Number(res.me.referralDiscount25Credits ?? state.user.referralDiscount25Credits ?? 0),
+              freeLaundryWinsCount: Number(res.me.freeLaundryWinsCount ?? state.user.freeLaundryWinsCount ?? 0),
+            };
+            setCachedUser(state.user);
+            maybeOpenReferralRewardPopup(state.user);
           }
         } catch {}
       }
@@ -864,6 +918,7 @@ export       async function loadAdminReferrals() {
         } finally {
           state.loading = false;
           render();
+          maybeOpenReferralRewardPopup(state.user);
         }
       }
 
@@ -1654,6 +1709,48 @@ function observeVirtualSentinels() {
         if (btn.dataset.action === 'toggle-free-day-mode') {
           state.useFreeDayReward = !state.useFreeDayReward;
           render();
+          return;
+        }
+
+        if (btn.dataset.action === 'claim-referral-reward') {
+          markRewardPopupSeenIfOpen();
+          closeModal();
+          state.useFreeDayReward = true;
+          state.activeView = resolveViewForState('search', state.user);
+          syncUrlForView(state.activeView);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          if (state.user) {
+            await refreshActiveViewData();
+          } else {
+            render();
+          }
+          return;
+        }
+
+        if (btn.dataset.openQuickQuery) {
+          const [cat = 'General / Contact Query', subj = ''] = String(btn.dataset.openQuickQuery).split('|');
+          if (state.user && state.user.isVerified && !state.user.isBanned && state.user.hasPassword) {
+            (await ensureChunk('dashboard')).openRaiseTicketModal({ category: cat, subject: subj });
+          } else {
+            state.queryDraft = { category: cat, subject: subj };
+            state.publicQuerySuccess = null;
+            state.activeView = 'contact';
+            syncUrlForView('contact');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            render();
+          }
+          return;
+        }
+
+        if (btn.dataset.ticketPreset) {
+          const [cat = 'Other', subj = ''] = String(btn.dataset.ticketPreset).split('|');
+          const form = document.getElementById('raiseTicketForm');
+          if (form) {
+            const catEl = form.elements.namedItem('category');
+            const subjEl = form.elements.namedItem('subject');
+            if (catEl) catEl.value = cat;
+            if (subjEl && subj) subjEl.value = subj;
+          }
           return;
         }
 
@@ -2563,11 +2660,25 @@ function observeVirtualSentinels() {
           state.adminBookingsVisibleCount = 25;
           applyDebouncedSearch();
         }
+        if (e.target.id === 'adminTicketSearchInput') {
+          state.adminTicketQuery = e.target.value;
+          applyDebouncedSearch();
+        }
       });
 
       document.addEventListener('change', async (e) => {
         if (e.target.closest('#registerForm') || e.target.closest('#annualUpdateForm')) {
           syncFormsFromDom();
+        }
+        if (e.target.id === 'adminTicketStatusFilter') {
+          state.adminTicketStatus = e.target.value;
+          render();
+          return;
+        }
+        if (e.target.id === 'adminTicketCategoryFilter') {
+          state.adminTicketCategory = e.target.value;
+          render();
+          return;
         }
         if (e.target.id === 'searchDaySelect') {
           state.searchDayFilter = e.target.value;
@@ -2833,6 +2944,36 @@ function observeVirtualSentinels() {
             await refreshActiveViewData();
           } catch (err) {
             showToast(err.message || 'Password reset failed.', 'error');
+          }
+          return;
+        }
+
+        if (e.target.id === 'publicQueryForm') {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          try {
+            const res = await api('/api/tickets/public', {
+              method: 'POST',
+              body: JSON.stringify({
+                name: String(fd.get('name') || '').trim(),
+                email: String(fd.get('email') || '').trim(),
+                hostel: String(fd.get('hostel') || '').trim(),
+                registrationNumber: String(fd.get('registrationNumber') || '').trim(),
+                category: String(fd.get('category') || 'General / Contact Query'),
+                subject: String(fd.get('subject') || '').trim(),
+                description: String(fd.get('description') || '').trim(),
+                source: 'contact',
+              }),
+            });
+            state.publicQuerySuccess = res.ticket;
+            state.queryDraft = null;
+            if (state.user) {
+              state.tickets = [res.ticket, ...(state.tickets || [])];
+            }
+            showToast('Your query was added to the Tickets system!');
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
           }
           return;
         }

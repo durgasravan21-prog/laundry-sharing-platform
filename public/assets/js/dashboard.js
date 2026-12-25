@@ -24,7 +24,7 @@ import {
   loadCashfreeSdk,
   defaultViewForUser,
   getClientScheduleStatus,
-} from './core.js?v=20261225d';
+} from './core.js?v=20261225e';
 
 export       async function verifyAndFinalizeOrder(orderId, fallbackMeta = {}) {
         try {
@@ -463,16 +463,37 @@ export function renderSearchCardHolders() {
         `;
       }
 
+      function renderWinnerRewardBanner(user) {
+        if (!user || user.isAdmin) return '';
+        const c1 = Number(user.freeLaundryDayCredits || 0);
+        const c2 = Number(user.referralDiscount50Credits || 0);
+        const c3 = Number(user.referralDiscount25Credits || 0);
+        if (c1 + c2 + c3 <= 0) return '';
+        const parts = [];
+        if (c1 > 0) parts.push(`🥇 ${c1}× 1 Day FREE Laundry (₹0)`);
+        if (c2 > 0) parts.push(`🥈 ${c2}× 50% Discount`);
+        if (c3 > 0) parts.push(`🥉 ${c3}× 25% Discount`);
+        return `
+          <div class="mb-4 p-4 rounded-xl bg-gradient-to-r from-[#fdf2ee] via-[#fffaf7] to-emerald-50 border border-emerald-300 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="text-xs font-extrabold uppercase tracking-wide text-[#be4016]">🎉 You Won Referral Rewards!</div>
+              <div class="text-xs sm:text-sm font-bold text-zinc-900 mt-0.5">${parts.join(' • ')}</div>
+            </div>
+            <button type="button" data-action="claim-referral-reward" class="btn-primary px-4 py-2 text-xs cursor-pointer">Claim Your Benefit →</button>
+          </div>
+        `;
+      }
+
       function renderSupportTicketsSection() {
         const tickets = state.tickets || [];
         return `
           <div class="mt-8 pt-6 border-t border-[#e6e4df] space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 class="text-base font-bold text-zinc-900">Help &amp; Support Tickets</h3>
-                <p class="text-xs text-zinc-500 mt-0.5">Need help with a payment, refund, laundry order, or account change? Raise a ticket directly to the admin.</p>
+                <h3 class="text-base font-bold text-zinc-900">Help, Queries &amp; Support Tickets</h3>
+                <p class="text-xs text-zinc-500 mt-0.5">Payment, refund, payout, referral reward, slot, or account queries go straight to Admin.</p>
               </div>
-              <button data-action="open-ticket-modal" class="btn-secondary px-3.5 py-2 text-xs font-semibold cursor-pointer">+ Raise a Ticket</button>
+              <button data-action="open-ticket-modal" class="btn-secondary px-3.5 py-2 text-xs font-semibold cursor-pointer">+ Submit Query / Ticket</button>
             </div>
             ${
               tickets.length === 0
@@ -587,6 +608,7 @@ export function renderSearchCardHolders() {
           <div class="fade-in">
             ${renderSelfieReviewBanner(user)}
             ${renderPasswordSetupBanner()}
+            ${renderWinnerRewardBanner(user)}
             ${renderFirstOrderFeedbackBanner(myBookings)}
             ${
               !sched.isWithinServiceHours
@@ -728,6 +750,7 @@ export function renderSearchCardHolders() {
         return `
           <div class="fade-in space-y-5">
             ${renderSelfieReviewBanner(user)}
+            ${renderWinnerRewardBanner(user)}
             ${
               !user.upiId
                 ? `<div class="p-4 rounded-2xl bg-red-50 border border-red-200 flex flex-wrap items-center justify-between gap-3">
@@ -1142,31 +1165,103 @@ export function renderSearchCardHolders() {
       }
 
 
-      function openRaiseTicketModal() {
+      function openReferralRewardWinnerModal(user, sig = '') {
+        if (!user || user.isAdmin) return;
+        const c1 = Number(user.freeLaundryDayCredits || 0);
+        const c2 = Number(user.referralDiscount50Credits || 0);
+        const c3 = Number(user.referralDiscount25Credits || 0);
+        if (c1 + c2 + c3 <= 0) return;
+
+        const prizes = [];
+        if (c1 > 0) {
+          prizes.push(`
+            <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">
+              <div class="font-bold text-xs sm:text-sm text-emerald-950">🥇 ${c1}× 1 Day FREE Laundry</div>
+              <span class="px-2 py-0.5 rounded-full bg-white border border-emerald-300 text-emerald-800 text-[11px] font-extrabold">₹0 (1–9 clothes)</span>
+            </div>`);
+        }
+        if (c2 > 0) {
+          prizes.push(`
+            <div class="p-3 rounded-xl bg-[#fdf2ee] border border-[#f5d5c8] flex items-center justify-between gap-2">
+              <div class="font-bold text-xs sm:text-sm text-zinc-900">🥈 ${c2}× 50% Discount Pass</div>
+              <span class="px-2 py-0.5 rounded-full bg-white border border-[#f5d5c8] text-[#be4016] text-[11px] font-extrabold">Half Price</span>
+            </div>`);
+        }
+        if (c3 > 0) {
+          prizes.push(`
+            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2">
+              <div class="font-bold text-xs sm:text-sm text-amber-950">🥉 ${c3}× 25% Discount Pass</div>
+              <span class="px-2 py-0.5 rounded-full bg-white border border-amber-300 text-amber-900 text-[11px] font-extrabold">25% Off</span>
+            </div>`);
+        }
+
+        openModal(`
+          <div class="surface-card max-w-md w-full p-6 shadow-2xl fade-in space-y-4 border-[#f5d5c8]" data-reward-sig="${esc(sig)}">
+            <div class="flex items-start justify-between gap-2">
+              <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#fdf2ee] border border-[#f5d5c8] text-[#be4016] text-[11px] font-extrabold uppercase">
+                <span>🏆 YOU WON THE REWARDS!</span>
+              </div>
+              <button type="button" data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
+            </div>
+            <div class="space-y-1">
+              <h3 class="text-xl font-extrabold text-zinc-900">Congratulations, ${esc(user.name)}!</h3>
+              <p class="text-xs text-zinc-600 leading-relaxed">
+                Admin awarded your weekly Referral Leaderboard prize(s) to your account in <strong>${esc(user.hostel)}</strong>. Claim your benefit right now!
+              </p>
+            </div>
+            <div class="space-y-2">${prizes.join('')}</div>
+            <div class="flex flex-col sm:flex-row gap-2 pt-1">
+              <button type="button" data-action="claim-referral-reward" class="btn-primary flex-1 py-2.5 px-4 text-xs sm:text-sm font-bold cursor-pointer">
+                🎁 Claim Your Benefit →
+              </button>
+              <button type="button" data-close-modal class="btn-secondary py-2.5 px-4 text-xs cursor-pointer">
+                Maybe Later
+              </button>
+            </div>
+          </div>
+        `);
+      }
+
+      function openRaiseTicketModal(prefill = {}) {
         const myBookings = state.bookings || [];
+        const cats = [
+          'Payment / Refund',
+          'Payout / UPI Settlement',
+          'Referral & Leaderboard Reward',
+          'Laundry Quality / Damage',
+          'Slot / Delay Issue',
+          'Account / Role / Hostel',
+          'Login / Verification / Selfie Help',
+          'General / Contact Query',
+          'Other',
+        ];
+        const selCat = prefill.category || 'Payment / Refund';
+        const selSubj = prefill.subject || '';
         openModal(`
           <div class="surface-card max-w-lg w-full p-6 shadow-2xl fade-in">
             <div class="flex items-center justify-between mb-2">
-              <h3 class="text-lg font-extrabold text-zinc-900">Raise a Support Ticket</h3>
+              <h3 class="text-lg font-extrabold text-zinc-900">Submit Query / Support Ticket</h3>
               <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
             </div>
-            <p class="text-xs text-zinc-500 mb-4">Your ticket goes straight to the LaundryShare Support Team (<a href="mailto:laundryshareservice@gmail.com" class="font-mono text-[#d94e1f] hover:underline">laundryshareservice@gmail.com</a>) for prompt resolution.</p>
+            <p class="text-xs text-zinc-500 mb-3">All queries go directly into Admin&apos;s Tickets inbox (<a href="mailto:laundryshareservice@gmail.com" class="font-mono text-[#d94e1f] hover:underline">laundryshareservice@gmail.com</a>) for resolution.</p>
+            <div class="flex flex-wrap gap-1.5 mb-3">
+              <button type="button" data-ticket-preset="Referral &amp; Leaderboard Reward|Referral reward or leaderboard point query" class="px-2 py-1 rounded-lg bg-[#fdf2ee] border border-[#f5d5c8] text-[#be4016] text-[11px] font-semibold cursor-pointer">🏆 Referral Reward</button>
+              <button type="button" data-ticket-preset="Payment / Refund|Cashfree payment / refund query" class="px-2 py-1 rounded-lg bg-[#f9f8f6] border border-[#e6e4df] text-zinc-700 text-[11px] font-semibold cursor-pointer">💳 Payment / Refund</button>
+              <button type="button" data-ticket-preset="Payout / UPI Settlement|Card holder UPI payout query" class="px-2 py-1 rounded-lg bg-[#f9f8f6] border border-[#e6e4df] text-zinc-700 text-[11px] font-semibold cursor-pointer">💰 UPI Payout</button>
+              <button type="button" data-ticket-preset="Account / Role / Hostel|Change hostel / room / deposit days" class="px-2 py-1 rounded-lg bg-[#f9f8f6] border border-[#e6e4df] text-zinc-700 text-[11px] font-semibold cursor-pointer">🏠 Hostel / Days</button>
+            </div>
             <form id="raiseTicketForm" class="space-y-3">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label class="block text-xs font-semibold text-zinc-700 mb-1">Category</label>
+                  <label class="block text-xs font-semibold text-zinc-700 mb-1">Query Category</label>
                   <select name="category" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white">
-                    <option value="Payment / Refund">Payment / Refund</option>
-                    <option value="Laundry Quality / Damage">Laundry Quality / Damage</option>
-                    <option value="Slot / Delay Issue">Slot / Delay Issue</option>
-                    <option value="Account / Role / Hostel">Account / Role / Hostel</option>
-                    <option value="Other">Other</option>
+                    ${cats.map((c) => `<option value="${esc(c)}" ${selCat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
                   </select>
                 </div>
                 <div>
                   <label class="block text-xs font-semibold text-zinc-700 mb-1">Related Booking (optional)</label>
                   <select name="bookingId" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white">
-                    <option value="">None / General</option>
+                    <option value="">None / General Query</option>
                     ${myBookings
                       .map(
                         (b) =>
@@ -1178,11 +1273,11 @@ export function renderSearchCardHolders() {
               </div>
               <div>
                 <label class="block text-xs font-semibold text-zinc-700 mb-1">Subject *</label>
-                <input name="subject" required minlength="3" maxlength="140" placeholder="Short summary of your issue" class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+                <input name="subject" required minlength="3" maxlength="140" value="${esc(selSubj)}" placeholder="Short summary of your query" class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
               </div>
               <div>
                 <label class="block text-xs font-semibold text-zinc-700 mb-1">Description *</label>
-                <textarea name="description" rows="3" required minlength="5" maxlength="2000" placeholder="Describe what happened, including order ID or hostel details..." class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"></textarea>
+                <textarea name="description" rows="3" required minlength="5" maxlength="2000" placeholder="Describe your query, including order ID, referral, or hostel details..." class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm"></textarea>
               </div>
               <div class="flex justify-end gap-2 pt-2">
                 <button type="button" data-close-modal class="btn-secondary px-4 py-2 text-xs cursor-pointer">Cancel</button>
@@ -1269,6 +1364,7 @@ export {
   openSetPasswordModal,
   renderFeedbackStarButtons,
   openFeedbackModal,
+  openReferralRewardWinnerModal,
   openRaiseTicketModal,
   openProofUploadModal,
   openDisputeModal,

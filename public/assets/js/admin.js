@@ -12,7 +12,7 @@ import {
   renderSkeletonCards,
   openModal,
   getClientScheduleStatus,
-} from './core.js?v=20261225d';
+} from './core.js?v=20261225e';
 
 export       function renderAdminDashboard() {
         const pendingUsers = state.adminPendingUsers;
@@ -597,46 +597,95 @@ export       function renderAdminDashboard() {
                 }
               </div>`;
         } else if (state.adminTab === 'tickets') {
-          bodyHtml =
-            state.adminTickets.length === 0
-              ? `<div class="surface-card p-8 text-center text-sm text-zinc-500">No support tickets submitted yet.</div>`
-              : `<div class="space-y-3">
-                  ${state.adminTickets
-                    .map((t) => {
-                      const tMeta = TICKET_STATUS_META[t.status] || TICKET_STATUS_META.open;
-                      const ticketUser = state.adminUsers.find((x) => String(x._id) === String(t.userId));
-                      return `
-                        <div class="surface-card p-4 flex flex-wrap items-start justify-between gap-3">
-                          <div class="space-y-1 flex-1 min-w-[240px]">
-                            <div class="flex flex-wrap items-center gap-2">
-                              <span class="font-bold text-sm text-zinc-900">${esc(t.subject)}</span>
-                              <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${tMeta.bg} ${tMeta.border} ${tMeta.text}">${tMeta.label}</span>
-                              <span class="px-2 py-0.5 rounded bg-zinc-100 text-zinc-700 text-[10px] font-semibold">${esc(t.category)}</span>
+          const tSearch = String(state.adminTicketQuery || '').trim().toLowerCase();
+          const tStatus = String(state.adminTicketStatus || 'all');
+          const tCat = String(state.adminTicketCategory || 'all');
+          const cats = [
+            'Payment / Refund',
+            'Payout / UPI Settlement',
+            'Referral & Leaderboard Reward',
+            'Laundry Quality / Damage',
+            'Slot / Delay Issue',
+            'Account / Role / Hostel',
+            'Login / Verification / Selfie Help',
+            'General / Contact Query',
+            'Other',
+          ];
+          const filteredTickets = (state.adminTickets || []).filter((t) => {
+            if (tStatus !== 'all' && t.status !== tStatus) return false;
+            if (tCat !== 'all' && t.category !== tCat) return false;
+            if (tSearch) {
+              const hay = `${t.subject} ${t.description} ${t.category} ${t.userName} ${t.userEmail} ${t.registrationNumber || ''} ${t.hostel || ''} ${t.source || ''}`.toLowerCase();
+              if (!hay.includes(tSearch)) return false;
+            }
+            return true;
+          });
+          bodyHtml = `<div class="space-y-3">
+            <div class="surface-card p-3 flex flex-wrap items-center gap-2">
+              <input id="adminTicketSearchInput" type="search" value="${esc(state.adminTicketQuery || '')}" placeholder="Search all queries by name, email, reg no, category, or text..." class="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg border border-[#e6e4df] text-xs focus:outline-none focus:border-[#d94e1f]"/>
+              <select id="adminTicketStatusFilter" class="px-2.5 py-1.5 rounded-lg border border-[#e6e4df] text-xs bg-white">
+                <option value="all" ${tStatus === 'all' ? 'selected' : ''}>All Statuses</option>
+                <option value="open" ${tStatus === 'open' ? 'selected' : ''}>Open</option>
+                <option value="in_progress" ${tStatus === 'in_progress' ? 'selected' : ''}>In Progress</option>
+                <option value="resolved" ${tStatus === 'resolved' ? 'selected' : ''}>Resolved</option>
+                <option value="closed" ${tStatus === 'closed' ? 'selected' : ''}>Closed</option>
+              </select>
+              <select id="adminTicketCategoryFilter" class="px-2.5 py-1.5 rounded-lg border border-[#e6e4df] text-xs bg-white">
+                <option value="all" ${tCat === 'all' ? 'selected' : ''}>All Query Categories</option>
+                ${cats.map((c) => `<option value="${esc(c)}" ${tCat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+              </select>
+              <span class="text-xs text-zinc-500 tabular-nums">${filteredTickets.length} query(ies)</span>
+            </div>
+            ${
+              filteredTickets.length === 0
+                ? `<div class="surface-card p-8 text-center text-sm text-zinc-500">No queries or support tickets match your filter.</div>`
+                : `<div class="space-y-3">
+                    ${filteredTickets
+                      .map((t) => {
+                        const tMeta = TICKET_STATUS_META[t.status] || TICKET_STATUS_META.open;
+                        const ticketUser = state.adminUsers.find((x) => String(x._id) === String(t.userId));
+                        const roleLabel =
+                          t.userRole === 'guest'
+                            ? 'Guest / Contact'
+                            : t.userRole === 'cardHolder'
+                            ? 'Card Holder'
+                            : 'Requester';
+                        const srcBadge = t.source && t.source !== 'dashboard' ? `<span class="px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-800 text-[10px] font-bold uppercase">${esc(t.source)}</span>` : '';
+                        return `
+                          <div class="surface-card p-4 flex flex-wrap items-start justify-between gap-3">
+                            <div class="space-y-1 flex-1 min-w-[240px]">
+                              <div class="flex flex-wrap items-center gap-2">
+                                <span class="font-bold text-sm text-zinc-900">${esc(t.subject)}</span>
+                                <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${tMeta.bg} ${tMeta.border} ${tMeta.text}">${tMeta.label}</span>
+                                <span class="px-2 py-0.5 rounded bg-zinc-100 text-zinc-700 text-[10px] font-semibold">${esc(t.category)}</span>
+                                ${srcBadge}
+                              </div>
+                              <div class="text-xs text-zinc-500">
+                                From: <strong class="text-zinc-800">${esc(t.userName)}</strong>${t.registrationNumber ? ` (<span class="font-mono text-zinc-700">Reg: ${esc(t.registrationNumber)}</span>)` : ''} (${esc(t.userEmail)} • ${roleLabel} • ${esc(ticketUser?.hostel || t.hostel || 'N/A')}${ticketUser?.isCardHolder && Array.isArray(ticketUser.depositDays) && ticketUser.depositDays.length ? ` • Days: ${ticketUser.depositDays.map((d) => d.slice(0, 3)).join(' & ')}` : ''})
+                                ${t.bookingId ? ` • Booking: <span class="font-mono">${esc(t.bookingId)}</span>` : ''}
+                              </div>
+                              <p class="text-xs text-zinc-700 pt-1">${esc(t.description)}</p>
+                              ${
+                                t.adminReply
+                                  ? `<div class="mt-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900"><strong>Your Reply:</strong> ${esc(t.adminReply)}</div>`
+                                  : ''
+                              }
                             </div>
-                            <div class="text-xs text-zinc-500">
-                              From: <strong class="text-zinc-800">${esc(t.userName)}</strong>${t.registrationNumber ? ` (<span class="font-mono text-zinc-700">Reg: ${esc(t.registrationNumber)}</span>)` : ''} (${esc(t.userEmail)} • ${t.userRole === 'cardHolder' ? 'Card Holder' : 'Requester'} • ${esc(ticketUser?.hostel || t.hostel || 'LPU')}${ticketUser?.isCardHolder && Array.isArray(ticketUser.depositDays) && ticketUser.depositDays.length ? ` • Days: ${ticketUser.depositDays.map((d) => d.slice(0, 3)).join(' & ')}` : ''})
-                              ${t.bookingId ? ` • Booking: <span class="font-mono">${esc(t.bookingId)}</span>` : ''}
+                            <div class="flex flex-wrap gap-1.5">
+                              ${
+                                ticketUser && !ticketUser.isAdmin
+                                  ? `<button data-open-user-reset="${ticketUser._id}" data-from-ticket-id="${t._id}" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Change Hostel / Days</button>`
+                                  : ''
+                              }
+                              <button data-open-ticket-resolve="${t._id}" class="btn-primary px-3 py-1.5 text-xs cursor-pointer">${t.status === 'resolved' || t.status === 'closed' ? 'Update Reply' : 'Solve / Reply'}</button>
                             </div>
-                            <p class="text-xs text-zinc-700 pt-1">${esc(t.description)}</p>
-                            ${
-                              t.adminReply
-                                ? `<div class="mt-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900"><strong>Your Reply:</strong> ${esc(t.adminReply)}</div>`
-                                : ''
-                            }
                           </div>
-                          <div class="flex flex-wrap gap-1.5">
-                            ${
-                              ticketUser && !ticketUser.isAdmin
-                                ? `<button data-open-user-reset="${ticketUser._id}" data-from-ticket-id="${t._id}" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Change Hostel / Days</button>`
-                                : ''
-                            }
-                            <button data-open-ticket-resolve="${t._id}" class="btn-primary px-3 py-1.5 text-xs cursor-pointer">${t.status === 'resolved' || t.status === 'closed' ? 'Update Reply' : 'Solve / Reply'}</button>
-                          </div>
-                        </div>
-                      `;
-                    })
-                    .join('')}
-                </div>`;
+                        `;
+                      })
+                      .join('')}
+                  </div>`
+            }
+          </div>`;
         } else if (state.adminTab === 'feedbacks') {
           const avg = Number(state.adminFeedbackMeta?.averageRating || 0);
           bodyHtml = `
@@ -800,7 +849,7 @@ export       function renderAdminDashboard() {
               ${tabBtn('pending', `Approvals (${pendingUsers.length})`)}
               ${tabBtn('payouts', `UPI Payouts (${pendingPayoutCount})`)}
               ${tabBtn('referrals', `🏆 Referral Board (${state.adminReferrals?.leaderboard?.length ?? 0})`)}
-              ${tabBtn('tickets', `Tickets (${openTicketsCount})`)}
+              ${tabBtn('tickets', `Queries &amp; Tickets (${openTicketsCount})`)}
               ${tabBtn('feedbacks', `Feedbacks (${state.adminFeedbacks.length})`)}
               ${tabBtn('bookings', `All Bookings (${state.adminBookings.length})`)}
               ${tabBtn('users', `All Users (${state.adminUsers.length})`)}

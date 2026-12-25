@@ -186,16 +186,33 @@ const settingsSchema = new mongoose.Schema(
 
 const ticketSchema = new mongoose.Schema(
   {
-    userId: { type: String, required: true, index: true },
-    userRole: { type: String, enum: ['requester', 'cardHolder', 'admin'], default: 'requester' },
+    userId: { type: String, default: '', index: true },
+    userRole: { type: String, enum: ['requester', 'cardHolder', 'admin', 'guest'], default: 'requester' },
     userName: { type: String, required: true, trim: true },
     userEmail: { type: String, required: true, lowercase: true, trim: true },
+    registrationNumber: { type: String, default: '', trim: true },
+    mobileNumber: { type: String, default: '', trim: true },
     hostel: { type: String, default: '', trim: true },
     bookingId: { type: String, default: '', trim: true },
+    source: {
+      type: String,
+      enum: ['dashboard', 'contact', 'leaderboard', 'login_help'],
+      default: 'dashboard',
+    },
     category: {
       type: String,
       required: true,
-      enum: ['Payment / Refund', 'Laundry Quality / Damage', 'Slot / Delay Issue', 'Account / Role / Hostel', 'Other'],
+      enum: [
+        'Payment / Refund',
+        'Payout / UPI Settlement',
+        'Referral & Leaderboard Reward',
+        'Laundry Quality / Damage',
+        'Slot / Delay Issue',
+        'Account / Role / Hostel',
+        'Login / Verification / Selfie Help',
+        'General / Contact Query',
+        'Other',
+      ],
       default: 'Other',
     },
     subject: { type: String, required: true, trim: true },

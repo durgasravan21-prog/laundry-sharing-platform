@@ -601,3 +601,23 @@ export async function sendReferralWinnerEmail({
   });
 }
 
+export async function sendTicketReplyEmail({ email, name, subject, category, adminReply, status }) {
+  if (!email || !adminReply) return { sent: false, reason: 'No recipient or reply' };
+  const cleanStatus = String(status || 'resolved').replace('_', ' ').toUpperCase();
+  const html = wrapCleanInboxHtml(`
+    <p>Hi ${escHtml(name || 'Student')},</p>
+    <p>Our LaundryShare Support Team has updated your query/ticket (<strong>${escHtml(cleanStatus)}</strong>):</p>
+    <p><strong>Category:</strong> ${escHtml(category || 'General')}<br/>
+    <strong>Subject:</strong> ${escHtml(subject || '')}</p>
+    <p><strong>Admin Reply:</strong><br/>${escHtml(adminReply)}</p>
+    <p>Open LaundryShare anytime: <a href="${escHtml(SITE_URL)}" style="color:#b45309;">${escHtml(SITE_URL)}</a></p>
+    <p>Regards,<br/>LaundryShare Student Team</p>
+  `);
+  return sendServiceEmail({
+    to: email,
+    subject: `Re: ${subject || 'Your LaundryShare Support Query'} [${cleanStatus}]`,
+    html,
+    text: `Hi ${name || 'Student'},\n\nUpdate on your LaundryShare query (${category || 'General'} - ${subject || ''}) [${cleanStatus}]:\n\nAdmin Reply: ${adminReply}\n\nRegards,\nLaundryShare Student Team`,
+  });
+}
+

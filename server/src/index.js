@@ -207,7 +207,7 @@ const vitalsLimiter = createRateLimiter({ windowMs: 60000, max: 120, keyPrefix: 
 app.get('/health', (_req, res) => {
   res.json({
     ok: true,
-    assetVersion: '20261225d',
+    assetVersion: '20261225e',
     database: db.isMongo() ? 'mongodb' : 'in-memory',
     cashfreeMode: env.cashfreeEnv,
     cashfreeConfigured: isCashfreeConfigured(),

@@ -278,3 +278,28 @@ export function requireAdmin(req, res, next) {
   }
   next();
 }
+
+export async function optionalAuth(req, _res, next) {
+  try {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) return next();
+
+    let user = null;
+    const localClaims = verifyAuthToken(token);
+    if (localClaims?.sub) {
+      user = await db.findUserById(localClaims.sub);
+    } else if (env.firebaseProjectId) {
+      const fbClaims = await verifyFirebaseIdToken(token);
+      if (fbClaims?.email) {
+        user = await db.findUserByEmail(fbClaims.email);
+      }
+    }
+    if (user && !user.isBanned) {
+      req.user = user;
+    }
+  } catch {
+    // Ignore invalid optional auth header
+  }
+  next();
+}

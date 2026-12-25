@@ -14,7 +14,7 @@ import {
   defaultViewForUser,
   getClientScheduleStatus,
   getReferralShareUrl,
-} from './core.js?v=20261225d';
+} from './core.js?v=20261225e';
 
       function openWelcomeOfferModal() {
         const user = state.user;
@@ -733,12 +733,89 @@ export function openForgotPasswordModal() {
       }
 
       function renderContactPage() {
+        const u = state.user;
+        const preName = u?.name || '';
+        const preEmail = u?.email || '';
+        const preHostel = u?.hostel || '';
+        const preReg = u?.registrationNumber || '';
+        const submitted = state.publicQuerySuccess || null;
+        const cats = [
+          'General / Contact Query',
+          'Payment / Refund',
+          'Payout / UPI Settlement',
+          'Referral & Leaderboard Reward',
+          'Laundry Quality / Damage',
+          'Slot / Delay Issue',
+          'Account / Role / Hostel',
+          'Login / Verification / Selfie Help',
+          'Other',
+        ];
+        const preCat = state.queryDraft?.category || 'General / Contact Query';
+        const preSubj = state.queryDraft?.subject || '';
+
         return renderPolicyShell(
-          'Contact Us',
-          'Student Peer Support, Platform Purpose & Grievance Redressal for LaundryShare',
+          'Contact &amp; Support Queries',
+          'Submit Any Query Directly to the LaundryShare Tickets System',
           `
             <div class="p-4 rounded-xl bg-amber-50/80 border border-amber-200 text-xs text-amber-950 leading-relaxed">
               <strong>Independent Platform Notice:</strong> LaundryShare is <strong>not an official LPU application</strong> or operated by Lovely Professional University. It is built solely by students to help peers who do not use all their laundry card services share spare slots with fellow students and earn INR payouts.
+            </div>
+
+            <!-- Submit Any Query Into Tickets System -->
+            <div class="surface-card p-5 space-y-3 border-[#f5d5c8] bg-gradient-to-br from-[#fffaf7] to-white">
+              <div>
+                <h2 class="text-base font-extrabold text-zinc-900">Submit a Query / Support Ticket</h2>
+                <p class="text-xs text-zinc-500 mt-0.5">All payment, referral reward, payout, login, account, or general queries go directly into Admin&apos;s Tickets inbox with email updates.</p>
+              </div>
+              ${
+                submitted
+                  ? `<div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 space-y-1">
+                      <div class="font-bold">✅ Query added to the Tickets system!</div>
+                      <div>Subject: <strong>${esc(submitted.subject)}</strong> (${esc(submitted.category)}) &bull; Status: <strong class="uppercase">${esc(submitted.status || 'open')}</strong></div>
+                      <div>Ticket ID: <span class="font-mono">${esc(submitted._id || '')}</span></div>
+                    </div>`
+                  : ''
+              }
+              <form id="publicQueryForm" class="space-y-3">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs font-semibold text-zinc-700 mb-1">Your Name *</label>
+                    <input name="name" required value="${esc(preName)}" ${u ? 'readonly' : ''} placeholder="Student Name" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm ${u ? 'bg-zinc-50 text-zinc-600' : 'bg-white'}"/>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-zinc-700 mb-1">Email Address *</label>
+                    <input name="email" type="email" required value="${esc(preEmail)}" ${u ? 'readonly' : ''} placeholder="student@lpu.in" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm ${u ? 'bg-zinc-50 text-zinc-600' : 'bg-white'}"/>
+                  </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label class="block text-xs font-semibold text-zinc-700 mb-1">Query Category *</label>
+                    <select name="category" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white">
+                      ${cats.map((c) => `<option value="${esc(c)}" ${preCat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-zinc-700 mb-1">Hostel (optional)</label>
+                    <input name="hostel" value="${esc(preHostel)}" placeholder="e.g. BH-1" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white"/>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-zinc-700 mb-1">Reg No (optional)</label>
+                    <input name="registrationNumber" value="${esc(preReg)}" placeholder="e.g. 12214567" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white"/>
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-zinc-700 mb-1">Subject *</label>
+                  <input name="subject" required minlength="3" maxlength="140" value="${esc(preSubj)}" placeholder="Brief summary of your query" class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white"/>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-zinc-700 mb-1">Query Details *</label>
+                  <textarea name="description" rows="3" required minlength="5" maxlength="2000" placeholder="Include Order ID, referral details, or hostel/account info if relevant..." class="w-full px-3.5 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white"></textarea>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <span class="text-[11px] text-zinc-500">Tracked directly in Admin Tickets (${u ? 'also visible in your Dashboard' : 'replies emailed to you'}).</span>
+                  <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">Submit Query to Tickets</button>
+                </div>
+              </form>
             </div>
 
             <div class="grid sm:grid-cols-2 gap-4">
@@ -752,7 +829,7 @@ export function openForgotPasswordModal() {
                 <div class="font-semibold text-[#1c1b18]">
                   <a href="mailto:laundryshareservice@gmail.com" class="text-[#d94e1f] hover:underline">laundryshareservice@gmail.com</a>
                 </div>
-                <p class="text-xs text-zinc-600">Support Hours: Monday to Sunday, 08:00 AM – 09:00 PM IST. You can also raise an In-App Support Ticket from your dashboard. Payment &amp; refund queries are answered within 24 hours.</p>
+                <p class="text-xs text-zinc-600">Support Hours: Monday to Sunday, 08:00 AM – 09:00 PM IST. Queries submitted above or from your dashboard are answered within 24 hours.</p>
               </div>
             </div>
 
@@ -760,11 +837,6 @@ export function openForgotPasswordModal() {
               <div class="text-xs font-semibold uppercase tracking-wider text-zinc-500">Service Area</div>
               <div class="font-semibold text-[#1c1b18]">Phagwara Student Hostel Blocks (BH-1 to BH-8, GH-1 to GH-6, Apartments)</div>
               <p class="text-xs text-zinc-600">Jalandhar - Delhi G.T. Road, Phagwara, Punjab 144411, India</p>
-            </div>
-
-            <div class="space-y-2">
-              <h2 class="text-base font-semibold text-[#1c1b18]">Dispute &amp; Payment Assistance</h2>
-              <p>For any transaction failure, UPI payout inquiry, hostel verification update, or refund status check, email <a href="mailto:laundryshareservice@gmail.com" class="text-[#d94e1f] font-medium hover:underline">laundryshareservice@gmail.com</a> with your registered email, hostel name, and Cashfree Order ID, or raise a Support Ticket from your dashboard.</p>
             </div>
           `
         );
@@ -1142,6 +1214,10 @@ export function openForgotPasswordModal() {
               <div class="surface-card px-3 py-2"><strong class="text-[#be4016]">Podium:</strong> 🥇 1 Day FREE &bull; 🥈 50% Off &bull; 🥉 25% Off</div>
               <div class="surface-card px-3 py-2"><strong class="text-emerald-700">🎁 Friends:</strong> 1st cloth FREE (−₹10)</div>
               <div class="surface-card px-3 py-2"><strong class="text-zinc-900">💰 Card Holders:</strong> Full ₹8/cloth payout</div>
+            </div>
+            <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-500 px-1">
+              <span>Questions about points or claiming rewards?</span>
+              <button type="button" data-open-quick-query="Referral &amp; Leaderboard Reward|Referral reward or points query" class="font-bold text-[#be4016] hover:underline cursor-pointer">Raise Referral Query Ticket →</button>
             </div>
 
             ${
