@@ -14,7 +14,7 @@ import {
   defaultViewForUser,
   getClientScheduleStatus,
   getReferralShareUrl,
-} from './core.js?v=20261223g';
+} from './core.js?v=20261223h';
 
       function openWelcomeOfferModal() {
         const user = state.user;
@@ -103,64 +103,96 @@ export       function renderHome() {
         const topLeaders = Array.isArray(lbData.leaderboard) ? lbData.leaderboard.slice(0, 3) : [];
         const currentRound = Number(lbData.round || state.config.referralRound || 1);
         const homeRefNotice = homeRefCode
-          ? `<div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-3 text-emerald-950">
-              <div class="text-xs sm:text-sm leading-relaxed">
-                <strong>🎁 Invited via Referral Code <span class="font-mono px-1.5 py-0.5 rounded bg-white border border-emerald-300">${esc(homeRefCode)}</span>!</strong>
-                <span class="block text-xs text-emerald-800 mt-0.5">Register and place your 1st booking (get 1st cloth FREE on 2+ clothes!) so your friend earns +1 point on the weekly leaderboard.</span>
-              </div>
-              <button data-nav="register" class="btn-primary px-4 py-2 text-xs shrink-0 cursor-pointer">Register with Referral →</button>
+          ? `<div class="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-emerald-950 text-xs">
+              <span><strong>🎁 Referral <span class="font-mono px-1.5 py-0.5 rounded bg-white border border-emerald-300">${esc(homeRefCode)}</span> applied!</strong> Register &amp; place 1st booking (1st cloth FREE on 2+) to credit your friend.</span>
+              <button data-nav="register" class="btn-primary px-3.5 py-1.5 text-xs shrink-0 cursor-pointer">Register →</button>
             </div>`
           : '';
 
+        const referralSectionHtml = refBoardActive
+          ? `<!-- Compact Weekly Referral Leaderboard -->
+            <section class="surface-card p-4 sm:p-5 bg-gradient-to-r from-[#fdf2ee] via-[#fffaf7] to-[#f4fbf6] border-[#f5d5c8] space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2.5">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-[#f5d5c8] text-[#be4016] text-[11px] font-extrabold uppercase">
+                    <i data-lucide="trophy" class="w-3 h-3"></i> Round #${currentRound}
+                  </span>
+                  <h2 class="text-base sm:text-lg font-extrabold text-zinc-900">Refer &amp; Win 1 Day FREE Laundry (₹0)</h2>
+                </div>
+                <div class="flex flex-wrap gap-2 shrink-0">
+                  <button data-nav="leaderboard" class="btn-primary px-3.5 py-1.5 text-xs cursor-pointer">Leaderboard →</button>
+                  <button data-nav="${state.user ? 'leaderboard' : 'register'}" class="btn-secondary px-3.5 py-1.5 text-xs cursor-pointer">${state.user ? 'My Link' : 'Join &amp; Share'}</button>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-700">
+                <span><strong class="text-[#be4016]">#1 Weekly:</strong> 1 Day FREE (1–9 clothes, ₹0)</span>
+                <span><strong class="text-emerald-700">Friends:</strong> 1st cloth FREE (−₹10)</span>
+                <span><strong class="text-zinc-900">Card Holders:</strong> Full ₹8/cloth payout</span>
+                <span class="text-zinc-500">• Friend's 1st paid booking = +1 pt</span>
+              </div>
+
+              ${
+                topLeaders.length > 0
+                  ? `<div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      ${topLeaders
+                        .map((r) => {
+                          const medal = r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : '🥉';
+                          return `<div class="px-3 py-2 rounded-xl bg-white border border-[#e6e4df] flex items-center justify-between gap-2 text-xs">
+                            <span class="font-bold text-zinc-900 truncate">${medal} #${r.rank} ${esc(r.name)} <span class="font-normal text-zinc-500">(${esc(r.hostel)})</span></span>
+                            <span class="font-extrabold text-[#be4016] tabular-nums shrink-0">${r.qualifiedCount} pt${r.qualifiedCount === 1 ? '' : 's'}</span>
+                          </div>`;
+                        })
+                        .join('')}
+                    </div>`
+                  : ''
+              }
+            </section>`
+          : '';
+
         return `
-          <div class="fade-in space-y-12">
+          <div class="fade-in space-y-7">
             ${homeScheduleNotice}
             ${homeRefNotice}
             <!-- Hero Section -->
-            <section class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center pt-2">
-              <div class="lg:col-span-7 space-y-5">
+            <section class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center pt-1">
+              <div class="lg:col-span-7 space-y-4">
                 <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#fdf2ee] border border-[#f5d5c8] text-[#be4016] text-xs font-bold">
                   <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
                   <span>Independent Student Utility • Not an LPU Official App</span>
                 </div>
 
-                <h1 class="text-4xl sm:text-[42px] font-extrabold text-zinc-900 leading-[1.1]">
+                <h1 class="text-3xl sm:text-[40px] font-extrabold text-zinc-900 leading-[1.1]">
                   Why keep your laundry card idle? Let it earn back for you.
                 </h1>
 
-                <p class="text-base text-zinc-600 leading-relaxed max-w-xl">
-                  Why keep your laundry card idle when you&rsquo;re not using it? Let it earn back something for you &mdash; that&rsquo;s <strong class="text-zinc-900">LaundryShare</strong>! Book verified student card holders in your hostel at <strong class="text-zinc-900">₹10/cloth</strong>, or turn unused 9-cloth card capacity into <strong class="text-zinc-900">₹8/cloth</strong> earnings on your two deposit days.
+                <p class="text-sm sm:text-base text-zinc-600 leading-relaxed max-w-xl">
+                  Book verified hostel Card Holders at <strong class="text-zinc-900">₹10/cloth</strong>, or earn <strong class="text-zinc-900">₹8/cloth</strong> sharing unused 9-cloth slots on your 2 deposit days.
                 </p>
 
-                <div class="p-4 rounded-2xl bg-gradient-to-r from-[#fdf2ee] via-[#fff7f4] to-[#f4fbf6] border border-[#f5d5c8] flex flex-col sm:flex-row sm:items-center justify-between gap-3 max-w-xl">
-                  <div class="space-y-0.5">
-                    <div class="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-[#be4016]">
-                      <i data-lucide="gift" class="w-3.5 h-3.5"></i>
-                      <span>Welcome Offer &bull; Pay Less, Use More</span>
-                    </div>
-                    <p class="text-sm font-bold text-zinc-900">
-                      Get <span class="text-[#c84b20]">1 Cloth FREE (&minus;₹10)</span> on your first booking (2+ clothes)!
-                    </p>
-                  </div>
-                  <button data-open-welcome="1" class="btn-primary px-4 py-2 text-xs shrink-0 cursor-pointer">
+                <div class="px-4 py-3 rounded-2xl bg-gradient-to-r from-[#fdf2ee] via-[#fff7f4] to-[#f4fbf6] border border-[#f5d5c8] flex flex-wrap items-center justify-between gap-3 max-w-xl">
+                  <p class="text-xs sm:text-sm font-bold text-zinc-900">
+                    🎁 <span class="text-[#c84b20]">1st Cloth FREE (−₹10)</span> on your first booking (2+ clothes)!
+                  </p>
+                  <button data-open-welcome="1" class="btn-primary px-3.5 py-1.5 text-xs shrink-0 cursor-pointer">
                     View Offer
                   </button>
                 </div>
 
-                <div class="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 text-xs text-amber-950 leading-relaxed">
-                  <strong>Disclaimer:</strong> LaundryShare is an <strong>independent student-run platform and is NOT an official LPU app</strong> or affiliated with Lovely Professional University. It exists purely to help students who are not using their full laundry services help fellow hostel students and earn some pocket money.
+                <div class="px-3.5 py-2.5 rounded-xl bg-amber-50/80 border border-amber-200 text-[11px] text-amber-950">
+                  <strong>Disclaimer:</strong> Independent student-run peer utility — <strong>NOT an official LPU app</strong>. Built strictly to share unused hostel laundry slots.
                 </div>
 
-                <div class="flex flex-wrap items-center gap-3 pt-1">
-                  <button data-action="google-login" class="btn-primary px-5 py-3 text-sm flex items-center gap-2 cursor-pointer">
+                <div class="flex flex-wrap items-center gap-3 pt-0.5">
+                  <button data-action="google-login" class="btn-primary px-5 py-2.5 text-sm flex items-center gap-2 cursor-pointer">
                     <i data-lucide="chrome" class="w-4 h-4"></i>
                     <span>Continue with Google</span>
                   </button>
-                  <button data-nav="login" class="btn-secondary px-5 py-3 text-sm cursor-pointer">Sign In with Email</button>
-                  <button data-nav="register" class="px-4 py-3 text-sm font-semibold text-[#d94e1f] hover:underline cursor-pointer">Register Student Account →</button>
+                  <button data-nav="login" class="btn-secondary px-4 py-2.5 text-sm cursor-pointer">Sign In</button>
+                  <button data-nav="register" class="px-3 py-2.5 text-sm font-semibold text-[#d94e1f] hover:underline cursor-pointer">Register →</button>
                 </div>
 
-                <div class="flex flex-wrap items-center gap-3 pt-2 text-xs text-zinc-500">
+                <div class="flex flex-wrap items-center gap-2.5 text-xs text-zinc-500">
                   <span class="inline-flex items-center gap-1.5">
                     <span class="w-2 h-2 rounded-full ${state.backendConnected ? 'bg-emerald-600' : 'bg-amber-500'}"></span>
                     ${state.backendConnected ? 'API Online' : 'Connecting...'}
@@ -168,9 +200,9 @@ export       function renderHome() {
                   <span>•</span>
                   <span>${esc(todayName)} (IST)</span>
                   <span>•</span>
-                  <span>Service: <strong class="text-zinc-700">7:00 AM – 7:00 PM IST</strong></span>
+                  <span>7:00 AM – 7:00 PM IST</span>
                   <span>•</span>
-                  <span>${sched.isBookingOpenToday ? 'Deposit Booking Open Until 6:15 PM' : '<strong class="text-red-700">Deposit Booking Closed (6:15 PM Cutoff)</strong>'}</span>
+                  <span>${sched.isBookingOpenToday ? 'Booking until 6:15 PM' : '<strong class="text-red-700">Booking Closed (6:15 PM)</strong>'}</span>
                   <span>•</span>
                   <span>${cfStatus}</span>
                 </div>
@@ -178,7 +210,7 @@ export       function renderHome() {
 
               <!-- Interactive Split & 9-Slot Preview Card -->
               <div class="lg:col-span-5">
-                <div class="surface-card p-6 space-y-5">
+                <div class="surface-card p-5 space-y-4">
                   <div class="flex items-center justify-between">
                     <div>
                       <div class="text-xs font-semibold text-zinc-500 uppercase tracking-wider">Transparent Split</div>
@@ -264,192 +296,65 @@ export       function renderHome() {
               </div>
             </section>
 
-            <!-- How It Works -->
-            <section class="space-y-4">
-              <div>
-                <h2 class="text-xl font-extrabold text-zinc-900">Built for LPU Hostel Trust</h2>
-                <p class="text-sm text-zinc-500 mt-0.5">Every safeguard is enforced server-side from verification to pickup.</p>
+            ${referralSectionHtml}
+
+            <!-- How It Works (Compact) -->
+            <section class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div class="surface-card p-4 space-y-1">
+                <h3 class="font-bold text-sm text-zinc-900">1. Hostel Isolated</h3>
+                <p class="text-xs text-zinc-600">Only match &amp; book students in your own hostel block.</p>
               </div>
-              <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div class="surface-card p-5 space-y-2">
-                  <div class="w-9 h-9 rounded-lg bg-[#fdf2ee] text-[#d94e1f] flex items-center justify-center">
-                    <i data-lucide="building-2" class="w-4 h-4"></i>
-                  </div>
-                  <h3 class="font-bold text-sm text-zinc-900">1. Strict Hostel Isolation</h3>
-                  <p class="text-xs text-zinc-600 leading-relaxed">BH-1 to BH-8, GH-1 to GH-6, and Apartments are strictly isolated. You only discover and book students in your own hostel.</p>
-                </div>
-
-                <div class="surface-card p-5 space-y-2">
-                  <div class="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center">
-                    <i data-lucide="credit-card" class="w-4 h-4"></i>
-                  </div>
-                  <h3 class="font-bold text-sm text-zinc-900">2. Pay First via Cashfree</h3>
-                  <p class="text-xs text-zinc-600 leading-relaxed">Orders are created only after Cashfree verifies payment. Rejections or pre-deposit cancellations trigger automatic refunds.</p>
-                </div>
-
-                <div class="surface-card p-5 space-y-2">
-                  <div class="w-9 h-9 rounded-lg bg-zinc-100 text-zinc-800 flex items-center justify-center">
-                    <i data-lucide="camera" class="w-4 h-4"></i>
-                  </div>
-                  <h3 class="font-bold text-sm text-zinc-900">3. Photo Proof &amp; 3-Day Return</h3>
-                  <p class="text-xs text-zinc-600 leading-relaxed">Phone numbers stay hidden until acceptance. Counter deposit and return-ready photo proofs track the 3-day return clock.</p>
-                </div>
+              <div class="surface-card p-4 space-y-1">
+                <h3 class="font-bold text-sm text-zinc-900">2. Pay First (Cashfree)</h3>
+                <p class="text-xs text-zinc-600">Auto-refunded if cancelled before deposit.</p>
+              </div>
+              <div class="surface-card p-4 space-y-1">
+                <h3 class="font-bold text-sm text-zinc-900">3. Photo Proof &amp; 3-Day Clock</h3>
+                <p class="text-xs text-zinc-600">Contacts unlock after payment; deposit &amp; return photos verified.</p>
               </div>
             </section>
 
             <!-- Products & Services (Pricing in INR) -->
-            <section id="services" class="space-y-4">
-              <div class="flex flex-wrap items-end justify-between gap-2">
-                <div>
-                  <h2 class="text-xl font-extrabold text-zinc-900">Products &amp; Services (Pricing in INR)</h2>
-                  <p class="text-sm text-zinc-500 mt-0.5">All services are strictly priced in Indian Rupees (INR) at ₹10.00 INR per cloth (+ ${sim.rates.customerGatewayFeePercent}% gateway fee &amp; ${sim.rates.gstPercent}% GST on fees).</p>
-                </div>
-                <span class="px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">Currency: INR (₹)</span>
+            <section id="services" class="space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-lg font-extrabold text-zinc-900">Pricing in INR (₹10 / cloth + ${sim.rates.customerGatewayFeePercent}% fee &amp; ${sim.rates.gstPercent}% GST)</h2>
+                <span class="px-2.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">INR (₹)</span>
               </div>
 
-              <div class="grid grid-cols-1 md:grid-cols-3 gap-4 tabular-nums">
-                <div class="surface-card p-5 flex flex-col justify-between space-y-3">
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-3 tabular-nums">
+                <div class="surface-card p-4 flex items-center justify-between gap-2">
                   <div>
-                    <div class="text-xs font-bold uppercase tracking-wider text-[#be4016]">Service 01</div>
-                    <h3 class="font-bold text-base text-zinc-900 mt-1">Small Laundry Slot (1–3 Clothes)</h3>
-                    <p class="text-xs text-zinc-600 mt-1.5 leading-relaxed">Book 1 to 3 wash slots on a verified card holder's laundry card within your own LPU hostel, with deposit and return photo proofs.</p>
+                    <div class="text-xs font-bold text-[#be4016]">Small (1–3 Clothes)</div>
+                    <div class="text-[11px] text-zinc-500">Photo proof &amp; hostel lock</div>
                   </div>
-                  <div class="pt-3 border-t border-[#e6e4df] flex items-baseline justify-between">
-                    <span class="text-lg font-extrabold text-zinc-900">INR 10 – 30</span>
-                    <span class="text-xs text-zinc-500">₹10.00 INR / cloth</span>
-                  </div>
+                  <span class="text-base font-extrabold text-zinc-900">₹10–30</span>
                 </div>
 
-                <div class="surface-card p-5 flex flex-col justify-between space-y-3">
+                <div class="surface-card p-4 flex items-center justify-between gap-2">
                   <div>
-                    <div class="text-xs font-bold uppercase tracking-wider text-[#be4016]">Service 02</div>
-                    <h3 class="font-bold text-base text-zinc-900 mt-1">Standard Wash Bundle (4–6 Clothes)</h3>
-                    <p class="text-xs text-zinc-600 mt-1.5 leading-relaxed">Mid-week hostel laundry sharing with upfront Cashfree checkout, masked contact until acceptance, and 3-day return tracking.</p>
+                    <div class="text-xs font-bold text-[#be4016]">Standard (4–6 Clothes)</div>
+                    <div class="text-[11px] text-zinc-500">3-day return tracking</div>
                   </div>
-                  <div class="pt-3 border-t border-[#e6e4df] flex items-baseline justify-between">
-                    <span class="text-lg font-extrabold text-zinc-900">INR 40 – 60</span>
-                    <span class="text-xs text-zinc-500">₹10.00 INR / cloth</span>
-                  </div>
+                  <span class="text-base font-extrabold text-zinc-900">₹40–60</span>
                 </div>
 
-                <div class="surface-card p-5 flex flex-col justify-between space-y-3">
+                <div class="surface-card p-4 flex items-center justify-between gap-2">
                   <div>
-                    <div class="text-xs font-bold uppercase tracking-wider text-[#be4016]">Service 03</div>
-                    <h3 class="font-bold text-base text-zinc-900 mt-1">Full Card Capacity (7–9 Clothes)</h3>
-                    <p class="text-xs text-zinc-600 mt-1.5 leading-relaxed">Reserve up to the maximum 9 clothes per day on a single card holder slot, including optional 2× (+2 days) return extensions.</p>
+                    <div class="text-xs font-bold text-[#be4016]">Full Cap (7–9 Clothes)</div>
+                    <div class="text-[11px] text-zinc-500">Max daily card capacity</div>
                   </div>
-                  <div class="pt-3 border-t border-[#e6e4df] flex items-baseline justify-between">
-                    <span class="text-lg font-extrabold text-zinc-900">INR 70 – 90</span>
-                    <span class="text-xs text-zinc-500">₹10.00 INR / cloth</span>
-                  </div>
+                  <span class="text-base font-extrabold text-zinc-900">₹70–90</span>
                 </div>
               </div>
             </section>
 
             <!-- Campus Rules Strip -->
-            <section class="grid grid-cols-2 md:grid-cols-4 gap-3 tabular-nums">
-              <div class="surface-card p-4">
-                <div class="text-xs text-zinc-500">Fixed Campus Pricing</div>
-                <div class="text-lg font-extrabold text-zinc-900 mt-0.5">INR 10 / cloth</div>
-              </div>
-              <div class="surface-card p-4">
-                <div class="text-xs text-zinc-500">Daily Card Limit</div>
-                <div class="text-lg font-extrabold text-zinc-900 mt-0.5">9 clothes max</div>
-              </div>
-              <div class="surface-card p-4">
-                <div class="text-xs text-zinc-500">Deposit Schedule</div>
-                <div class="text-lg font-extrabold text-zinc-900 mt-0.5">2 locked days/wk</div>
-              </div>
-              <div class="surface-card p-4">
-                <div class="text-xs text-zinc-500">Return Window</div>
-                <div class="text-lg font-extrabold text-zinc-900 mt-0.5">3d + max 2×2d</div>
-              </div>
+            <section class="grid grid-cols-2 md:grid-cols-4 gap-2.5 tabular-nums text-xs">
+              <div class="surface-card px-3.5 py-3"><span class="text-zinc-500">Price:</span> <strong class="text-zinc-900">₹10 / cloth</strong></div>
+              <div class="surface-card px-3.5 py-3"><span class="text-zinc-500">Daily Limit:</span> <strong class="text-zinc-900">9 clothes max</strong></div>
+              <div class="surface-card px-3.5 py-3"><span class="text-zinc-500">Schedule:</span> <strong class="text-zinc-900">2 days/wk</strong></div>
+              <div class="surface-card px-3.5 py-3"><span class="text-zinc-500">Return:</span> <strong class="text-zinc-900">3d + 2×2d</strong></div>
             </section>
-
-            ${
-              refBoardActive
-                ? `<!-- Weekly Referral Leaderboard Feature -->
-            <section class="surface-card p-6 md:p-7 bg-gradient-to-r from-[#fdf2ee] via-[#fffaf7] to-[#f4fbf6] border-[#f5d5c8] space-y-5">
-              <div class="flex flex-wrap items-start justify-between gap-4">
-                <div class="space-y-1.5 max-w-2xl">
-                  <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-[#f5d5c8] text-[#be4016] text-xs font-extrabold uppercase tracking-wide">
-                    <i data-lucide="trophy" class="w-3.5 h-3.5"></i>
-                    <span>Weekly Referral Competition &bull; Round #${currentRound}</span>
-                  </div>
-                  <h2 class="text-2xl font-extrabold text-zinc-900">Refer Friends &amp; Win 1 Day FREE Laundry Every Week!</h2>
-                  <p class="text-xs sm:text-sm text-zinc-600 leading-relaxed">
-                    Share your personal LaundryShare referral link with hostel peers. Whenever a referred friend registers <strong>and completes their first paid booking</strong>, you earn <strong>+1 point</strong> on the live client leaderboard. The <strong>#1 leader at the end of the week</strong> is awarded a <strong>1-Day FREE Laundry pass</strong> by Admin, and then the next round starts!
-                  </p>
-                </div>
-                <div class="flex flex-wrap gap-2 shrink-0">
-                  <button data-nav="leaderboard" class="btn-primary px-4 py-2.5 text-xs sm:text-sm cursor-pointer">Open Live Leaderboard →</button>
-                  <button data-nav="${state.user ? 'leaderboard' : 'register'}" class="btn-secondary px-4 py-2.5 text-xs sm:text-sm cursor-pointer">${state.user ? 'Get My Sharing Link' : 'Join & Get Sharing Link'}</button>
-                </div>
-              </div>
-
-              <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <div class="p-4 rounded-xl bg-white border border-[#e6e4df] space-y-1">
-                  <div class="text-xs font-extrabold text-[#be4016]">1. Share Your Personal Link</div>
-                  <p class="text-xs text-zinc-600 leading-relaxed">Every registered student gets a unique sharing link (<span class="font-mono">?ref=CODE</span>) inside the Leaderboard tab.</p>
-                </div>
-                <div class="p-4 rounded-xl bg-white border border-[#e6e4df] space-y-1">
-                  <div class="text-xs font-extrabold text-[#be4016]">2. Friend's 1st Booking Counts</div>
-                  <p class="text-xs text-zinc-600 leading-relaxed">Points are credited automatically on every referred friend's <strong>first paid booking</strong> (plus they get 1st cloth FREE on 2+ clothes).</p>
-                </div>
-                <div class="p-4 rounded-xl bg-white border border-[#e6e4df] space-y-1">
-                  <div class="text-xs font-extrabold text-[#be4016]">3. #1 Wins 1 Day Free Clothes</div>
-                  <p class="text-xs text-zinc-600 leading-relaxed">Admin awards the <strong>Free 1-Day Laundry</strong> pass to the weekly #1 leader, then resets the board for the next competition!</p>
-                </div>
-              </div>
-
-              <div class="p-4 rounded-xl bg-white/90 border border-[#e6e4df] space-y-2.5">
-                <div class="text-xs font-extrabold uppercase tracking-wide text-zinc-800">Benefits for Everyone on LaundryShare</div>
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-zinc-600 leading-relaxed">
-                  <div>
-                    <strong class="text-zinc-900">For You (Referrer):</strong> Top the weekly leaderboard to win <strong>1 Day FREE Laundry (1–9 clothes for ₹0)</strong> — wash, gateway fee, and GST all waived.
-                  </div>
-                  <div>
-                    <strong class="text-zinc-900">For Your Friends:</strong> They automatically receive <strong>1st cloth FREE (−₹10)</strong> on their first booking of 2+ clothes with zero extra charges.
-                  </div>
-                  <div>
-                    <strong class="text-zinc-900">For Card Holders:</strong> More hostel bookings fill spare daily slots faster, and Card Holders still earn full <strong>₹8/cloth</strong> payouts even on Free-Day winner orders.
-                  </div>
-                </div>
-              </div>
-
-              ${
-                topLeaders.length > 0
-                  ? `<div class="p-4 rounded-xl bg-white border border-[#e6e4df] space-y-2.5">
-                      <div class="flex items-center justify-between text-xs">
-                        <span class="font-bold text-zinc-900">Top Leaders — Round #${currentRound}</span>
-                        <button data-nav="leaderboard" class="text-[#d94e1f] font-semibold hover:underline cursor-pointer">Full Leaderboard →</button>
-                      </div>
-                      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                        ${topLeaders
-                          .map((r) => {
-                            const medal = r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : '🥉';
-                            return `<div class="p-3 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] flex items-center justify-between gap-2">
-                              <div class="min-w-0">
-                                <div class="text-xs font-bold text-zinc-900 truncate">${medal} #${r.rank} ${esc(r.name)}</div>
-                                <div class="text-[11px] text-zinc-500">${esc(r.hostel)}</div>
-                              </div>
-                              <div class="text-right shrink-0 tabular-nums">
-                                <div class="text-sm font-extrabold text-[#be4016]">${r.qualifiedCount}</div>
-                                <div class="text-[10px] text-zinc-500">1st bookings</div>
-                              </div>
-                            </div>`;
-                          })
-                          .join('')}
-                      </div>
-                    </div>`
-                  : `<div class="p-3.5 rounded-xl bg-white/80 border border-[#e6e4df] text-xs text-zinc-600 flex flex-wrap items-center justify-between gap-2">
-                      <span>Round #${currentRound} is open! Be the first student to refer a friend and take the #1 spot.</span>
-                      <button data-nav="leaderboard" class="text-[#d94e1f] font-bold hover:underline cursor-pointer">View Leaderboard →</button>
-                    </div>`
-              }
-            </section>`
-                : ''
-            }
           </div>
         `;
       }
@@ -1042,159 +947,97 @@ export function openForgotPasswordModal() {
         }
 
         return `
-          <div class="max-w-4xl mx-auto space-y-6 fade-in">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#fdf2ee] border border-[#f5d5c8] text-[#be4016] text-xs font-extrabold mb-2">
-                  <i data-lucide="trophy" class="w-3.5 h-3.5"></i>
-                  <span>Client Referral Leaderboard &bull; Round #${round} ${active ? '• LIVE' : '• PAUSED BY ADMIN'}</span>
-                </div>
-                <h1 class="text-2xl sm:text-3xl font-extrabold text-zinc-900">Weekly Free 1-Day Laundry Competition</h1>
-                <p class="text-xs sm:text-sm text-zinc-500 mt-1">
-                  Share your link &bull; Every friend who signs up and completes their <strong>1st paid booking</strong> gives you <strong>+1 point</strong> &bull; <strong>#1 Leader wins 1 Day FREE Laundry</strong> (awarded by Admin), then the next round starts!
-                </p>
+          <div class="max-w-4xl mx-auto space-y-4 fade-in">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2.5">
+                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#fdf2ee] border border-[#f5d5c8] text-[#be4016] text-[11px] font-extrabold">
+                  <i data-lucide="trophy" class="w-3 h-3"></i> Round #${round} &bull; ${active ? 'LIVE' : 'PAUSED'}
+                </span>
+                <h1 class="text-xl sm:text-2xl font-extrabold text-zinc-900">Referral Leaderboard</h1>
               </div>
-              <button data-nav="${backTarget}" class="btn-secondary px-3.5 py-2 text-xs cursor-pointer">← ${user ? 'Back to Dashboard' : 'Back to Home'}</button>
+              <button data-nav="${backTarget}" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">← ${user ? 'Dashboard' : 'Home'}</button>
             </div>
 
             ${
               freeCredits > 0 && user
-                ? `<div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div class="text-xs font-extrabold uppercase tracking-wide text-emerald-800">🏆 Weekly Winner Reward Active</div>
-                      <div class="text-sm font-bold text-zinc-900 mt-0.5">You have <strong>${freeCredits} Free 1-Day Laundry Pass${freeCredits > 1 ? 'es' : ''}</strong> (₹0 for 1–9 clothes on any Card Holder slot in ${esc(user.hostel)}).</div>
-                    </div>
-                    <button data-nav="search" class="btn-primary px-4 py-2 text-xs cursor-pointer">Claim Free Day Now →</button>
+                ? `<div class="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-zinc-900">
+                    <span>🏆 <strong class="text-emerald-800">${freeCredits} Free 1-Day Pass Active</strong> — Book 1–9 clothes in ${esc(user.hostel)} for ₹0!</span>
+                    <button data-nav="search" class="btn-primary px-3.5 py-1.5 text-xs cursor-pointer">Claim Now →</button>
                   </div>`
                 : ''
             }
 
-            <!-- Personal Referral Sharing Card -->
-            <div class="surface-card p-5 sm:p-6 bg-gradient-to-r from-[#fdf2ee] via-[#fffaf7] to-[#f4fbf6] border-[#f5d5c8] space-y-4">
+            <!-- Personal Referral Sharing Card (Compact) -->
+            <div class="surface-card p-4 bg-gradient-to-r from-[#fdf2ee] via-[#fffaf7] to-[#f4fbf6] border-[#f5d5c8] space-y-2.5">
               ${
                 user && !user.isAdmin
-                  ? `<div class="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <h2 class="text-base font-extrabold text-zinc-900">Your Personal Referral Sharing Link</h2>
-                        <p class="text-xs text-zinc-600 mt-0.5">Send this link to hostel friends. They get 1st cloth FREE on their first booking, and you climb the leaderboard when their first booking completes!</p>
-                      </div>
-                      <div class="flex flex-wrap gap-2 text-xs tabular-nums">
-                        <span class="px-2.5 py-1 rounded-lg bg-white border border-[#e6e4df] font-bold text-zinc-900">Rank: ${me?.rank ? `#${me.rank}` : 'Unranked'}</span>
-                        <span class="px-2.5 py-1 rounded-lg bg-white border border-[#f5d5c8] font-bold text-[#be4016]">${me?.qualifiedCount ?? 0} Qualified</span>
-                        <span class="px-2.5 py-1 rounded-lg bg-white border border-[#e6e4df] font-semibold text-zinc-700">${me?.pendingCount ?? 0} Pending 1st Booking</span>
+                  ? `<div class="flex flex-wrap items-center justify-between gap-2">
+                      <span class="text-xs font-extrabold text-zinc-900">Your Referral Link (1st booking = +1 pt)</span>
+                      <div class="flex flex-wrap gap-1.5 text-[11px] tabular-nums">
+                        <span class="px-2 py-0.5 rounded bg-white border border-[#e6e4df] font-bold text-zinc-900">Rank: ${me?.rank ? `#${me.rank}` : '—'}</span>
+                        <span class="px-2 py-0.5 rounded bg-white border border-[#f5d5c8] font-bold text-[#be4016]">${me?.qualifiedCount ?? 0} Qualified</span>
+                        <span class="px-2 py-0.5 rounded bg-white border border-[#e6e4df] font-semibold text-zinc-700">${me?.pendingCount ?? 0} Pending</span>
                       </div>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
-                      <input type="text" readonly value="${esc(myLink || 'Generating link...')}" class="flex-1 min-w-[220px] px-3.5 py-2.5 rounded-xl border border-[#e6e4df] bg-white text-xs font-mono text-zinc-800 select-all"/>
-                      <button type="button" data-action="copy-referral-link" data-ref-code="${esc(myCode)}" class="btn-primary px-4 py-2.5 text-xs cursor-pointer">Copy Sharing Link</button>
-                      <button type="button" data-action="share-referral-whatsapp" data-ref-code="${esc(myCode)}" class="px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer">Share on WhatsApp</button>
+                      <input type="text" readonly value="${esc(myLink || 'Generating link...')}" class="flex-1 min-w-[200px] px-3 py-1.5 rounded-xl border border-[#e6e4df] bg-white text-xs font-mono text-zinc-800 select-all"/>
+                      <button type="button" data-action="copy-referral-link" data-ref-code="${esc(myCode)}" class="btn-primary px-3.5 py-1.5 text-xs cursor-pointer">Copy Link</button>
+                      <button type="button" data-action="share-referral-whatsapp" data-ref-code="${esc(myCode)}" class="px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer">WhatsApp</button>
                     </div>
                     ${
-                      me?.referredByName
-                        ? `<div class="text-xs text-zinc-600">Invited by: <strong class="text-zinc-900">${esc(me.referredByName)}</strong></div>`
-                        : ''
-                    }
-                    ${
-                      (me?.pendingReferrals?.length || me?.qualifiedReferrals?.length)
-                        ? `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 text-xs">
-                            <div class="p-3 rounded-xl bg-white border border-[#e6e4df]">
-                              <div class="font-bold text-emerald-800 mb-1">Qualified Referrals (1st Booking Done: ${me.qualifiedReferrals?.length || 0})</div>
-                              ${
-                                me.qualifiedReferrals?.length
-                                  ? me.qualifiedReferrals.map((r) => `<div class="text-zinc-700">• <strong>${esc(r.name)}</strong> (${esc(r.hostel)})</div>`).join('')
-                                  : '<div class="text-zinc-400">None yet — share your link to start!</div>'
-                              }
-                            </div>
-                            <div class="p-3 rounded-xl bg-white border border-[#e6e4df]">
-                              <div class="font-bold text-amber-800 mb-1">Joined, Awaiting 1st Booking (${me.pendingReferrals?.length || 0})</div>
-                              ${
-                                me.pendingReferrals?.length
-                                  ? me.pendingReferrals.map((r) => `<div class="text-zinc-700">• <strong>${esc(r.name)}</strong> (${esc(r.hostel)})</div>`).join('')
-                                  : '<div class="text-zinc-400">No pending signups.</div>'
-                              }
-                            </div>
+                      me?.referredByName || me?.pendingReferrals?.length || me?.qualifiedReferrals?.length
+                        ? `<div class="text-[11px] text-zinc-600 flex flex-wrap gap-x-4 gap-y-1">
+                            ${me?.referredByName ? `<span>Invited by: <strong class="text-zinc-900">${esc(me.referredByName)}</strong></span>` : ''}
+                            ${me?.qualifiedReferrals?.length ? `<span>Qualified: <strong class="text-emerald-800">${me.qualifiedReferrals.map((r) => esc(r.name)).join(', ')}</strong></span>` : ''}
+                            ${me?.pendingReferrals?.length ? `<span>Pending: <strong class="text-amber-800">${me.pendingReferrals.map((r) => esc(r.name)).join(', ')}</strong></span>` : ''}
                           </div>`
                         : ''
                     }`
-                  : `<div class="flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <h2 class="text-base font-extrabold text-zinc-900">Get Your Personal Sharing Link</h2>
-                        <p class="text-xs text-zinc-600 mt-0.5">${user?.isAdmin ? 'Admin accounts manage and award the competition from the Admin Control Center.' : 'Sign in or register as a student to get your personal referral link and compete for 1 Day FREE Laundry every week!'}</p>
-                      </div>
-                      <div class="flex flex-wrap gap-2">
+                  : `<div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span><strong class="text-zinc-900">${user?.isAdmin ? 'Admin Referral Controls' : 'Get your personal link:'}</strong> ${user?.isAdmin ? 'Manage rounds &amp; winners in Admin.' : 'Sign in or register to share &amp; win 1 Day FREE!'}</span>
+                      <div class="flex gap-2">
                         ${
                           user?.isAdmin
-                            ? `<button data-nav="admin" class="btn-primary px-4 py-2 text-xs cursor-pointer">Open Admin Referral Controls</button>`
-                            : `<button data-nav="register" class="btn-primary px-4 py-2 text-xs cursor-pointer">Register Free</button>
-                               <button data-nav="login" class="btn-secondary px-4 py-2 text-xs cursor-pointer">Sign In</button>`
+                            ? `<button data-nav="admin" class="btn-primary px-3.5 py-1.5 text-xs cursor-pointer">Admin Controls</button>`
+                            : `<button data-nav="register" class="btn-primary px-3.5 py-1.5 text-xs cursor-pointer">Register</button>
+                               <button data-nav="login" class="btn-secondary px-3.5 py-1.5 text-xs cursor-pointer">Sign In</button>`
                         }
                       </div>
                     </div>`
               }
             </div>
 
-            <!-- Referral Benefits & How It Works -->
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div class="surface-card p-4 space-y-1">
-                <div class="text-xs font-extrabold text-[#be4016]">🏆 #1 Winner: 1 Day FREE (₹0)</div>
-                <p class="text-xs text-zinc-600 leading-relaxed">Finish #1 when Admin closes Round #${round} to receive a <strong>Free 1-Day Laundry Pass</strong> — book <strong>1–9 clothes for ₹0</strong> (wash + gateway fee + GST waived) on any Card Holder in your hostel.</p>
-              </div>
-              <div class="surface-card p-4 space-y-1">
-                <div class="text-xs font-extrabold text-emerald-700">🎁 Referred Friends Benefit Too</div>
-                <p class="text-xs text-zinc-600 leading-relaxed">Friends who join via your link get <strong>1st cloth FREE (−₹10)</strong> on their first booking of 2+ clothes. Once their 1st booking is paid, your <strong>+1 point</strong> is credited.</p>
-              </div>
-              <div class="surface-card p-4 space-y-1">
-                <div class="text-xs font-extrabold text-zinc-900">🔁 Weekly Rounds &amp; Full Payouts</div>
-                <p class="text-xs text-zinc-600 leading-relaxed">Card Holders still earn their normal <strong>₹8/cloth</strong> payout on Free-Day orders. After Admin awards #1, a fresh round starts so everyone can compete again!</p>
-              </div>
-            </div>
-
-            <!-- Live Standings -->
+            <!-- Live Standings (Compact Fixed-Max Height Board) -->
             <div class="surface-card overflow-hidden">
-              <div class="px-5 py-4 border-b border-[#e6e4df] flex flex-wrap items-center justify-between gap-2 bg-[#f9f8f6]">
-                <div>
-                  <h2 class="text-base font-extrabold text-zinc-900">Live Standings — Round #${round}</h2>
-                  <p class="text-xs text-zinc-500">Ranked by verified referrals who completed their first paid booking (ties broken by earliest completion).</p>
-                </div>
-                <span class="px-2.5 py-1 rounded-full bg-white border border-[#e6e4df] text-xs font-bold text-zinc-800 tabular-nums">
-                  ${Number(data.totalQualifiedThisRound || 0)} qualified booking(s) this round
+              <div class="px-4 py-2.5 border-b border-[#e6e4df] flex items-center justify-between gap-2 bg-[#f9f8f6]">
+                <h2 class="text-sm font-extrabold text-zinc-900">Live Standings — Round #${round}</h2>
+                <span class="px-2 py-0.5 rounded-full bg-white border border-[#e6e4df] text-[11px] font-bold text-zinc-800 tabular-nums">
+                  ${Number(data.totalQualifiedThisRound || 0)} qualified
                 </span>
               </div>
 
               ${
                 rows.length === 0
-                  ? `<div class="p-10 text-center space-y-2">
-                      <div class="font-bold text-zinc-900">No Referrals Yet in Round #${round}</div>
-                      <p class="text-xs text-zinc-500 max-w-md mx-auto">Be the first student to refer a friend! Once they register with your link and complete their first booking, you'll take the #1 spot.</p>
-                    </div>`
-                  : `<div class="divide-y divide-zinc-100">
+                  ? `<div class="p-6 text-center text-xs text-zinc-500">No referrals yet in Round #${round}. Share your link to lead!</div>`
+                  : `<div class="divide-y divide-zinc-100 max-h-[340px] overflow-y-auto">
                       ${rows
                         .map((r) => {
                           const medal = r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : `#${r.rank}`;
                           return `
-                            <div class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 ${r.isYou ? 'bg-[#fdf2ee]/70' : ''}">
-                              <div class="flex items-center gap-3 min-w-0">
-                                <div class="w-9 h-9 rounded-xl ${r.rank === 1 ? 'bg-amber-50 border border-amber-300 text-amber-800' : 'bg-[#f9f8f6] border border-[#e6e4df] text-zinc-800'} flex items-center justify-center font-extrabold text-sm shrink-0 tabular-nums">
-                                  ${medal}
-                                </div>
+                            <div class="px-4 py-2.5 flex items-center justify-between gap-3 ${r.isYou ? 'bg-[#fdf2ee]/70' : ''}">
+                              <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="w-7 h-7 rounded-lg ${r.rank === 1 ? 'bg-amber-50 border border-amber-300 text-amber-800' : 'bg-[#f9f8f6] border border-[#e6e4df] text-zinc-800'} flex items-center justify-center font-extrabold text-xs shrink-0 tabular-nums">${medal}</span>
                                 <div class="min-w-0">
-                                  <div class="flex flex-wrap items-center gap-1.5">
-                                    <span class="font-bold text-sm text-zinc-900 truncate">${esc(r.name)}</span>
-                                    ${r.isYou ? `<span class="px-2 py-0.5 rounded-full bg-[#d94e1f] text-white text-[10px] font-bold">YOU</span>` : ''}
-                                    ${r.rank === 1 && r.qualifiedCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">CURRENT LEADER</span>` : ''}
+                                  <div class="flex items-center gap-1.5">
+                                    <span class="font-bold text-xs sm:text-sm text-zinc-900 truncate">${esc(r.name)}</span>
+                                    ${r.isYou ? `<span class="px-1.5 py-0.5 rounded-full bg-[#d94e1f] text-white text-[10px] font-bold">YOU</span>` : ''}
                                   </div>
-                                  <div class="text-xs text-zinc-500">${esc(r.hostel)} &bull; ${r.isCardHolder ? 'Card Holder' : 'Requester'}${r.freeLaundryWinsCount > 0 ? ` &bull; ${r.freeLaundryWinsCount}× past winner` : ''}</div>
+                                  <div class="text-[11px] text-zinc-500">${esc(r.hostel)}${r.freeLaundryWinsCount > 0 ? ` &bull; ${r.freeLaundryWinsCount}× winner` : ''}</div>
                                 </div>
                               </div>
-                              <div class="flex items-center gap-4 text-right tabular-nums">
-                                <div>
-                                  <div class="text-lg font-extrabold text-[#be4016] leading-none">${r.qualifiedCount}</div>
-                                  <div class="text-[10px] text-zinc-500 mt-0.5">1st Bookings</div>
-                                </div>
-                                <div class="pl-3 border-l border-[#e6e4df]">
-                                  <div class="text-sm font-bold text-zinc-700 leading-none">${r.pendingCount}</div>
-                                  <div class="text-[10px] text-zinc-400 mt-0.5">Pending</div>
-                                </div>
+                              <div class="flex items-center gap-3 text-right tabular-nums shrink-0 text-xs">
+                                <span class="font-extrabold text-[#be4016]">${r.qualifiedCount} <span class="font-normal text-[10px] text-zinc-500">pts</span></span>
+                                ${r.pendingCount > 0 ? `<span class="text-[11px] text-zinc-400">${r.pendingCount} pend</span>` : ''}
                               </div>
                             </div>
                           `;
@@ -1204,19 +1047,23 @@ export function openForgotPasswordModal() {
               }
             </div>
 
+            <!-- Compact Benefits Strip -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+              <div class="surface-card px-3 py-2"><strong class="text-[#be4016]">🏆 #1 Weekly:</strong> 1 Day FREE (1–9 clothes, ₹0)</div>
+              <div class="surface-card px-3 py-2"><strong class="text-emerald-700">🎁 Friends:</strong> 1st cloth FREE (−₹10)</div>
+              <div class="surface-card px-3 py-2"><strong class="text-zinc-900">💰 Card Holders:</strong> Full ₹8/cloth payout</div>
+            </div>
+
             ${
               winners.length > 0
-                ? `<div class="surface-card p-5 space-y-3">
-                    <h3 class="text-sm font-extrabold text-zinc-900">Past Weekly Winners (1-Day Free Laundry Awarded)</h3>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                ? `<div class="surface-card p-4 space-y-2">
+                    <h3 class="text-xs font-extrabold text-zinc-900 uppercase tracking-wide">Past Winners</h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       ${winners
                         .map(
-                          (w) => `<div class="p-3 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] flex items-center justify-between gap-2 text-xs">
-                            <div>
-                              <div class="font-bold text-zinc-900">🏆 Round #${w.round}: ${esc(w.name)}${w.isYou ? ' (You)' : ''}</div>
-                              <div class="text-zinc-500">${esc(w.hostel)} &bull; ${new Date(w.awardedAt).toLocaleDateString()}</div>
-                            </div>
-                            <span class="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold tabular-nums">${w.qualifiedCount} refs</span>
+                          (w) => `<div class="px-3 py-2 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] flex items-center justify-between gap-2 text-xs">
+                            <span class="font-bold text-zinc-900 truncate">🏆 R#${w.round}: ${esc(w.name)}${w.isYou ? ' (You)' : ''} <span class="font-normal text-zinc-500">(${esc(w.hostel)})</span></span>
+                            <span class="font-bold text-emerald-800 tabular-nums shrink-0">${w.qualifiedCount} pts</span>
                           </div>`
                         )
                         .join('')}
