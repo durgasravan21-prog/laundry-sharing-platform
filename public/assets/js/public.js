@@ -14,7 +14,7 @@ import {
   defaultViewForUser,
   getClientScheduleStatus,
   getReferralShareUrl,
-} from './core.js?v=20261223h';
+} from './core.js?v=20261225a';
 
       function openWelcomeOfferModal() {
         const user = state.user;
@@ -1007,44 +1007,127 @@ export function openForgotPasswordModal() {
               }
             </div>
 
-            <!-- Live Standings (Compact Fixed-Max Height Board) -->
-            <div class="surface-card overflow-hidden">
-              <div class="px-4 py-2.5 border-b border-[#e6e4df] flex items-center justify-between gap-2 bg-[#f9f8f6]">
+            <!-- Live Standings: #1 Tall Board + Side #2/#3 + Remaining Down -->
+            <div class="space-y-3">
+              <div class="flex items-center justify-between gap-2">
                 <h2 class="text-sm font-extrabold text-zinc-900">Live Standings — Round #${round}</h2>
-                <span class="px-2 py-0.5 rounded-full bg-white border border-[#e6e4df] text-[11px] font-bold text-zinc-800 tabular-nums">
+                <span class="px-2.5 py-0.5 rounded-full bg-white border border-[#e6e4df] text-[11px] font-bold text-zinc-800 tabular-nums">
                   ${Number(data.totalQualifiedThisRound || 0)} qualified
                 </span>
               </div>
 
-              ${
-                rows.length === 0
-                  ? `<div class="p-6 text-center text-xs text-zinc-500">No referrals yet in Round #${round}. Share your link to lead!</div>`
-                  : `<div class="divide-y divide-zinc-100 max-h-[340px] overflow-y-auto">
-                      ${rows
-                        .map((r) => {
-                          const medal = r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : `#${r.rank}`;
-                          return `
-                            <div class="px-4 py-2.5 flex items-center justify-between gap-3 ${r.isYou ? 'bg-[#fdf2ee]/70' : ''}">
-                              <div class="flex items-center gap-2.5 min-w-0">
-                                <span class="w-7 h-7 rounded-lg ${r.rank === 1 ? 'bg-amber-50 border border-amber-300 text-amber-800' : 'bg-[#f9f8f6] border border-[#e6e4df] text-zinc-800'} flex items-center justify-center font-extrabold text-xs shrink-0 tabular-nums">${medal}</span>
-                                <div class="min-w-0">
-                                  <div class="flex items-center gap-1.5">
-                                    <span class="font-bold text-xs sm:text-sm text-zinc-900 truncate">${esc(r.name)}</span>
-                                    ${r.isYou ? `<span class="px-1.5 py-0.5 rounded-full bg-[#d94e1f] text-white text-[10px] font-bold">YOU</span>` : ''}
+              ${(() => {
+                const first = rows[0] || null;
+                const second = rows[1] || null;
+                const third = rows[2] || null;
+                const rest = rows.slice(3);
+                const sideSlot = (entry, rankNum, medal) =>
+                  entry
+                    ? `<div class="surface-card p-3.5 flex-1 flex items-center justify-between gap-3 ${entry.isYou ? 'bg-[#fdf2ee]/70 border-[#f5d5c8]' : ''}">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                          <span class="w-8 h-8 rounded-lg bg-[#f9f8f6] border border-[#e6e4df] flex items-center justify-center font-extrabold text-sm shrink-0">${medal}</span>
+                          <div class="min-w-0">
+                            <div class="flex items-center gap-1.5">
+                              <span class="font-bold text-sm text-zinc-900 truncate">${esc(entry.name)}</span>
+                              ${entry.isYou ? `<span class="px-1.5 py-0.5 rounded-full bg-[#d94e1f] text-white text-[10px] font-bold">YOU</span>` : ''}
+                            </div>
+                            <div class="text-[11px] text-zinc-500">#${rankNum} &bull; ${esc(entry.hostel)}</div>
+                          </div>
+                        </div>
+                        <div class="text-right tabular-nums shrink-0">
+                          <div class="text-base font-extrabold text-[#be4016] leading-none">${entry.qualifiedCount} <span class="text-[10px] font-semibold text-zinc-500">pts</span></div>
+                          ${entry.pendingCount > 0 ? `<div class="text-[10px] text-zinc-400 mt-0.5">${entry.pendingCount} pend</div>` : ''}
+                        </div>
+                      </div>`
+                    : `<div class="surface-card p-3.5 flex-1 flex items-center justify-between gap-2 bg-[#f9f8f6]/70 border-dashed">
+                        <div class="flex items-center gap-2.5 text-xs text-zinc-400">
+                          <span class="w-8 h-8 rounded-lg bg-white border border-[#e6e4df] flex items-center justify-center text-sm">${medal}</span>
+                          <span>#${rankNum} Spot Open</span>
+                        </div>
+                        <span class="text-[11px] text-zinc-400">0 pts</span>
+                      </div>`;
+
+                return `
+                  <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-stretch">
+                    <!-- #1 Rank Board (Tall Featured Card) -->
+                    <div class="md:col-span-7">
+                      ${
+                        first
+                          ? `<div class="surface-card h-full min-h-[168px] p-5 bg-gradient-to-br from-amber-50/90 via-[#fffaf7] to-[#fdf2ee] border-amber-300 flex flex-col justify-between gap-4">
+                              <div class="flex items-start justify-between gap-3">
+                                <div class="flex items-center gap-3 min-w-0">
+                                  <div class="w-12 h-12 rounded-2xl bg-white border border-amber-300 shadow-sm flex items-center justify-center text-2xl shrink-0">🥇</div>
+                                  <div class="min-w-0">
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                      <span class="px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-extrabold uppercase">#1 Rank Leader</span>
+                                      ${first.isYou ? `<span class="px-2 py-0.5 rounded-full bg-[#d94e1f] text-white text-[10px] font-bold">YOU</span>` : ''}
+                                    </div>
+                                    <div class="text-lg sm:text-xl font-extrabold text-zinc-900 truncate mt-1">${esc(first.name)}</div>
+                                    <div class="text-xs text-zinc-600">${esc(first.hostel)} &bull; ${first.isCardHolder ? 'Card Holder' : 'Requester'}${first.freeLaundryWinsCount > 0 ? ` &bull; ${first.freeLaundryWinsCount}× winner` : ''}</div>
                                   </div>
-                                  <div class="text-[11px] text-zinc-500">${esc(r.hostel)}${r.freeLaundryWinsCount > 0 ? ` &bull; ${r.freeLaundryWinsCount}× winner` : ''}</div>
                                 </div>
                               </div>
-                              <div class="flex items-center gap-3 text-right tabular-nums shrink-0 text-xs">
-                                <span class="font-extrabold text-[#be4016]">${r.qualifiedCount} <span class="font-normal text-[10px] text-zinc-500">pts</span></span>
-                                ${r.pendingCount > 0 ? `<span class="text-[11px] text-zinc-400">${r.pendingCount} pend</span>` : ''}
+                              <div class="pt-3 border-t border-amber-200/80 flex flex-wrap items-end justify-between gap-2 tabular-nums">
+                                <div class="text-xs font-semibold text-emerald-800">🏆 Leading for 1 Day FREE Laundry (₹0)</div>
+                                <div class="text-right">
+                                  <span class="text-2xl font-extrabold text-[#be4016] leading-none">${first.qualifiedCount}</span>
+                                  <span class="text-xs font-bold text-zinc-600 ml-1">pts</span>
+                                  ${first.pendingCount > 0 ? `<span class="text-[11px] text-zinc-500 ml-2">(${first.pendingCount} pending)</span>` : ''}
+                                </div>
                               </div>
-                            </div>
-                          `;
-                        })
-                        .join('')}
-                    </div>`
-              }
+                            </div>`
+                          : `<div class="surface-card h-full min-h-[168px] p-5 bg-gradient-to-br from-amber-50/60 via-white to-[#fdf2ee]/60 border-dashed border-amber-300 flex flex-col justify-center items-center text-center space-y-1.5">
+                              <div class="text-2xl">🥇</div>
+                              <div class="text-sm font-extrabold text-zinc-900">#1 Rank Spot Open</div>
+                              <div class="text-xs text-zinc-500">Share your link to take #1 and win 1 Day FREE Laundry!</div>
+                            </div>`
+                      }
+                    </div>
+
+                    <!-- Side Standings (#2 and #3) -->
+                    <div class="md:col-span-5 flex flex-col gap-3">
+                      ${sideSlot(second, 2, '🥈')}
+                      ${sideSlot(third, 3, '🥉')}
+                    </div>
+                  </div>
+
+                  <!-- Remaining Rankings (#4+) Down Below -->
+                  ${
+                    rest.length > 0
+                      ? `<div class="surface-card overflow-hidden">
+                          <div class="px-4 py-2 border-b border-[#e6e4df] bg-[#f9f8f6] flex items-center justify-between text-xs">
+                            <span class="font-bold text-zinc-800">Remaining Standings (#4+)</span>
+                            <span class="text-zinc-500 tabular-nums">${rest.length} more</span>
+                          </div>
+                          <div class="divide-y divide-zinc-100 max-h-[260px] overflow-y-auto">
+                            ${rest
+                              .map(
+                                (r) => `
+                                <div class="px-4 py-2.5 flex items-center justify-between gap-3 ${r.isYou ? 'bg-[#fdf2ee]/70' : ''}">
+                                  <div class="flex items-center gap-2.5 min-w-0">
+                                    <span class="w-7 h-7 rounded-lg bg-[#f9f8f6] border border-[#e6e4df] text-zinc-800 flex items-center justify-center font-extrabold text-xs shrink-0 tabular-nums">#${r.rank}</span>
+                                    <div class="min-w-0">
+                                      <div class="flex items-center gap-1.5">
+                                        <span class="font-bold text-xs sm:text-sm text-zinc-900 truncate">${esc(r.name)}</span>
+                                        ${r.isYou ? `<span class="px-1.5 py-0.5 rounded-full bg-[#d94e1f] text-white text-[10px] font-bold">YOU</span>` : ''}
+                                      </div>
+                                      <div class="text-[11px] text-zinc-500">${esc(r.hostel)}${r.freeLaundryWinsCount > 0 ? ` &bull; ${r.freeLaundryWinsCount}× winner` : ''}</div>
+                                    </div>
+                                  </div>
+                                  <div class="flex items-center gap-3 text-right tabular-nums shrink-0 text-xs">
+                                    <span class="font-extrabold text-[#be4016]">${r.qualifiedCount} <span class="font-normal text-[10px] text-zinc-500">pts</span></span>
+                                    ${r.pendingCount > 0 ? `<span class="text-[11px] text-zinc-400">${r.pendingCount} pend</span>` : ''}
+                                  </div>
+                                </div>
+                              `
+                              )
+                              .join('')}
+                          </div>
+                        </div>`
+                      : ''
+                  }
+                `;
+              })()}
             </div>
 
             <!-- Compact Benefits Strip -->
