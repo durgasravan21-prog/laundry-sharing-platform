@@ -9,9 +9,21 @@ let cachedGmailCredKey = '';
 
 const SERVICE_SENDER_EMAIL = 'laundryshareservice@gmail.com';
 const SITE_URL =
-  env.clientUrl && !env.clientUrl.includes('vercel.app')
+  env.clientUrl &&
+  !env.clientUrl.includes('vercel.app') &&
+  !env.clientUrl.includes('localhost') &&
+  !env.clientUrl.includes('127.0.0.1')
     ? env.clientUrl.replace(/\/$/, '')
     : 'https://laundry-sharing-platform.onrender.com';
+
+const BLOCKED_TEST_DOMAINS = ['@test.edu', '@test.com', '@example.com', '@example.org', '@example.net', '@localhost'];
+function isBlockedTestRecipient(email) {
+  const lower = String(email || '').trim().toLowerCase();
+  if (!lower || !lower.includes('@')) return true;
+  if (BLOCKED_TEST_DOMAINS.some((d) => lower.endsWith(d))) return true;
+  if (lower.endsWith('.test') || lower.endsWith('.invalid') || lower.endsWith('.local')) return true;
+  return false;
+}
 
 function isResendCustomDomain() {
   const addr = String(env.notifyFromEmail || '').trim().toLowerCase();
@@ -186,6 +198,12 @@ async function sendViaBrevo({ to, subject, html, text }) {
 export async function sendServiceEmail({ to, subject, html, text }) {
   const cleanTo = String(to || '').trim();
   if (!cleanTo) return { sent: false, reason: 'Missing recipient email' };
+  if (process.env.NODE_ENV === 'test' && process.env.ALLOW_TEST_EMAILS !== 'true') {
+    return { sent: true, provider: 'test_noop', skipped: true };
+  }
+  if (isBlockedTestRecipient(cleanTo)) {
+    return { sent: false, skipped: true, reason: `Skipped reserved/test recipient domain (${cleanTo})` };
+  }
   const plainText = text || stripHtmlToText(html);
 
   const failures = [];
