@@ -4,6 +4,7 @@ import { db } from '../db/store.js';
 import { requireAuth, requirePasswordSet, requireServiceActive, sanitizeUser } from '../middleware/auth.js';
 import { cacheGetOrSet } from '../services/cache.js';
 import { getCardHolderSlotStats, getCardHolderSlotStatsMap } from '../services/slots.js';
+import { creditReferralIfCardHolderFirstUpload } from './referrals.js';
 
 const router = express.Router();
 
@@ -358,7 +359,29 @@ router.patch('/:id', requireAuth, requirePasswordSet, async (req, res) => {
       }
     }
 
+    let referralCredited = false;
+    if (
+      updated.isCardHolder &&
+      updated.referredBy &&
+      !updated.referralQualified &&
+      slotStats.uploadedToday &&
+      slotStats.isDepositDayToday &&
+      slotStats.remainingSlots > 0 &&
+      updated.isAvailable &&
+      isValidUpiId(updated.upiId)
+    ) {
+      const refEv = await creditReferralIfCardHolderFirstUpload({
+        cardHolderUser: updated,
+        slotDateIST: todayIST,
+      });
+      if (refEv) {
+        referralCredited = true;
+        updated.referralQualified = true;
+      }
+    }
+
     return res.json({
+      referralCredited,
       user: {
         ...sanitizeUser(updated, {
           includeMobile: true,

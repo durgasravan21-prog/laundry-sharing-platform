@@ -1687,11 +1687,11 @@ export const db = {
           referredBy: { $ne: '' },
           isBanned: { $ne: true },
         })
-          .select('_id name email registrationNumber hostel referredBy referralQualified referralQualifiedAt createdAt')
+          .select('_id name email registrationNumber hostel isCardHolder referredBy referralQualified referralQualifiedAt referralQualifiedBookingId createdAt')
           .lean(),
         ReferralWinnerModel.find({}).sort({ round: -1, rank: 1, awardedAt: -1 }).limit(30).lean(),
         UserModel.find({ isAdmin: { $ne: true }, isBanned: { $ne: true } })
-          .select('_id name email registrationNumber hostel isCardHolder referralCode referredBy freeLaundryDayCredits referralDiscount50Credits referralDiscount25Credits freeLaundryWinsCount')
+          .select('_id name email registrationNumber hostel isCardHolder referralCode referredBy referralQualifiedBookingId freeLaundryDayCredits referralDiscount50Credits referralDiscount25Credits freeLaundryWinsCount')
           .lean(),
       ]);
     } else {
@@ -1732,13 +1732,18 @@ export const db = {
       }
       const child = userMap.get(String(ev.referredUserId || ''));
       if (child) {
+        const qualType = String(ev.bookingId || child.referralQualifiedBookingId || '').startsWith('card_holder_upload:')
+          ? 'first_slot_upload'
+          : 'first_booking';
         entry.referrals.push({
           userId: String(child._id),
           name: child.name,
           email: child.email || '',
           registrationNumber: child.registrationNumber || '',
           hostel: child.hostel || '',
+          isCardHolder: Boolean(child.isCardHolder),
           qualified: true,
+          qualificationType: qualType,
           qualifiedAt: child.referralQualifiedAt || ev.createdAt || null,
           joinedAt: child.createdAt || null,
         });
@@ -1749,6 +1754,11 @@ export const db = {
       const uid = String(ru.referredBy || '');
       if (!uid || !userMap.has(uid)) continue;
       const childId = String(ru._id);
+      const qualType = ru.referralQualified
+        ? String(ru.referralQualifiedBookingId || '').startsWith('card_holder_upload:')
+          ? 'first_slot_upload'
+          : 'first_booking'
+        : '';
       if (!allReferralsByReferrer.has(uid)) {
         allReferralsByReferrer.set(uid, []);
       }
@@ -1758,7 +1768,9 @@ export const db = {
         email: ru.email || '',
         registrationNumber: ru.registrationNumber || '',
         hostel: ru.hostel || '',
+        isCardHolder: Boolean(ru.isCardHolder),
         qualified: Boolean(ru.referralQualified),
+        qualificationType: qualType,
         qualifiedAt: ru.referralQualifiedAt || null,
         joinedAt: ru.createdAt || null,
       });
@@ -1772,7 +1784,9 @@ export const db = {
           email: ru.email || '',
           registrationNumber: ru.registrationNumber || '',
           hostel: ru.hostel || '',
+          isCardHolder: Boolean(ru.isCardHolder),
           qualified: false,
+          qualificationType: '',
           qualifiedAt: null,
           joinedAt: ru.createdAt || null,
         });

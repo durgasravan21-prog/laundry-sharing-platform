@@ -14,7 +14,7 @@ import {
   defaultViewForUser,
   getClientScheduleStatus,
   getReferralShareUrl,
-} from './core.js?v=20261226d';
+} from './core.js?v=20261226e';
 
       function openWelcomeOfferModal() {
         const user = state.user;
@@ -582,7 +582,11 @@ export       function renderRegister() {
                   f.referralCode
                     ? `<p class="text-[11px] text-emerald-700 font-semibold mt-1">${
                         f.referralCodeLocked
-                          ? '🔒 Referral code locked from sharing link! Place your 1st booking after registering to credit your friend on the leaderboard.'
+                          ? f.role === 'cardHolder'
+                            ? '🔒 Referral code locked! Upload your first open slots on a deposit day to credit your friend on the leaderboard.'
+                            : '🔒 Referral code locked from sharing link! Place your 1st booking after registering to credit your friend on the leaderboard.'
+                          : f.role === 'cardHolder'
+                          ? 'Referral code applied! Upload your first open slots on a deposit day to credit your friend on the leaderboard.'
                           : 'Referral code applied! Place your 1st booking after registering to credit your friend on the leaderboard.'
                       }</p>`
                     : ''

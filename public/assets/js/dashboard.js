@@ -25,7 +25,7 @@ import {
   defaultViewForUser,
   getClientScheduleStatus,
   formatCouponExpiry,
-} from './core.js?v=20261226d';
+} from './core.js?v=20261226e';
 
 export       async function verifyAndFinalizeOrder(orderId, fallbackMeta = {}) {
         try {
@@ -615,7 +615,7 @@ export function renderSearchCardHolders() {
             </div>
             ${
               qualified.length === 0 && pending.length === 0
-                ? `<div class="surface-card p-5 text-xs text-zinc-500">No referrals yet. Share your link from the <strong>🏆 Leaderboard</strong> tab — once a friend completes their 1st booking, their name appears here.</div>`
+                ? `<div class="surface-card p-5 text-xs text-zinc-500">No referrals yet. Share your link from the <strong>🏆 Leaderboard</strong> tab — once a friend completes their 1st booking (or uploads their 1st open slots as a Card Holder), their name appears here.</div>`
                 : `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div class="surface-card p-4 space-y-2">
                       <div class="text-xs font-bold text-emerald-800">1st Booking Done (+1 pt each) — ${qualified.length}</div>

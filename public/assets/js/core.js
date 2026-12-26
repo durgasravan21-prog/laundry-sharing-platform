@@ -382,7 +382,7 @@ export function loadCashfreeSdk() {
 
 export async function ensureChunk(name) {
   if (chunkCache.has(name)) return chunkCache.get(name);
-  const p = import(`./${name}.js?v=20261226d`);
+  const p = import(`./${name}.js?v=20261226e`);
   chunkCache.set(name, p);
   return p;
 }
@@ -2368,9 +2368,11 @@ function observeVirtualSentinels() {
             state.user = res.user;
             setCachedUser(res.user);
             showToast(
-              res.user.isAvailable
-                ? `Uploaded (${res.user.selfClothesToday} own clothes) — Availability turned ON for today.`
-                : `Uploaded ${res.user.selfClothesToday} own clothes for today.`,
+              `${
+                res.user.isAvailable
+                  ? `Uploaded (${res.user.selfClothesToday} own clothes) — Availability turned ON for today.`
+                  : `Uploaded ${res.user.selfClothesToday} own clothes for today.`
+              }${res.referralCredited ? ' Referral accepted (+1 pt to your friend)!' : ''}`,
               'success'
             );
             render();
@@ -2454,7 +2456,7 @@ function observeVirtualSentinels() {
             });
             state.user = res.user;
             setCachedUser(res.user);
-            showToast(`Fixed at ${res.user.selfClothesToday} clothes & Availability turned ON for today.`);
+            showToast(`Fixed at ${res.user.selfClothesToday} clothes & Availability turned ON for today.${res.referralCredited ? ' Referral accepted (+1 pt to your friend)!' : ''}`);
             render();
           } catch (err) {
             state.user.selfClothesLocked = prevLocked;

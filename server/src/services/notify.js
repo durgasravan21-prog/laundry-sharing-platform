@@ -547,14 +547,14 @@ export async function sendReferralProgramEmail({ email, name, hostel, isCardHold
     <a href="${escHtml(shareUrl)}" style="color:#b45309;">${escHtml(shareUrl)}</a></p>
     <p><strong>How it works:</strong><br/>
     1. Share your link with friends in ${escHtml(safeHostel)} or other LPU hostels.<br/>
-    2. When a friend joins with your link and completes their <strong>first paid booking</strong>, you earn <strong>+1 point</strong> on the live leaderboard (and see their name under your dashboard &amp; Leaderboard).<br/>
+    2. When a friend joins with your link and completes their <strong>first paid booking</strong> (or, if they join as a <strong>Card Holder</strong>, uploads their first open slots for students to book), you earn <strong>+1 point</strong> on the live leaderboard (and see their name under your dashboard &amp; Leaderboard).<br/>
     3. At the end of the week, Admin awards Top 3 podium rewards, and then the next round begins!</p>
     ${roleBenefit}
     <p>Check live standings anytime: <a href="${escHtml(SITE_URL)}/leaderboard" style="color:#b45309;">${escHtml(SITE_URL)}/leaderboard</a></p>
     <p>Regards,<br/>LaundryShare Student Team</p>
   `);
 
-  const text = `Hi ${name || 'Student'},\n\nOur Weekly Referral Leaderboard (Round #${Number(round || 1)}) is live on LaundryShare! Share your link to win weekly prizes:\n- #1 Rank: 1 Day FREE Laundry (1-9 clothes for INR 0)\n- #2 Rank: 50% Discount\n- #3 Rank: 25% Discount\n\nYour personal sharing link: ${shareUrl}\n\nHow it works:\n1. Share your link with hostel friends.\n2. Whenever a friend joins and completes their first paid booking, you get +1 point (and they get 1st cloth FREE on 2+ clothes).\n3. Top 3 winners at the end of the week receive their rewards from Admin, then a new round starts.\n\nView Leaderboard: ${SITE_URL}/leaderboard\n\nRegards,\nLaundryShare Student Team`;
+  const text = `Hi ${name || 'Student'},\n\nOur Weekly Referral Leaderboard (Round #${Number(round || 1)}) is live on LaundryShare! Share your link to win weekly prizes:\n- #1 Rank: 1 Day FREE Laundry (1-9 clothes for INR 0)\n- #2 Rank: 50% Discount\n- #3 Rank: 25% Discount\n\nYour personal sharing link: ${shareUrl}\n\nHow it works:\n1. Share your link with hostel friends.\n2. Whenever a friend joins and completes their first paid booking (or uploads their first open slots as a Card Holder), you get +1 point (and Requesters get 1st cloth FREE on 2+ clothes).\n3. Top 3 winners at the end of the week receive their rewards from Admin, then a new round starts.\n\nView Leaderboard: ${SITE_URL}/leaderboard\n\nRegards,\nLaundryShare Student Team`;
 
   return sendServiceEmail({
     to: email,

@@ -26,6 +26,27 @@ export async function creditReferralIfFirstBooking({ requesterUser, booking, set
   }
 }
 
+export async function creditReferralIfCardHolderFirstUpload({ cardHolderUser, slotDateIST, settings } = {}) {
+  try {
+    if (!cardHolderUser || !cardHolderUser.isCardHolder) return null;
+    if (!cardHolderUser.referredBy || cardHolderUser.referralQualified) return null;
+    const cfg = settings || (await db.getSettings());
+    if (cfg.referralProgramActive === false) return null;
+    const referrer = await db.findUserById(cardHolderUser.referredBy, '_id isBanned isAdmin');
+    if (!referrer || referrer.isBanned || referrer.isAdmin) return null;
+    const syntheticRef = `card_holder_upload:${String(slotDateIST || 'today')}:${String(cardHolderUser._id)}`;
+    return await db.recordQualifiedReferral({
+      referrerId: String(referrer._id),
+      referredUserId: String(cardHolderUser._id),
+      bookingId: syntheticRef,
+      round: Number(cfg.referralRound || 1),
+    });
+  } catch (err) {
+    console.error('[REFERRAL] Card Holder upload credit error:', err?.message || err);
+    return null;
+  }
+}
+
 async function resolveOptionalUser(req) {
   try {
     const authHeader = req.headers.authorization || '';

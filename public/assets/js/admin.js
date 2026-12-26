@@ -13,7 +13,7 @@ import {
   openModal,
   getClientScheduleStatus,
   formatCouponExpiry,
-} from './core.js?v=20261226d';
+} from './core.js?v=20261226e';
 
 const PROMO_SITE_URL = 'https://laundry-sharing-platform.onrender.com';
 const PROMO_REG_URL = 'https://laundry-sharing-platform.onrender.com/register';
@@ -613,13 +613,22 @@ export       function renderAdminDashboard() {
                                     ? `<div class="pl-4 border-l-2 border-[#f5d5c8] flex flex-wrap gap-1.5">
                                         ${r.referrals
                                           .map(
-                                            (child) => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] border ${
-                                              child.qualified
-                                                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                                                : 'bg-amber-50 border-amber-200 text-amber-900'
-                                            }">
-                                              <strong>${esc(child.name)}</strong> (${esc(child.hostel)}${child.registrationNumber ? ` • ${esc(child.registrationNumber)}` : ''}) — ${child.qualified ? '1st Booking Done' : 'Pending 1st Booking'}
-                                            </span>`
+                                            (child) => {
+                                              const doneLabel =
+                                                child.qualificationType === 'first_slot_upload' || child.isCardHolder
+                                                  ? 'Slots Uploaded ✓'
+                                                  : '1st Booking Done';
+                                              const waitLabel = child.isCardHolder
+                                                ? 'Pending 1st Slot Upload'
+                                                : 'Pending 1st Booking';
+                                              return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] border ${
+                                                child.qualified
+                                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                                                  : 'bg-amber-50 border-amber-200 text-amber-900'
+                                              }">
+                                                <strong>${esc(child.name)}</strong> (${esc(child.hostel)}${child.isCardHolder ? ' • Holder' : ''}${child.registrationNumber ? ` • ${esc(child.registrationNumber)}` : ''}) — ${child.qualified ? doneLabel : waitLabel}
+                                              </span>`;
+                                            }
                                           )
                                           .join('')}
                                       </div>`
@@ -649,7 +658,7 @@ export       function renderAdminDashboard() {
                                   ${(ar.referrals || [])
                                     .map(
                                       (child) => `<span class="px-2 py-0.5 rounded bg-white border border-[#e6e4df] text-[11px] text-zinc-700">
-                                        ${esc(child.name)} (${esc(child.hostel)}) — <strong class="${child.qualified ? 'text-emerald-700' : 'text-amber-700'}">${child.qualified ? 'Done' : 'Pending'}</strong>
+                                        ${esc(child.name)} (${esc(child.hostel)}${child.isCardHolder ? ' • Holder' : ''}) — <strong class="${child.qualified ? 'text-emerald-700' : 'text-amber-700'}">${child.qualified ? (child.qualificationType === 'first_slot_upload' ? 'Slots Uploaded' : 'Done') : (child.isCardHolder ? 'Pending Upload' : 'Pending')}</strong>
                                       </span>`
                                     )
                                     .join('')}

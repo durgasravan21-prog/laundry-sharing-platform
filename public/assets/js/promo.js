@@ -5,7 +5,7 @@ import {
   defaultViewForUser,
   getReferralShareUrl,
   showToast,
-} from './core.js?v=20261226d';
+} from './core.js?v=20261226e';
 import qrcode from './qrcode.mjs';
 
 function buildPromoUrl(user, refCode, hostel = 'ALL') {
