@@ -5,7 +5,7 @@ import {
   defaultViewForUser,
   getReferralShareUrl,
   showToast,
-} from './core.js?v=20261225f';
+} from './core.js?v=20261225g';
 import qrcode from './qrcode.mjs';
 
 function buildPromoUrl(user, refCode) {
@@ -213,29 +213,49 @@ export function renderPromotePage() {
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <!-- Left: Live QR Hostel Poster & Download/Print -->
-        <div class="lg:col-span-5 surface-card p-5 space-y-3">
-          <div class="flex items-center justify-between gap-2">
-            <h2 class="text-sm font-extrabold text-zinc-900">Scannable Hostel QR Flyer</h2>
-            <select id="promoHostelSelect" class="px-2.5 py-1.5 rounded-lg border border-[#e6e4df] text-xs font-semibold bg-white">
-              <option value="ALL" ${selectedHostel === 'ALL' ? 'selected' : ''}>All LPU Hostels</option>
-              ${hostels.map((h) => `<option value="${esc(h)}" ${selectedHostel === h ? 'selected' : ''}>${esc(h)}</option>`).join('')}
-            </select>
+        <!-- Left: AI Illustrated Poster + Scannable QR Flyer -->
+        <div class="lg:col-span-5 space-y-4">
+          <div class="surface-card p-5 space-y-3 border-[#f5d5c8] bg-gradient-to-b from-[#fffaf7] to-white">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-sm font-extrabold text-zinc-900">🎨 AI Campus Poster</h2>
+              <span class="px-2 py-0.5 rounded-full bg-[#fdf2ee] border border-[#f5d5c8] text-[#be4016] text-[10px] font-bold">WhatsApp / Insta Ready</span>
+            </div>
+            <div class="rounded-xl border border-[#e6e4df] bg-[#f9f8f6] p-2 flex justify-center">
+              <img src="/assets/ai-campus-poster.jpg?v=20261225g" alt="LaundryShare LPU Campus Promotional Poster" class="w-full max-w-[340px] h-auto rounded-lg shadow-sm" loading="lazy" />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <a href="/assets/ai-campus-poster.jpg?v=20261225g" download="LaundryShare-AI-Campus-Poster.jpg" class="btn-primary py-2 px-3 text-xs text-center">
+                ⬇ Download AI Poster
+              </a>
+              <a href="/assets/ai-campus-poster.jpg?v=20261225g" target="_blank" rel="noopener noreferrer" class="btn-secondary py-2 px-3 text-xs text-center">
+                Open Full Image ↗
+              </a>
+            </div>
           </div>
-          <div class="rounded-xl border border-[#e6e4df] bg-[#f9f8f6] p-2 flex justify-center">
-            <canvas id="promoPosterCanvas" class="w-full max-w-[340px] h-auto rounded-lg shadow-sm"></canvas>
+
+          <div class="surface-card p-5 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-sm font-extrabold text-zinc-900">Scannable Hostel QR Flyer</h2>
+              <select id="promoHostelSelect" class="px-2.5 py-1.5 rounded-lg border border-[#e6e4df] text-xs font-semibold bg-white">
+                <option value="ALL" ${selectedHostel === 'ALL' ? 'selected' : ''}>All LPU Hostels</option>
+                ${hostels.map((h) => `<option value="${esc(h)}" ${selectedHostel === h ? 'selected' : ''}>${esc(h)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="rounded-xl border border-[#e6e4df] bg-[#f9f8f6] p-2 flex justify-center">
+              <canvas id="promoPosterCanvas" class="w-full max-w-[340px] h-auto rounded-lg shadow-sm"></canvas>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" data-action="download-promo-poster" class="btn-primary py-2 px-3 text-xs cursor-pointer">
+                ⬇ Download QR PNG
+              </button>
+              <button type="button" data-action="print-promo-poster" class="btn-secondary py-2 px-3 text-xs cursor-pointer">
+                🖨 Print A4 Flyer
+              </button>
+            </div>
+            <a href="/assets/campus-flyer.png" download="LaundryShare-Campus-Flyer.png" class="block text-center text-[11px] font-semibold text-[#be4016] hover:underline">
+              Download General Campus Flyer Image →
+            </a>
           </div>
-          <div class="grid grid-cols-2 gap-2">
-            <button type="button" data-action="download-promo-poster" class="btn-primary py-2 px-3 text-xs cursor-pointer">
-              ⬇ Download PNG
-            </button>
-            <button type="button" data-action="print-promo-poster" class="btn-secondary py-2 px-3 text-xs cursor-pointer">
-              🖨 Print A4 Flyer
-            </button>
-          </div>
-          <a href="/assets/campus-flyer.png" download="LaundryShare-Campus-Flyer.png" class="block text-center text-[11px] font-semibold text-[#be4016] hover:underline">
-            Download General Campus Flyer Image →
-          </a>
         </div>
 
         <!-- Right: 1-Click Free Promo Posts & Free Channels Playbook -->
