@@ -207,7 +207,7 @@ const vitalsLimiter = createRateLimiter({ windowMs: 60000, max: 120, keyPrefix: 
 app.get('/health', (_req, res) => {
   res.json({
     ok: true,
-    assetVersion: '20261225e',
+    assetVersion: '20261225f',
     database: db.isMongo() ? 'mongodb' : 'in-memory',
     cashfreeMode: env.cashfreeEnv,
     cashfreeConfigured: isCashfreeConfigured(),
@@ -362,7 +362,7 @@ app.get('/robots.txt', (req, res) => {
   const baseUrl = host ? `${proto}://${host}` : 'https://laundry-sharing-platform.onrender.com';
   res.setHeader('Cache-Control', 'public, max-age=86400');
   res.type('text/plain').send(
-    `User-agent: *\nAllow: /\nAllow: /leaderboard\nAllow: /contact\nAllow: /terms\nAllow: /refunds\nAllow: /privacy\nSitemap: ${baseUrl}/sitemap.xml\n`
+    `User-agent: *\nAllow: /\nAllow: /leaderboard\nAllow: /promote\nAllow: /contact\nAllow: /terms\nAllow: /refunds\nAllow: /privacy\nSitemap: ${baseUrl}/sitemap.xml\n`
   );
 });
 
@@ -370,7 +370,7 @@ app.get('/sitemap.xml', (req, res) => {
   const host = req.get('host');
   const proto = req.get('x-forwarded-proto') || req.protocol || 'https';
   const baseUrl = host ? `${proto}://${host}` : 'https://laundry-sharing-platform.onrender.com';
-  const urls = ['/', '/leaderboard', '/contact', '/terms', '/refunds', '/privacy'];
+  const urls = ['/', '/leaderboard', '/promote', '/contact', '/terms', '/refunds', '/privacy'];
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
     .map(
       (p) =>

@@ -14,7 +14,7 @@ import {
   defaultViewForUser,
   getClientScheduleStatus,
   getReferralShareUrl,
-} from './core.js?v=20261225e';
+} from './core.js?v=20261225f';
 
       function openWelcomeOfferModal() {
         const user = state.user;
@@ -1061,6 +1061,7 @@ export function openForgotPasswordModal() {
                       <input type="text" readonly value="${esc(myLink || 'Generating link...')}" class="flex-1 min-w-[200px] px-3 py-1.5 rounded-xl border border-[#e6e4df] bg-white text-xs font-mono text-zinc-800 select-all"/>
                       <button type="button" data-action="copy-referral-link" data-ref-code="${esc(myCode)}" class="btn-primary px-3.5 py-1.5 text-xs cursor-pointer">Copy Link</button>
                       <button type="button" data-action="share-referral-whatsapp" data-ref-code="${esc(myCode)}" class="px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer">WhatsApp</button>
+                      <button type="button" data-nav="promote" class="btn-secondary px-3.5 py-1.5 text-xs cursor-pointer">QR Poster &amp; Promo</button>
                     </div>
                     ${
                       me?.referredByName || me?.pendingReferrals?.length || me?.qualifiedReferrals?.length
@@ -1074,6 +1075,7 @@ export function openForgotPasswordModal() {
                   : `<div class="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span><strong class="text-zinc-900">${user?.isAdmin ? 'Admin Referral Controls' : 'Get your personal link:'}</strong> ${user?.isAdmin ? 'Manage rounds &amp; winners in Admin.' : 'Sign in or register to share &amp; win 1 Day FREE!'}</span>
                       <div class="flex gap-2">
+                        <button data-nav="promote" class="btn-secondary px-3.5 py-1.5 text-xs cursor-pointer">QR Poster &amp; Promo</button>
                         ${
                           user?.isAdmin
                             ? `<button data-nav="admin" class="btn-primary px-3.5 py-1.5 text-xs cursor-pointer">Admin Controls</button>`

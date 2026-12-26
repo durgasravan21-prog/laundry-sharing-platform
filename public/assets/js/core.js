@@ -84,6 +84,7 @@
         rewardPopupShownSig: '',
         publicQuerySuccess: null,
         queryDraft: null,
+        promoHostel: 'ALL',
   loadingHolders: false,
   searchFilter: '',
   searchDayFilter: '',
@@ -338,7 +339,7 @@ export function loadCashfreeSdk() {
 
 export async function ensureChunk(name) {
   if (chunkCache.has(name)) return chunkCache.get(name);
-  const p = import(`./${name}.js?v=20261225e`);
+  const p = import(`./${name}.js?v=20261225f`);
   chunkCache.set(name, p);
   return p;
 }
@@ -928,6 +929,7 @@ export       async function loadAdminReferrals() {
         '/admin': 'admin',
         '/search': 'search',
         '/leaderboard': 'leaderboard',
+        '/promote': 'promote',
         '/contact': 'contact',
         '/terms': 'terms',
         '/refunds': 'refunds',
@@ -945,6 +947,7 @@ export       async function loadAdminReferrals() {
         admin: '/admin',
         search: '/search',
         leaderboard: '/leaderboard',
+        promote: '/promote',
         contact: '/contact',
         terms: '/terms',
         refunds: '/refunds',
@@ -1342,6 +1345,9 @@ export async function render({ force = false } = {}) {
   } else if (state.activeView === 'leaderboard') {
     const m = await ensureChunk('public');
     nextHtml = m.renderLeaderboardPage();
+  } else if (state.activeView === 'promote') {
+    const m = await ensureChunk('promo');
+    nextHtml = m.renderPromotePage();
   } else if (!user) {
     const m = await ensureChunk('public');
     if (state.activeView === 'login') nextHtml = m.renderLogin();
@@ -1408,6 +1414,9 @@ export async function render({ force = false } = {}) {
   if (window.lucide) window.lucide.createIcons();
   attachSelfieStreamToDom();
   observeVirtualSentinels();
+  if (state.activeView === 'promote') {
+    ensureChunk('promo').then((m) => m.renderPromoCanvasPreview());
+  }
 }
 
 let virtualObserver = null;
@@ -1664,12 +1673,12 @@ function observeVirtualSentinels() {
           window.scrollTo({ top: 0, behavior: 'smooth' });
           if (state.activeView !== 'search') state.paymentError = '';
           render();
-          if (state.activeView === 'leaderboard' || state.activeView === 'home') {
+          if (state.activeView === 'leaderboard' || state.activeView === 'home' || state.activeView === 'promote') {
             loadReferralLeaderboard().then(() => render());
           }
           if (
             state.user &&
-            !['home', 'login', 'register', 'leaderboard', 'contact', 'terms', 'refunds', 'privacy', 'paymentFailed', 'notFound'].includes(
+            !['home', 'login', 'register', 'leaderboard', 'promote', 'contact', 'terms', 'refunds', 'privacy', 'paymentFailed', 'notFound'].includes(
               state.activeView
             )
           ) {
@@ -1703,6 +1712,34 @@ function observeVirtualSentinels() {
           }
           const msg = `Join LaundryShare (₹10/cloth hostel laundry sharing & 1st cloth FREE on your first booking!) using my referral link: ${url}`;
           window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+          return;
+        }
+
+        if (btn.dataset.action === 'download-promo-poster') {
+          (await ensureChunk('promo')).downloadPromoPosterPng();
+          return;
+        }
+
+        if (btn.dataset.action === 'print-promo-poster') {
+          (await ensureChunk('promo')).printPromoPoster();
+          return;
+        }
+
+        if (btn.dataset.copyPromo) {
+          const m = await ensureChunk('promo');
+          const user = state.user;
+          const refCode = user && !user.isAdmin ? (user.referralCode || state.myReferralStats?.referralCode || '') : '';
+          const shareUrl = refCode ? getReferralShareUrl(refCode) : `${window.location.origin}/register`;
+          const selectedHostel = state.promoHostel || (user?.hostel && !user?.isAdmin ? user.hostel : 'ALL');
+          const tpl = m.getPromoTemplates(shareUrl, selectedHostel).find((t) => t.id === btn.dataset.copyPromo);
+          if (tpl) {
+            try {
+              await navigator.clipboard.writeText(tpl.text);
+              showToast(`Copied "${tpl.title}"! Ready to paste in LPU groups.`);
+            } catch {
+              showToast(tpl.text, 'info');
+            }
+          }
           return;
         }
 
@@ -2669,6 +2706,11 @@ function observeVirtualSentinels() {
       document.addEventListener('change', async (e) => {
         if (e.target.closest('#registerForm') || e.target.closest('#annualUpdateForm')) {
           syncFormsFromDom();
+        }
+        if (e.target.id === 'promoHostelSelect') {
+          state.promoHostel = e.target.value;
+          render();
+          return;
         }
         if (e.target.id === 'adminTicketStatusFilter') {
           state.adminTicketStatus = e.target.value;

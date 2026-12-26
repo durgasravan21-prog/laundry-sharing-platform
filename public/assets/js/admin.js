@@ -12,7 +12,7 @@ import {
   renderSkeletonCards,
   openModal,
   getClientScheduleStatus,
-} from './core.js?v=20261225e';
+} from './core.js?v=20261225f';
 
 export       function renderAdminDashboard() {
         const pendingUsers = state.adminPendingUsers;
@@ -449,6 +449,7 @@ export       function renderAdminDashboard() {
                       }
                       <button data-action="admin-reset-referral-round" class="btn-secondary px-3.5 py-2 text-xs cursor-pointer">Reset &amp; Start Next Round</button>
                       <button data-action="admin-send-referral-mail" class="btn-secondary px-3.5 py-2 text-xs cursor-pointer">📧 Email All Students About Referrals</button>
+                      <button data-nav="promote" class="btn-secondary px-3.5 py-2 text-xs cursor-pointer">📢 Campus Promo Kit &amp; QR Flyers</button>
                     </div>
                   </div>
                   ${
