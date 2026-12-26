@@ -220,7 +220,7 @@
           discountAmount = roundMoney(baseAmount * (refPct / 100));
           baseAmount = roundMoney(Math.max(0, baseAmount - discountAmount));
           platformFee = roundMoney(Math.max(0, baseAmount - grossCardHolderEarning));
-        } else if (coupon && coupon.code && count >= Number(coupon.minClothes || 1)) {
+        } else if (coupon && coupon.code && count >= Number(coupon.minClothes || 1) && baseAmount + 0.001 >= Number(coupon.minAmount || 0)) {
           couponCode = String(coupon.code).trim().toUpperCase();
           const cType = String(coupon.discountType || '');
           const cVal = Math.max(0, Number(coupon.discountValue || 0));
@@ -382,7 +382,7 @@ export function loadCashfreeSdk() {
 
 export async function ensureChunk(name) {
   if (chunkCache.has(name)) return chunkCache.get(name);
-  const p = import(`./${name}.js?v=20261226b`);
+  const p = import(`./${name}.js?v=20261226c`);
   chunkCache.set(name, p);
   return p;
 }
@@ -3402,6 +3402,7 @@ function observeVirtualSentinels() {
             discountType: String(fd.get('discountType') || 'percent'),
             discountValue: Number(fd.get('discountValue') || 0),
             minClothes: Math.max(1, Math.min(9, Math.floor(Number(fd.get('minClothes') || 1)))),
+            minAmount: Math.max(0, Number(fd.get('minAmount') || 0)),
             maxUses: Math.floor(Number(fd.get('maxUses') || 1)),
             expiresInDays: String(fd.get('expiresInDays') || '').trim() || undefined,
           };

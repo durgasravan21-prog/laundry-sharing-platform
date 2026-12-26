@@ -25,7 +25,7 @@ import {
   defaultViewForUser,
   getClientScheduleStatus,
   formatCouponExpiry,
-} from './core.js?v=20261226b';
+} from './core.js?v=20261226c';
 
 export       async function verifyAndFinalizeOrder(orderId, fallbackMeta = {}) {
         try {
@@ -302,7 +302,7 @@ export function renderSearchCardHolders() {
                           ? `₹${fmtInr(state.appliedCoupon.discountValue)} off`
                           : `${state.appliedCoupon.discountValue} free cloth(es)`
                       }</span>
-                      <span class="text-zinc-500">(Min ${state.appliedCoupon.minClothes || 1} cloth${Number(state.appliedCoupon.minClothes || 1) > 1 ? 'es' : ''} • ${state.appliedCoupon.remainingUses} member slot(s) left)</span>
+                      <span class="text-zinc-500">(Min ${state.appliedCoupon.minClothes || 1} cloth${Number(state.appliedCoupon.minClothes || 1) > 1 ? 'es' : ''}${Number(state.appliedCoupon.minAmount || 0) > 0 ? ` • Min ₹${fmtInr(state.appliedCoupon.minAmount)}` : ''} • ${state.appliedCoupon.remainingUses} member slot(s) left)</span>
                     </div>
                     <button type="button" data-action="remove-coupon" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Remove</button>`
                   : `<form id="applyCouponForm" class="flex flex-wrap items-center gap-2 w-full">
@@ -433,6 +433,8 @@ export function renderSearchCardHolders() {
                                       ? `<div class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold mb-1">${activeRefDiscountPct === 50 ? '🥈' : '🥉'} ${activeRefDiscountPct}% Winner Discount (−₹${fmtInr(pricing.discountAmount)})</div>`
                                       : pricing.couponCode
                                       ? `<div class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold mb-1 font-mono">🏷 ${esc(pricing.couponCode)} (−₹${fmtInr(pricing.discountAmount)})</div>`
+                                      : activeCoupon
+                                      ? `<div class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold mb-1">${esc(activeCoupon.code)} needs ${count < Number(activeCoupon.minClothes || 1) ? `${activeCoupon.minClothes}+ clothes` : `min ₹${fmtInr(activeCoupon.minAmount)}`}</div>`
                                       : pricing.freeClothes > 0
                                       ? `<div class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#fdf2ee] border border-[#f5d5c8] text-[#be4016] text-[11px] font-bold mb-1">🎁 1st Cloth FREE (−₹${fmtInr(pricing.discountAmount)})</div>`
                                       : ''

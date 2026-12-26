@@ -300,6 +300,7 @@ const discountCouponSchema = new mongoose.Schema(
     },
     discountValue: { type: Number, required: true, min: 1 },
     minClothes: { type: Number, default: 1, min: 1, max: 9 },
+    minAmount: { type: Number, default: 0, min: 0 },
     maxUses: { type: Number, required: true, min: 1 },
     usedCount: { type: Number, default: 0, min: 0 },
     usedByUserIds: { type: [String], default: [] },

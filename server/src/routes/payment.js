@@ -118,7 +118,10 @@ router.post('/validate-coupon', requireAuth, requirePasswordSet, async (req, res
     if (!check.ok) {
       return res.status(check.status).json({ valid: false, error: check.error });
     }
-    const previewCount = Number.isInteger(count) && count >= 1 && count <= 9 ? count : Math.max(1, Number(check.coupon.minClothes || 1));
+    const minAmtCount = Math.max(1, Math.ceil(Number(check.coupon.minAmount || 0) / 10));
+    const previewCount = Number.isInteger(count) && count >= 1 && count <= 9
+      ? count
+      : Math.min(9, Math.max(1, Number(check.coupon.minClothes || 1), minAmtCount));
     const pricing = calculateOrderPricing(previewCount, {
       ...settings,
       firstBookingOffer: false,
@@ -132,6 +135,7 @@ router.post('/validate-coupon', requireAuth, requirePasswordSet, async (req, res
         discountType: check.coupon.discountType,
         discountValue: Number(check.coupon.discountValue),
         minClothes: Number(check.coupon.minClothes || 1),
+        minAmount: Number(check.coupon.minAmount || 0),
         maxUses: Number(check.coupon.maxUses),
         usedCount: Number(check.coupon.usedCount || 0),
         remainingUses: check.coupon.remainingUses,

@@ -13,7 +13,7 @@ import {
   openModal,
   getClientScheduleStatus,
   formatCouponExpiry,
-} from './core.js?v=20261226b';
+} from './core.js?v=20261226c';
 
 const PROMO_SITE_URL = 'https://laundry-sharing-platform.onrender.com';
 const PROMO_REG_URL = 'https://laundry-sharing-platform.onrender.com/register';
@@ -953,10 +953,16 @@ export       function renderAdminDashboard() {
                       <input type="number" name="minClothes" min="1" max="9" step="1" value="1" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm tabular-nums"/>
                     </div>
                     <div>
+                      <label class="block text-xs font-semibold text-zinc-700 mb-1">Min Price (₹, 0 = none)</label>
+                      <input type="number" name="minAmount" min="0" max="900" step="1" value="0" placeholder="e.g. 50" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm tabular-nums"/>
+                    </div>
+                    <div>
                       <label class="block text-xs font-semibold text-zinc-700 mb-1">Expires in Days (optional)</label>
                       <input type="number" name="expiresInDays" min="1" max="365" step="1" placeholder="7" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm tabular-nums"/>
                     </div>
-                    <button type="submit" class="btn-primary px-4 py-2.5 text-xs cursor-pointer">+ Create Coupon</button>
+                    <div class="sm:col-span-2 lg:col-span-4 flex justify-end pt-1">
+                      <button type="submit" class="btn-primary px-5 py-2.5 text-xs cursor-pointer">+ Create Coupon</button>
+                    </div>
                   </form>
                 </div>
 
@@ -988,6 +994,7 @@ export       function renderAdminDashboard() {
                                   ? `<span class="px-2 py-0.5 rounded-full bg-zinc-100 border border-zinc-300 text-zinc-600 text-[10px] font-bold">EXPIRED</span>`
                                   : `<span class="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-300 text-amber-900 text-[10px] font-bold">PAUSED</span>`;
                               const expLabel = c.expiresAt ? ` • Expires: ${esc(formatCouponExpiry(c.expiresAt))}` : ' • No expiry';
+                              const minAmtLabel = Number(c.minAmount || 0) > 0 ? ` • Min ₹${fmtInr(c.minAmount)}` : '';
                               return `<div class="p-4 flex flex-col gap-2.5 text-xs">
                                 <div class="flex flex-wrap items-start justify-between gap-2">
                                   <div>
@@ -998,7 +1005,7 @@ export       function renderAdminDashboard() {
                                       ${c.label ? `<span class="text-zinc-500">• ${esc(c.label)}</span>` : ''}
                                     </div>
                                     <div class="text-[11px] text-zinc-500 mt-1 tabular-nums">
-                                      Min ${c.minClothes || 1} cloth(es)${expLabel} &bull; <strong>${c.usedCount} / ${c.maxUses}</strong> members claimed (${c.remainingUses} left)
+                                      Min ${c.minClothes || 1} cloth(es)${minAmtLabel}${expLabel} &bull; <strong>${c.usedCount} / ${c.maxUses}</strong> members claimed (${c.remainingUses} left)
                                     </div>
                                   </div>
                                   <div class="flex flex-wrap gap-1.5">

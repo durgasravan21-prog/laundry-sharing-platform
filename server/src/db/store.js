@@ -1392,6 +1392,7 @@ export const db = {
       discountType: data.discountType,
       discountValue: Number(data.discountValue),
       minClothes: Math.max(1, Math.min(9, Math.floor(Number(data.minClothes || 1)))),
+      minAmount: Math.max(0, Number(data.minAmount || 0)),
       maxUses: Math.max(1, Math.floor(Number(data.maxUses))),
       usedCount: 0,
       usedByUserIds: [],
@@ -1482,6 +1483,17 @@ export const db = {
         status: 400,
         error: `Coupon "${cleanCode}" requires at least ${minClothes} cloth(es).`,
       };
+    }
+    const minAmount = Math.max(0, Number(coupon.minAmount || 0));
+    if (clothCount !== undefined && minAmount > 0) {
+      const subtotal = Number(clothCount) * 10;
+      if (subtotal + 0.001 < minAmount) {
+        return {
+          ok: false,
+          status: 400,
+          error: `Coupon "${cleanCode}" requires a minimum order price of ₹${minAmount} (currently ₹${subtotal}).`,
+        };
+      }
     }
     return {
       ok: true,

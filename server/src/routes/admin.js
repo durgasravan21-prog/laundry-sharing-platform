@@ -1346,6 +1346,10 @@ router.post('/coupons', async (req, res) => {
       return res.status(400).json({ error: 'Free clothes must be a whole number from 1 to 9.' });
     }
     const minClothes = Math.max(1, Math.min(9, Math.floor(Number(body.minClothes || 1))));
+    const minAmount = Math.max(0, roundMoney(Number(body.minAmount || 0)));
+    if (!Number.isFinite(minAmount) || minAmount < 0 || minAmount > 900) {
+      return res.status(400).json({ error: 'Minimum order price (minAmount) must be between INR 0 and INR 900.' });
+    }
     const maxUses = Math.floor(Number(body.maxUses));
     if (!Number.isFinite(maxUses) || maxUses < 1 || maxUses > 100000) {
       return res.status(400).json({ error: 'Members limit (maxUses) must be a whole number >= 1.' });
@@ -1369,6 +1373,7 @@ router.post('/coupons', async (req, res) => {
       discountType,
       discountValue: discountType === 'free_clothes' ? Math.floor(discountValue) : roundMoney(discountValue),
       minClothes,
+      minAmount,
       maxUses,
       expiresAt,
       active: body.active !== false,
@@ -1411,6 +1416,13 @@ router.patch('/coupons/:id', async (req, res) => {
     }
     if (body.minClothes !== undefined) {
       patch.minClothes = Math.max(1, Math.min(9, Math.floor(Number(body.minClothes))));
+    }
+    if (body.minAmount !== undefined) {
+      const minAmt = Math.max(0, roundMoney(Number(body.minAmount || 0)));
+      if (!Number.isFinite(minAmt) || minAmt < 0 || minAmt > 900) {
+        return res.status(400).json({ error: 'Minimum order price must be between INR 0 and INR 900.' });
+      }
+      patch.minAmount = minAmt;
     }
     const updated = await db.updateDiscountCouponById(req.params.id, patch);
     return res.json({ coupon: updated });
