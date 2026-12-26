@@ -221,6 +221,9 @@ export const DEFAULT_FEE_SETTINGS = {
   gstPercent: 18,
 };
 
+export const REWARD_COUPON_TTL_DAYS = 7;
+export const REWARD_COUPON_TTL_MS = REWARD_COUPON_TTL_DAYS * 24 * 60 * 60 * 1000;
+
 export function roundMoney(value) {
   return Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
 }
@@ -243,6 +246,9 @@ export function calculateOrderPricing(clothCount, settings = {}) {
       ? Math.max(0, Math.min(100, Number(settings.referralDiscountPercent || 0)))
       : 0;
 
+  const coupon = settings.coupon && typeof settings.coupon === 'object' ? settings.coupon : null;
+  let couponCode = '';
+
   let freeClothes = 0;
   let billableClothes = count;
   let discountAmount = 0;
@@ -260,6 +266,27 @@ export function calculateOrderPricing(clothCount, settings = {}) {
     discountAmount = roundMoney(baseAmount * (refDiscountPct / 100));
     baseAmount = roundMoney(Math.max(0, baseAmount - discountAmount));
     platformFee = roundMoney(Math.max(0, baseAmount - grossCardHolderEarning));
+  } else if (coupon && coupon.code && count > 0) {
+    couponCode = String(coupon.code).trim().toUpperCase();
+    const cType = String(coupon.discountType || '');
+    const cVal = Math.max(0, Number(coupon.discountValue || 0));
+    if (cType === 'percent') {
+      const pct = Math.min(100, cVal);
+      discountAmount = roundMoney(baseAmount * (pct / 100));
+      baseAmount = roundMoney(Math.max(0, baseAmount - discountAmount));
+      platformFee = roundMoney(Math.max(0, baseAmount - grossCardHolderEarning));
+    } else if (cType === 'flat') {
+      discountAmount = roundMoney(Math.min(baseAmount, cVal));
+      baseAmount = roundMoney(Math.max(0, baseAmount - discountAmount));
+      platformFee = roundMoney(Math.max(0, baseAmount - grossCardHolderEarning));
+    } else if (cType === 'free_clothes') {
+      freeClothes = Math.min(count, Math.max(0, Math.floor(cVal)));
+      billableClothes = Math.max(0, count - freeClothes);
+      discountAmount = roundMoney(freeClothes * 10);
+      baseAmount = roundMoney(billableClothes * 10);
+      grossCardHolderEarning = roundMoney(billableClothes * 8);
+      platformFee = roundMoney(billableClothes * 2);
+    }
   } else {
     freeClothes =
       settings.firstBookingOffer && count >= 2 ? 1 : Math.min(count, Math.max(0, Number(settings.freeClothes || 0)));
@@ -284,6 +311,7 @@ export function calculateOrderPricing(clothCount, settings = {}) {
     clothCount: count,
     freeClothes,
     referralDiscountPercent: refDiscountPct,
+    couponCode,
     billableClothes,
     discountAmount,
     baseAmount,

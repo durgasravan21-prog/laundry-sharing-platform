@@ -564,6 +564,23 @@ export async function sendReferralProgramEmail({ email, name, hostel, isCardHold
   });
 }
 
+function formatISTDateTime(dateInput) {
+  if (!dateInput) return '';
+  try {
+    return new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    }).format(new Date(dateInput)) + ' IST';
+  } catch {
+    return String(dateInput);
+  }
+}
+
 export async function sendReferralWinnerEmail({
   email,
   name,
@@ -573,6 +590,7 @@ export async function sendReferralWinnerEmail({
   discountPercent,
   rewardLabel,
   qualifiedCount,
+  expiresAt,
 }) {
   if (!email) return { sent: false, reason: 'No winner email' };
   const cleanRank = [1, 2, 3].includes(Number(rank)) ? Number(rank) : 1;
@@ -584,11 +602,15 @@ export async function sendReferralWinnerEmail({
     pct === 100
       ? `your account has been credited with <strong>1 Day FREE Laundry</strong> (valid for 1–9 clothes on a Card Holder slot in ${escHtml(hostel || 'your hostel')} for INR 0).`
       : `your account has been credited with a <strong>${pct}% Discount Pass</strong> (valid on your next booking of 1–9 clothes in ${escHtml(hostel || 'your hostel')}).`;
+  const expiryText = expiresAt
+    ? formatISTDateTime(expiresAt)
+    : '7 days from today';
 
   const html = wrapCleanInboxHtml(`
     <p>Hi ${escHtml(name || 'Student')},</p>
     <p>Congratulations! You finished <strong>#${cleanRank} on the LaundryShare Referral Leaderboard (Round #${Number(round || 1)})</strong> with <strong>${Number(qualifiedCount || 0)} qualified referral(s)</strong>.</p>
     <p>Admin has awarded your Rank #${cleanRank} prize: ${claimDesc}</p>
+    <p><strong>Important — Valid for 7 Days:</strong> This reward coupon expires on <strong>${escHtml(expiryText)}</strong>. We will send you a daily email reminder until you claim it.</p>
     <p>Open your booking page to claim your ${escHtml(label)}: <a href="${escHtml(SITE_URL)}/search" style="color:#b45309;">${escHtml(SITE_URL)}/search</a></p>
     <p>The next weekly referral round has started — keep sharing your link to climb to #1!</p>
     <p>Regards,<br/>LaundryShare Student Team</p>
@@ -597,7 +619,53 @@ export async function sendReferralWinnerEmail({
     to: email,
     subject: `You finished #${cleanRank} & won ${label} on LaundryShare (Round #${Number(round || 1)})!`,
     html,
-    text: `Congrats ${name}! You finished #${cleanRank} in Round #${Number(round || 1)} of the LaundryShare Referral Leaderboard (${qualifiedCount} referrals) and won ${label}. Visit ${SITE_URL}/search to claim it.`,
+    text: `Congrats ${name}! You finished #${cleanRank} in Round #${Number(round || 1)} of the LaundryShare Referral Leaderboard (${qualifiedCount} referrals) and won ${label}. Valid for 7 days (expires ${expiryText}). Visit ${SITE_URL}/search to claim it.`,
+  });
+}
+
+export async function sendCouponExpiryReminderEmail({
+  email,
+  name,
+  hostel,
+  round,
+  rank = 1,
+  discountPercent,
+  rewardLabel,
+  expiresAt,
+  hoursLeft,
+}) {
+  if (!email) return { sent: false, reason: 'No recipient email' };
+  const cleanRank = [1, 2, 3].includes(Number(rank)) ? Number(rank) : 1;
+  const pct = Number(discountPercent || (cleanRank === 1 ? 100 : cleanRank === 2 ? 50 : 25));
+  const label =
+    rewardLabel ||
+    (cleanRank === 1 ? '1 Day FREE Laundry (INR 0)' : `${pct}% Discount Pass`);
+  const expiryStr = formatISTDateTime(expiresAt);
+  const safeHours = Math.max(1, Math.round(Number(hoursLeft || 24)));
+  const timeLeftLabel =
+    safeHours >= 48
+      ? `${Math.floor(safeHours / 24)} day(s) ${safeHours % 24} hr(s)`
+      : `${safeHours} hour(s)`;
+  const urgencyPrefix = safeHours <= 24 ? 'FINAL DAY: ' : 'Reminder: ';
+
+  const html = wrapCleanInboxHtml(`
+    <p>Hi ${escHtml(name || 'Student')},</p>
+    <p>Friendly reminder — you still have an unclaimed LaundryShare winner coupon from <strong>Round #${Number(round || 1)} (Rank #${cleanRank})</strong>:</p>
+    <p><strong>Reward:</strong> ${escHtml(label)} (${escHtml(hostel || 'your hostel')})<br/>
+    <strong>Time left:</strong> ${escHtml(timeLeftLabel)}<br/>
+    <strong>Expires on:</strong> ${escHtml(expiryStr)}</p>
+    <p>After this deadline, the coupon will automatically expire and can no longer be redeemed. Claim it before the 6:15 PM IST daily booking cutoff:</p>
+    <p><a href="${escHtml(SITE_URL)}/search" style="color:#b45309;font-weight:700;">Claim My Reward Now (${escHtml(SITE_URL)}/search)</a></p>
+    <p>Regards,<br/>LaundryShare Student Team</p>
+  `);
+
+  const text = `Hi ${name || 'Student'},\n\nReminder: Your LaundryShare Round #${Number(round || 1)} (#${cleanRank}) winner coupon (${label}) is still unclaimed!\nTime left: ${timeLeftLabel}\nExpires on: ${expiryStr}\n\nClaim it before it expires (daily booking cutoff 6:15 PM IST): ${SITE_URL}/search\n\nRegards,\nLaundryShare Student Team`;
+
+  return sendServiceEmail({
+    to: email,
+    subject: `${urgencyPrefix}Claim your ${label} — expires in ${timeLeftLabel}`,
+    html,
+    text,
   });
 }
 

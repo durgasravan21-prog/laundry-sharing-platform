@@ -82,16 +82,22 @@ router.get('/leaderboard', async (req, res) => {
       hostel: w.hostel,
       qualifiedCount: Number(w.qualifiedCount || 0),
       awardedAt: w.awardedAt,
+      expiresAt: w.expiresAt || null,
+      status: w.status || 'active',
       isYou: Boolean(viewerId && String(w.userId) === viewerId),
     }));
 
     let me = null;
     if (viewer && !viewer.isBanned) {
-      const ensured = await db.ensureUserReferralCode(viewer);
+      const [ensured, activeRewardCoupons, details] = await Promise.all([
+        db.ensureUserReferralCode(viewer),
+        db.getActiveRewardCouponsForUser(viewerId),
+        db.getUserReferralDetails(viewerId, round),
+      ]);
+      const refreshedViewer = (await db.findUserById(viewerId)) || ensured;
       const myRow = snapshot.leaderboard.find((r) => r.userId === viewerId);
-      const details = await db.getUserReferralDetails(viewerId, round);
       me = {
-        referralCode: ensured.referralCode || '',
+        referralCode: refreshedViewer.referralCode || '',
         referredByName: details.referredByName || '',
         rank: myRow ? myRow.rank : null,
         qualifiedCount: details.qualifiedCount,
@@ -99,10 +105,11 @@ router.get('/leaderboard', async (req, res) => {
         pendingCount: details.pendingReferrals.length,
         pendingReferrals: details.pendingReferrals,
         qualifiedReferrals: details.qualifiedReferrals,
-        freeLaundryDayCredits: Number(ensured.freeLaundryDayCredits || 0),
-        referralDiscount50Credits: Number(ensured.referralDiscount50Credits || 0),
-        referralDiscount25Credits: Number(ensured.referralDiscount25Credits || 0),
-        freeLaundryWinsCount: Number(ensured.freeLaundryWinsCount || 0),
+        freeLaundryDayCredits: Number(refreshedViewer.freeLaundryDayCredits || 0),
+        referralDiscount50Credits: Number(refreshedViewer.referralDiscount50Credits || 0),
+        referralDiscount25Credits: Number(refreshedViewer.referralDiscount25Credits || 0),
+        freeLaundryWinsCount: Number(refreshedViewer.freeLaundryWinsCount || 0),
+        activeRewardCoupons,
       };
     }
 
@@ -128,15 +135,17 @@ router.get('/my-stats', requireAuth, async (req, res) => {
       db.ensureUserReferralCode(req.user),
     ]);
     const round = Math.max(1, Number(settings.referralRound || 1));
-    const [snapshot, details] = await Promise.all([
+    const [snapshot, details, activeRewardCoupons] = await Promise.all([
       cacheGetOrSet(`referrals:board:r${round}`, 15, () => db.getReferralRoundSnapshot(round)),
       db.getUserReferralDetails(String(userWithCode._id), round),
+      db.getActiveRewardCouponsForUser(String(userWithCode._id)),
     ]);
+    const refreshed = (await db.findUserById(String(userWithCode._id))) || userWithCode;
     const myRow = snapshot.leaderboard.find((r) => r.userId === String(userWithCode._id));
     return res.json({
       active: settings.referralProgramActive !== false,
       round,
-      referralCode: userWithCode.referralCode || '',
+      referralCode: refreshed.referralCode || '',
       referredByName: details.referredByName || '',
       rank: myRow ? myRow.rank : null,
       qualifiedCount: details.qualifiedCount,
@@ -144,10 +153,11 @@ router.get('/my-stats', requireAuth, async (req, res) => {
       pendingCount: details.pendingReferrals.length,
       pendingReferrals: details.pendingReferrals,
       qualifiedReferrals: details.qualifiedReferrals,
-      freeLaundryDayCredits: Number(userWithCode.freeLaundryDayCredits || 0),
-      referralDiscount50Credits: Number(userWithCode.referralDiscount50Credits || 0),
-      referralDiscount25Credits: Number(userWithCode.referralDiscount25Credits || 0),
-      freeLaundryWinsCount: Number(userWithCode.freeLaundryWinsCount || 0),
+      freeLaundryDayCredits: Number(refreshed.freeLaundryDayCredits || 0),
+      referralDiscount50Credits: Number(refreshed.referralDiscount50Credits || 0),
+      referralDiscount25Credits: Number(refreshed.referralDiscount25Credits || 0),
+      freeLaundryWinsCount: Number(refreshed.freeLaundryWinsCount || 0),
+      activeRewardCoupons,
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to load your referral stats.' });

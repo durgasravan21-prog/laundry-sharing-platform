@@ -12,7 +12,8 @@ import {
   renderSkeletonCards,
   openModal,
   getClientScheduleStatus,
-} from './core.js?v=20261226a';
+  formatCouponExpiry,
+} from './core.js?v=20261226b';
 
 const PROMO_SITE_URL = 'https://laundry-sharing-platform.onrender.com';
 const PROMO_REG_URL = 'https://laundry-sharing-platform.onrender.com/register';
@@ -555,6 +556,7 @@ export       function renderAdminDashboard() {
                       }
                       <button data-action="admin-reset-referral-round" class="btn-secondary px-3.5 py-2 text-xs cursor-pointer">Reset &amp; Start Next Round</button>
                       <button data-action="admin-send-referral-mail" class="btn-secondary px-3.5 py-2 text-xs cursor-pointer">📧 Email All Students About Referrals</button>
+                      <button data-action="admin-send-coupon-reminders" class="btn-secondary px-3.5 py-2 text-xs cursor-pointer">⏰ Send Coupon Expiry Reminders</button>
                       <button data-nav="promote" class="btn-secondary px-3.5 py-2 text-xs cursor-pointer">📢 Campus Promo Kit &amp; QR Flyers</button>
                     </div>
                   </div>
@@ -661,6 +663,33 @@ export       function renderAdminDashboard() {
                 }
 
                 ${
+                  Array.isArray(refData.activeCoupons) && refData.activeCoupons.length > 0
+                    ? `<div class="surface-card p-5 space-y-2.5 border-amber-200 bg-amber-50/30">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                          <h4 class="text-sm font-bold text-zinc-900">Active Winner Coupons — 7-Day Expiry &amp; Daily Reminders (${refData.activeCoupons.length})</h4>
+                          <span class="text-[11px] font-semibold text-amber-800">Auto-emails daily (8 AM–8 PM IST) until claimed</span>
+                        </div>
+                        <div class="space-y-2">
+                          ${refData.activeCoupons
+                            .map((ac) => {
+                              const leftLabel = formatCouponExpiry(ac.expiresAt) || 'Active';
+                              const remCount = Number(ac.reminderCount || 0);
+                              const lastRem = ac.lastReminderDateIST ? ` • Last mail: ${esc(ac.lastReminderDateIST)}` : '';
+                              return `<div class="p-3 rounded-xl bg-white border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <div>
+                                  <strong>${esc(ac.userName)}</strong> (<span class="font-mono">${esc(ac.userEmail)}</span> • ${esc(ac.hostel)})
+                                  <div class="text-[11px] text-zinc-500 mt-0.5">Round #${ac.round} • Rank #${ac.rank || 1} • ${esc(ac.rewardLabel || '')} • Reminded ${remCount}×${lastRem}</div>
+                                </div>
+                                <span class="px-2.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 font-bold text-amber-900 tabular-nums">Expires: ${esc(leftLabel)}</span>
+                              </div>`;
+                            })
+                            .join('')}
+                        </div>
+                      </div>`
+                    : ''
+                }
+
+                ${
                   creditHolders.length > 0
                     ? `<div class="surface-card p-5 space-y-2.5">
                         <h4 class="text-sm font-bold text-zinc-900">Students With Active Referral Reward Passes (${creditHolders.length})</h4>
@@ -692,9 +721,16 @@ export       function renderAdminDashboard() {
                               const wRank = Number(w.rank || 1);
                               const medal = wRank === 1 ? '🥇' : wRank === 2 ? '🥈' : '🥉';
                               const rLabel = w.rewardLabel || (wRank === 2 ? '50% Discount' : wRank === 3 ? '25% Discount' : '1 Day FREE Laundry');
+                              const st = w.status || 'active';
+                              const badgeHtml =
+                                st === 'claimed'
+                                  ? `<span class="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">CLAIMED</span>`
+                                  : st === 'expired'
+                                  ? `<span class="px-2 py-0.5 rounded-full bg-zinc-100 border border-zinc-300 text-zinc-600 text-[10px] font-bold">EXPIRED</span>`
+                                  : `<span class="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-300 text-amber-900 text-[10px] font-bold">ACTIVE${w.expiresAt ? ` • ${esc(formatCouponExpiry(w.expiresAt))}` : ''}</span>`;
                               return `<div class="p-3 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] flex flex-wrap items-center justify-between gap-2 text-xs">
-                                <div>${medal} <strong>Round #${w.round} (#${wRank} • ${esc(rLabel)}): ${esc(w.userName)}</strong> (<span class="font-mono">${esc(w.registrationNumber || 'N/A')}</span> • ${esc(w.hostel)})</div>
-                                <div class="text-zinc-500 tabular-nums">${w.qualifiedCount} referral(s) &bull; ${new Date(w.awardedAt).toLocaleDateString()}</div>
+                                <div class="flex flex-wrap items-center gap-2">${medal} <strong>Round #${w.round} (#${wRank} • ${esc(rLabel)}): ${esc(w.userName)}</strong> (<span class="font-mono">${esc(w.registrationNumber || 'N/A')}</span> • ${esc(w.hostel)}) ${badgeHtml}</div>
+                                <div class="text-zinc-500 tabular-nums">${w.qualifiedCount} referral(s) &bull; ${new Date(w.awardedAt).toLocaleDateString()}${w.reminderCount ? ` &bull; ${w.reminderCount} reminder(s)` : ''}</div>
                               </div>`;
                             })
                             .join('')}
@@ -829,6 +865,158 @@ export       function renderAdminDashboard() {
               }
             </div>
           `;
+        } else if (state.adminTab === 'coupons') {
+          const cData = state.adminCoupons;
+          const offer = cData?.firstBookingOffer || state.config.firstBookingOffer || { active: true, limit: 0, usedCount: 0, remaining: null, limitReached: false, available: true };
+          const coupons = Array.isArray(cData?.coupons) ? cData.coupons : [];
+          const offerPct = offer.limit > 0 ? Math.min(100, Math.round((Number(offer.usedCount || 0) / offer.limit) * 100)) : 0;
+
+          bodyHtml = !cData
+            ? renderSkeletonCards(2)
+            : `<div class="space-y-5">
+                <!-- Card 1: First-Booking Welcome Offer Member Limit -->
+                <div class="surface-card p-5 space-y-3">
+                  <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div class="flex flex-wrap items-center gap-2">
+                        <h3 class="text-base font-bold text-zinc-900">Welcome Offer Limit (1st Cloth FREE)</h3>
+                        <span class="px-2.5 py-0.5 rounded-full text-xs font-bold border ${
+                          offer.available
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            : 'bg-red-50 border-red-200 text-red-800'
+                        }">${
+                          !offer.active
+                            ? 'OFF (PAUSED)'
+                            : offer.limitReached
+                            ? 'LIMIT REACHED (STOPPED)'
+                            : offer.limit > 0
+                            ? `ACTIVE • ${offer.remaining} LEFT`
+                            : 'ACTIVE • UNLIMITED'
+                        }</span>
+                      </div>
+                      <p class="text-xs text-zinc-500 mt-0.5">Set a specific max members count (e.g., <strong>25</strong>). Once that many students claim the 1st-cloth-FREE offer, it <strong>stops working automatically</strong>. Set <strong>0</strong> for unlimited.</p>
+                    </div>
+                  </div>
+                  <div class="p-3 rounded-xl bg-[#f9f8f6] border border-[#e6e4df] space-y-2 text-xs">
+                    <div class="flex items-center justify-between tabular-nums">
+                      <span>Used by members: <strong class="text-zinc-900">${Number(offer.usedCount || 0)}</strong>${offer.limit > 0 ? ` / ${offer.limit}` : ' (no cap)'}</span>
+                      ${offer.limit > 0 ? `<span class="font-bold ${offer.limitReached ? 'text-red-700' : 'text-emerald-700'}">${offer.remaining} remaining</span>` : ''}
+                    </div>
+                    ${offer.limit > 0 ? `<div class="w-full h-2 rounded-full bg-zinc-200 overflow-hidden"><div class="h-full rounded-full ${offer.limitReached ? 'bg-red-600' : 'bg-[#d94e1f]'}" style="width:${offerPct}%"></div></div>` : ''}
+                  </div>
+                  <form id="firstOfferLimitForm" class="flex flex-wrap items-end gap-3 pt-1">
+                    <label class="flex items-center gap-2 text-xs font-semibold text-zinc-800 cursor-pointer pb-2">
+                      <input type="checkbox" name="firstBookingOfferActive" ${offer.active ? 'checked' : ''}/>
+                      <span>Offer Enabled</span>
+                    </label>
+                    <div>
+                      <label class="block text-xs font-semibold text-zinc-700 mb-1">Max Members Limit (0 = unlimited)</label>
+                      <input type="number" min="0" max="100000" step="1" name="firstBookingOfferLimit" value="${Number(offer.limit || 0)}" class="w-40 px-3 py-2 rounded-xl border border-[#e6e4df] text-sm tabular-nums"/>
+                    </div>
+                    <button type="submit" class="btn-primary px-4 py-2 text-xs cursor-pointer">Save Offer Limit</button>
+                  </form>
+                </div>
+
+                <!-- Card 2: Create Custom Discount Coupon -->
+                <div class="surface-card p-5 space-y-3">
+                  <div>
+                    <h3 class="text-base font-bold text-zinc-900">Create Discount Coupon (With Members Limit)</h3>
+                    <p class="text-xs text-zinc-500 mt-0.5">Each coupon works for <strong>1 use per member</strong> and stops automatically once the total claims hit your <strong>Members Limit</strong> or expiry date.</p>
+                  </div>
+                  <form id="createCouponForm" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+                    <div>
+                      <label class="block text-xs font-semibold text-zinc-700 mb-1">Coupon Code *</label>
+                      <input name="code" required pattern="[A-Za-z0-9_-]{3,20}" placeholder="e.g. HOSTEL20" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm font-mono uppercase"/>
+                    </div>
+                    <div>
+                      <label class="block text-xs font-semibold text-zinc-700 mb-1">Label (Optional)</label>
+                      <input name="label" maxlength="80" placeholder="e.g. Launch 20% Off" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm"/>
+                    </div>
+                    <div>
+                      <label class="block text-xs font-semibold text-zinc-700 mb-1">Discount Type *</label>
+                      <select name="discountType" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white">
+                        <option value="percent">Percent Off (%)</option>
+                        <option value="flat">Flat Off (₹)</option>
+                        <option value="free_clothes">Free Clothes (count)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block text-xs font-semibold text-zinc-700 mb-1">Value (% / ₹ / cloths) *</label>
+                      <input type="number" name="discountValue" required min="1" max="100" step="1" placeholder="20" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm tabular-nums"/>
+                    </div>
+                    <div>
+                      <label class="block text-xs font-semibold text-zinc-700 mb-1">Members Limit *</label>
+                      <input type="number" name="maxUses" required min="1" max="100000" step="1" value="10" placeholder="10" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm tabular-nums"/>
+                    </div>
+                    <div>
+                      <label class="block text-xs font-semibold text-zinc-700 mb-1">Min Clothes (1–9)</label>
+                      <input type="number" name="minClothes" min="1" max="9" step="1" value="1" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm tabular-nums"/>
+                    </div>
+                    <div>
+                      <label class="block text-xs font-semibold text-zinc-700 mb-1">Expires in Days (optional)</label>
+                      <input type="number" name="expiresInDays" min="1" max="365" step="1" placeholder="7" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm tabular-nums"/>
+                    </div>
+                    <button type="submit" class="btn-primary px-4 py-2.5 text-xs cursor-pointer">+ Create Coupon</button>
+                  </form>
+                </div>
+
+                <!-- Card 3: Active / Limit Reached Coupons List -->
+                <div class="surface-card overflow-hidden">
+                  <div class="px-5 py-3.5 border-b border-[#e6e4df] bg-[#f9f8f6] flex items-center justify-between">
+                    <h4 class="text-sm font-bold text-zinc-900">Discount Coupons (${coupons.length})</h4>
+                    <span class="text-xs text-zinc-500">Enforced server-side at checkout</span>
+                  </div>
+                  ${
+                    coupons.length === 0
+                      ? `<div class="p-8 text-center text-xs text-zinc-500">No custom discount coupons created yet. Use the form above to add one with a member limit.</div>`
+                      : `<div class="divide-y divide-[#e6e4df]">
+                          ${coupons
+                            .map((c) => {
+                              const pct = Math.min(100, Math.round((Number(c.usedCount || 0) / Math.max(1, Number(c.maxUses || 1))) * 100));
+                              const desc =
+                                c.discountType === 'percent'
+                                  ? `${c.discountValue}% off`
+                                  : c.discountType === 'flat'
+                                  ? `₹${fmtInr(c.discountValue)} off`
+                                  : `${c.discountValue} free cloth(es)`;
+                              const statusBadge =
+                                c.effectiveStatus === 'active'
+                                  ? `<span class="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">ACTIVE</span>`
+                                  : c.effectiveStatus === 'limit_reached'
+                                  ? `<span class="px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-red-800 text-[10px] font-bold">LIMIT REACHED</span>`
+                                  : c.effectiveStatus === 'expired'
+                                  ? `<span class="px-2 py-0.5 rounded-full bg-zinc-100 border border-zinc-300 text-zinc-600 text-[10px] font-bold">EXPIRED</span>`
+                                  : `<span class="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-300 text-amber-900 text-[10px] font-bold">PAUSED</span>`;
+                              const expLabel = c.expiresAt ? ` • Expires: ${esc(formatCouponExpiry(c.expiresAt))}` : ' • No expiry';
+                              return `<div class="p-4 flex flex-col gap-2.5 text-xs">
+                                <div class="flex flex-wrap items-start justify-between gap-2">
+                                  <div>
+                                    <div class="flex flex-wrap items-center gap-2">
+                                      <span class="font-mono font-extrabold text-sm text-zinc-900 bg-[#f9f8f6] border border-[#e6e4df] px-2 py-0.5 rounded-md">${esc(c.code)}</span>
+                                      ${statusBadge}
+                                      <span class="font-bold text-[#be4016]">${esc(desc)}</span>
+                                      ${c.label ? `<span class="text-zinc-500">• ${esc(c.label)}</span>` : ''}
+                                    </div>
+                                    <div class="text-[11px] text-zinc-500 mt-1 tabular-nums">
+                                      Min ${c.minClothes || 1} cloth(es)${expLabel} &bull; <strong>${c.usedCount} / ${c.maxUses}</strong> members claimed (${c.remainingUses} left)
+                                    </div>
+                                  </div>
+                                  <div class="flex flex-wrap gap-1.5">
+                                    <button type="button" data-toggle-coupon="${c._id}" data-next-active="${c.active ? 'false' : 'true'}" class="btn-secondary px-2.5 py-1 text-[11px] cursor-pointer">${c.active ? 'Pause' : 'Resume'}</button>
+                                    <button type="button" data-edit-coupon-limit="${c._id}" data-current-limit="${c.maxUses}" data-coupon-code="${esc(c.code)}" class="btn-secondary px-2.5 py-1 text-[11px] cursor-pointer">Edit Limit</button>
+                                    <button type="button" data-delete-coupon="${c._id}" data-coupon-code="${esc(c.code)}" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-[11px] font-semibold cursor-pointer">Delete</button>
+                                  </div>
+                                </div>
+                                <div class="w-full h-1.5 rounded-full bg-zinc-200 overflow-hidden">
+                                  <div class="h-full rounded-full ${c.limitReached ? 'bg-red-600' : 'bg-emerald-600'}" style="width:${pct}%"></div>
+                                </div>
+                              </div>`;
+                            })
+                            .join('')}
+                        </div>`
+                  }
+                </div>
+              </div>`;
         } else if (state.adminTab === 'promos') {
           bodyHtml = `<div class="space-y-6">
             <div class="surface-card p-5 flex flex-wrap items-center justify-between gap-3">
@@ -1041,6 +1229,7 @@ export       function renderAdminDashboard() {
               ${tabBtn('pending', `Approvals (${pendingUsers.length})`)}
               ${tabBtn('payouts', `UPI Payouts (${pendingPayoutCount})`)}
               ${tabBtn('referrals', `🏆 Referral Board (${state.adminReferrals?.leaderboard?.length ?? 0})`)}
+              ${tabBtn('coupons', `Coupons &amp; Limits`)}
               ${tabBtn('tickets', `Queries &amp; Tickets (${openTicketsCount})`)}
               ${tabBtn('feedbacks', `Feedbacks (${state.adminFeedbacks.length})`)}
               ${tabBtn('bookings', `All Bookings (${state.adminBookings.length})`)}

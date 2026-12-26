@@ -32,20 +32,26 @@ const OTP_MAX_ATTEMPTS = 5;
 
 async function buildAuthUserPayload(user) {
   const ensured = user?.referralCode ? user : await db.ensureUserReferralCode(user);
-  const [feedback, hasBooking] = await Promise.all([
+  const [feedback, hasBooking, firstOffer, activeRewardCoupons] = await Promise.all([
     db.findFeedbackByUserId(ensured._id),
     db.hasActivePaidBookingForRequester(ensured._id),
+    db.getFirstBookingOfferStatus(),
+    ensured.isAdmin ? Promise.resolve([]) : db.getActiveRewardCouponsForUser(ensured._id),
   ]);
+  const refreshed = ensured.isAdmin ? ensured : (await db.findUserById(ensured._id)) || ensured;
   return {
-    ...sanitizeUser(ensured, { includeMobile: true, includeUpi: true, includeSensitiveProfile: true }),
+    ...sanitizeUser(refreshed, { includeMobile: true, includeUpi: true, includeSensitiveProfile: true }),
     hasSubmittedFeedback: Boolean(feedback),
-    isFirstBookingEligible: !hasBooking,
+    isFirstBookingEligible: !hasBooking && firstOffer.available,
+    firstBookingOffer: firstOffer,
+    activeRewardCoupons,
   };
 }
 
 router.get('/config', async (_req, res) => {
   const baseConfig = await cacheGetOrSet('auth:config:v1', 30, async () => {
     const settings = await db.getSettings();
+    const firstOffer = await db.getFirstBookingOfferStatus(settings);
     return {
       serviceActive: settings.serviceActive !== false,
       serviceMessage: settings.serviceMessage || 'Service has stopped. Will come back soon.',
@@ -62,6 +68,7 @@ router.get('/config', async (_req, res) => {
         gstPercent:
           settings.gstPercent !== undefined ? Number(settings.gstPercent) : DEFAULT_FEE_SETTINGS.gstPercent,
       },
+      firstBookingOffer: firstOffer,
       cashfreeMode: env.cashfreeEnv,
       cashfreeConfigured: isCashfreeConfigured(),
       cashfreeSplitEnabled: env.cashfreeEnableSplit,

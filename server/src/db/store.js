@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import {
   DEFAULT_FEE_SETTINGS,
   LPU_HOSTELS,
+  REWARD_COUPON_TTL_MS,
   buildCanonicalEmailRegex,
   env,
   getCanonicalEmail,
@@ -14,6 +15,7 @@ import {
 } from '../config/env.js';
 import {
   BookingModel,
+  DiscountCouponModel,
   FeedbackModel,
   PaymentOrderModel,
   ReferralEventModel,
@@ -33,6 +35,7 @@ const memFeedbacks = [];
 const memTickets = [];
 const memReferralEvents = [];
 const memReferralWinners = [];
+const memDiscountCoupons = [];
 let cachedSettings = null;
 let settingsCachedAt = 0;
 const SETTINGS_CACHE_TTL_MS = 15000;
@@ -47,6 +50,8 @@ let memSettings = {
   referralProgramActive: true,
   referralRound: 1,
   referralRoundStartedAt: new Date().toISOString(),
+  firstBookingOfferActive: true,
+  firstBookingOfferLimit: 0,
 };
 
 function newId(prefix) {
@@ -94,9 +99,13 @@ function withFeeDefaults(settingsObj) {
     referralProgramActive: true,
     referralRound: 1,
     referralRoundStartedAt: new Date().toISOString(),
+    firstBookingOfferActive: true,
+    firstBookingOfferLimit: 0,
     ...settingsObj,
     referralProgramActive: settingsObj?.referralProgramActive !== false,
     referralRound: Math.max(1, Number(settingsObj?.referralRound || 1)),
+    firstBookingOfferActive: settingsObj?.firstBookingOfferActive !== false,
+    firstBookingOfferLimit: Math.max(0, Math.floor(Number(settingsObj?.firstBookingOfferLimit || 0))),
     customerGatewayFeePercent:
       settingsObj?.customerGatewayFeePercent !== undefined
         ? Number(settingsObj.customerGatewayFeePercent)
@@ -835,104 +844,386 @@ export const db = {
     }
   },
 
-  async tryConsumeFreeLaundryDayCredit(userId) {
+  async syncUserRewardCreditCounts(userId) {
     const sid = String(userId || '');
     if (!sid) return null;
+    const now = new Date();
+    let activeCoupons = [];
     if (usingMongo) {
       if (!mongoose.Types.ObjectId.isValid(sid)) return null;
-      const doc = await UserModel.findOneAndUpdate(
-        { _id: sid, freeLaundryDayCredits: { $gte: 1 } },
-        { $inc: { freeLaundryDayCredits: -1 } },
-        { new: true }
-      )
-        .select(DEFAULT_USER_PROJECTION)
+      activeCoupons = await ReferralWinnerModel.find({
+        userId: sid,
+        status: 'active',
+        expiresAt: { $gt: now },
+      })
+        .select('discountPercent')
         .lean();
-      return clonePlain(doc);
-    }
-    const idx = memUsers.findIndex((u) => u._id === sid && Number(u.freeLaundryDayCredits || 0) >= 1);
-    if (idx === -1) return null;
-    memUsers[idx] = {
-      ...memUsers[idx],
-      freeLaundryDayCredits: Number(memUsers[idx].freeLaundryDayCredits || 0) - 1,
-      updatedAt: new Date().toISOString(),
-    };
-    return clonePlain(memUsers[idx]);
-  },
-
-  async refundFreeLaundryDayCredit(userId) {
-    const sid = String(userId || '');
-    if (!sid) return null;
-    if (usingMongo) {
-      if (!mongoose.Types.ObjectId.isValid(sid)) return null;
-      const doc = await UserModel.findByIdAndUpdate(
-        sid,
-        { $inc: { freeLaundryDayCredits: 1 } },
-        { new: true }
-      )
+      const counts = {
+        freeLaundryDayCredits: 0,
+        referralDiscount50Credits: 0,
+        referralDiscount25Credits: 0,
+      };
+      for (const c of activeCoupons) {
+        const pct = Number(c.discountPercent || 0);
+        if (pct === 100) counts.freeLaundryDayCredits += 1;
+        else if (pct === 50) counts.referralDiscount50Credits += 1;
+        else if (pct === 25) counts.referralDiscount25Credits += 1;
+      }
+      const doc = await UserModel.findByIdAndUpdate(sid, { $set: counts }, { new: true })
         .select(DEFAULT_USER_PROJECTION)
         .lean();
       return clonePlain(doc);
     }
     const idx = memUsers.findIndex((u) => u._id === sid);
     if (idx === -1) return null;
-    memUsers[idx] = {
-      ...memUsers[idx],
-      freeLaundryDayCredits: Number(memUsers[idx].freeLaundryDayCredits || 0) + 1,
-      updatedAt: new Date().toISOString(),
+    activeCoupons = memReferralWinners.filter(
+      (w) =>
+        String(w.userId) === sid &&
+        w.status === 'active' &&
+        w.expiresAt &&
+        new Date(w.expiresAt).getTime() > now.getTime()
+    );
+    const counts = {
+      freeLaundryDayCredits: 0,
+      referralDiscount50Credits: 0,
+      referralDiscount25Credits: 0,
     };
+    for (const c of activeCoupons) {
+      const pct = Number(c.discountPercent || 0);
+      if (pct === 100) counts.freeLaundryDayCredits += 1;
+      else if (pct === 50) counts.referralDiscount50Credits += 1;
+      else if (pct === 25) counts.referralDiscount25Credits += 1;
+    }
+    memUsers[idx] = { ...memUsers[idx], ...counts, updatedAt: new Date().toISOString() };
     return clonePlain(memUsers[idx]);
   },
 
-  async tryConsumeReferralDiscountCredit(userId, discountPercent) {
-    const sid = String(userId || '');
-    const pct = Number(discountPercent || 0);
-    const field = pct === 50 ? 'referralDiscount50Credits' : pct === 25 ? 'referralDiscount25Credits' : '';
-    if (!sid || !field) return null;
+  async expireOverdueRewardCoupons(onlyUserId = '') {
+    const now = new Date();
+    const nowMs = now.getTime();
+    const targetUid = String(onlyUserId || '');
+    const affectedUserIds = new Set();
+    let expiredCount = 0;
+
     if (usingMongo) {
-      if (!mongoose.Types.ObjectId.isValid(sid)) return null;
-      const doc = await UserModel.findOneAndUpdate(
-        { _id: sid, [field]: { $gte: 1 } },
-        { $inc: { [field]: -1 } },
-        { new: true }
-      )
-        .select(DEFAULT_USER_PROJECTION)
-        .lean();
-      return clonePlain(doc);
+      // Backfill legacy ReferralWinner docs that were created before expiresAt/status existed
+      const legacyFilter = {
+        $or: [{ status: { $exists: false } }, { expiresAt: null }, { expiresAt: { $exists: false } }],
+      };
+      if (targetUid) legacyFilter.userId = targetUid;
+      const legacyDocs = await ReferralWinnerModel.find(legacyFilter).sort({ awardedAt: -1 }).lean();
+      if (legacyDocs.length > 0) {
+        const legacyUserIds = [...new Set(legacyDocs.map((d) => String(d.userId || '')).filter(Boolean))];
+        const users = await UserModel.find({ _id: { $in: legacyUserIds.filter((id) => mongoose.Types.ObjectId.isValid(id)) } })
+          .select('_id freeLaundryDayCredits referralDiscount50Credits referralDiscount25Credits')
+          .lean();
+        const remainingMap = new Map(
+          users.map((u) => [
+            String(u._id),
+            {
+              100: Number(u.freeLaundryDayCredits || 0),
+              50: Number(u.referralDiscount50Credits || 0),
+              25: Number(u.referralDiscount25Credits || 0),
+            },
+          ])
+        );
+        for (const doc of legacyDocs) {
+          const uid = String(doc.userId || '');
+          const pct = Number(doc.discountPercent || (Number(doc.rank || 1) === 2 ? 50 : Number(doc.rank || 1) === 3 ? 25 : 100));
+          const awardedAtDate = doc.awardedAt ? new Date(doc.awardedAt) : now;
+          const expiresAt = doc.expiresAt
+            ? new Date(doc.expiresAt)
+            : new Date(awardedAtDate.getTime() + REWARD_COUPON_TTL_MS);
+          const bucket = remainingMap.get(uid);
+          let nextStatus = 'claimed';
+          if (bucket && bucket[pct] > 0) {
+            bucket[pct] -= 1;
+            nextStatus = expiresAt.getTime() > nowMs ? 'active' : 'expired';
+            if (nextStatus === 'expired') expiredCount += 1;
+          }
+          await ReferralWinnerModel.updateOne(
+            { _id: doc._id },
+            {
+              $set: {
+                expiresAt,
+                status: doc.status || nextStatus,
+                discountPercent: pct,
+              },
+            }
+          );
+          if (uid) affectedUserIds.add(uid);
+        }
+      }
+
+      const expFilter = { status: 'active', expiresAt: { $lte: now } };
+      if (targetUid) expFilter.userId = targetUid;
+      const toExpire = await ReferralWinnerModel.find(expFilter).select('_id userId').lean();
+      if (toExpire.length > 0) {
+        const ids = toExpire.map((d) => d._id);
+        await ReferralWinnerModel.updateMany({ _id: { $in: ids } }, { $set: { status: 'expired' } });
+        expiredCount += toExpire.length;
+        for (const d of toExpire) {
+          if (d.userId) affectedUserIds.add(String(d.userId));
+        }
+      }
+    } else {
+      for (let i = 0; i < memReferralWinners.length; i++) {
+        const w = memReferralWinners[i];
+        if (targetUid && String(w.userId) !== targetUid) continue;
+        if (!w.expiresAt) {
+          const awMs = new Date(w.awardedAt || now).getTime();
+          w.expiresAt = new Date(awMs + REWARD_COUPON_TTL_MS).toISOString();
+        }
+        if (!w.status) {
+          w.status = new Date(w.expiresAt).getTime() > nowMs ? 'active' : 'expired';
+          affectedUserIds.add(String(w.userId));
+        }
+        if (w.status === 'active' && new Date(w.expiresAt).getTime() <= nowMs) {
+          memReferralWinners[i] = { ...w, status: 'expired' };
+          expiredCount += 1;
+          affectedUserIds.add(String(w.userId));
+        }
+      }
     }
-    const idx = memUsers.findIndex((u) => u._id === sid && Number(u[field] || 0) >= 1);
-    if (idx === -1) return null;
-    memUsers[idx] = {
-      ...memUsers[idx],
-      [field]: Number(memUsers[idx][field] || 0) - 1,
-      updatedAt: new Date().toISOString(),
-    };
-    return clonePlain(memUsers[idx]);
+
+    for (const uid of affectedUserIds) {
+      await this.syncUserRewardCreditCounts(uid);
+    }
+    if (expiredCount > 0) {
+      await cacheInvalidatePrefix('referrals:');
+    }
+    return { expiredCount, affectedUsers: [...affectedUserIds] };
   },
 
-  async refundReferralDiscountCredit(userId, discountPercent) {
+  async getActiveRewardCouponsForUser(userId) {
     const sid = String(userId || '');
-    const pct = Number(discountPercent || 0);
-    const field = pct === 50 ? 'referralDiscount50Credits' : pct === 25 ? 'referralDiscount25Credits' : '';
-    if (!sid || !field) return null;
+    if (!sid) return [];
+    await this.expireOverdueRewardCoupons(sid);
+    const now = new Date();
     if (usingMongo) {
-      if (!mongoose.Types.ObjectId.isValid(sid)) return null;
-      const doc = await UserModel.findByIdAndUpdate(
-        sid,
-        { $inc: { [field]: 1 } },
-        { new: true }
-      )
-        .select(DEFAULT_USER_PROJECTION)
+      const docs = await ReferralWinnerModel.find({
+        userId: sid,
+        status: 'active',
+        expiresAt: { $gt: now },
+      })
+        .sort({ expiresAt: 1 })
         .lean();
+      return docs.map(clonePlain);
+    }
+    return memReferralWinners
+      .filter(
+        (w) =>
+          String(w.userId) === sid &&
+          w.status === 'active' &&
+          w.expiresAt &&
+          new Date(w.expiresAt).getTime() > now.getTime()
+      )
+      .sort((a, b) => new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime())
+      .map(clonePlain);
+  },
+
+  async getAllActiveRewardCoupons() {
+    await this.expireOverdueRewardCoupons();
+    const now = new Date();
+    if (usingMongo) {
+      const docs = await ReferralWinnerModel.find({
+        status: 'active',
+        expiresAt: { $gt: now },
+      })
+        .sort({ expiresAt: 1 })
+        .lean();
+      return docs.map(clonePlain);
+    }
+    return memReferralWinners
+      .filter(
+        (w) =>
+          w.status === 'active' &&
+          w.expiresAt &&
+          new Date(w.expiresAt).getTime() > now.getTime()
+      )
+      .sort((a, b) => new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime())
+      .map(clonePlain);
+  },
+
+  async markWinnerCouponReminded(couponId, dateIST = getTodayIST()) {
+    const cid = String(couponId || '');
+    if (!cid) return null;
+    const now = new Date();
+    if (usingMongo) {
+      if (!mongoose.Types.ObjectId.isValid(cid)) return null;
+      const doc = await ReferralWinnerModel.findByIdAndUpdate(
+        cid,
+        {
+          $set: { lastReminderSentAt: now, lastReminderDateIST: String(dateIST) },
+          $inc: { reminderCount: 1 },
+        },
+        { new: true }
+      ).lean();
       return clonePlain(doc);
     }
-    const idx = memUsers.findIndex((u) => u._id === sid);
+    const idx = memReferralWinners.findIndex((w) => String(w._id) === cid);
     if (idx === -1) return null;
-    memUsers[idx] = {
-      ...memUsers[idx],
-      [field]: Number(memUsers[idx][field] || 0) + 1,
-      updatedAt: new Date().toISOString(),
+    memReferralWinners[idx] = {
+      ...memReferralWinners[idx],
+      lastReminderSentAt: now.toISOString(),
+      lastReminderDateIST: String(dateIST),
+      reminderCount: Number(memReferralWinners[idx].reminderCount || 0) + 1,
     };
-    return clonePlain(memUsers[idx]);
+    return clonePlain(memReferralWinners[idx]);
+  },
+
+  async tryConsumeWinnerCouponByPercent(userId, discountPercent, bookingRef = '') {
+    const sid = String(userId || '');
+    const pct = Number(discountPercent || 0);
+    if (!sid || ![100, 50, 25].includes(pct)) return null;
+    await this.expireOverdueRewardCoupons(sid);
+    const now = new Date();
+    let claimedCoupon = null;
+
+    if (usingMongo) {
+      if (!mongoose.Types.ObjectId.isValid(sid)) return null;
+      const doc = await ReferralWinnerModel.findOneAndUpdate(
+        {
+          userId: sid,
+          discountPercent: pct,
+          status: 'active',
+          expiresAt: { $gt: now },
+        },
+        {
+          $set: {
+            status: 'claimed',
+            claimedAt: now,
+            claimedBookingId: String(bookingRef || ''),
+          },
+        },
+        { new: true, sort: { expiresAt: 1 } }
+      ).lean();
+      claimedCoupon = clonePlain(doc);
+    } else {
+      const candidates = memReferralWinners
+        .map((w, idx) => ({ w, idx }))
+        .filter(
+          ({ w }) =>
+            String(w.userId) === sid &&
+            Number(w.discountPercent || 0) === pct &&
+            w.status === 'active' &&
+            w.expiresAt &&
+            new Date(w.expiresAt).getTime() > now.getTime()
+        )
+        .sort((a, b) => new Date(a.w.expiresAt).getTime() - new Date(b.w.expiresAt).getTime());
+      if (candidates.length > 0) {
+        const { idx } = candidates[0];
+        memReferralWinners[idx] = {
+          ...memReferralWinners[idx],
+          status: 'claimed',
+          claimedAt: now.toISOString(),
+          claimedBookingId: String(bookingRef || ''),
+        };
+        claimedCoupon = clonePlain(memReferralWinners[idx]);
+      }
+    }
+
+    if (!claimedCoupon) {
+      // Ensure user credit counts are cleanly synced even if exhausted/expired
+      await this.syncUserRewardCreditCounts(sid);
+      return null;
+    }
+
+    const updatedUser = await this.syncUserRewardCreditCounts(sid);
+    await cacheInvalidatePrefix('referrals:');
+    if (updatedUser) {
+      updatedUser._consumedCouponId = String(claimedCoupon._id);
+    }
+    return updatedUser;
+  },
+
+  async refundWinnerCouponByIdOrPercent(userId, discountPercent, couponId = '') {
+    const sid = String(userId || '');
+    const pct = Number(discountPercent || 0);
+    const cid = String(couponId || '');
+    if (!sid || ![100, 50, 25].includes(pct)) return null;
+    const now = new Date();
+
+    if (usingMongo) {
+      if (cid && mongoose.Types.ObjectId.isValid(cid)) {
+        const existing = await ReferralWinnerModel.findById(cid).lean();
+        if (existing) {
+          const stillValid = existing.expiresAt && new Date(existing.expiresAt).getTime() > now.getTime();
+          await ReferralWinnerModel.updateOne(
+            { _id: cid },
+            {
+              $set: {
+                status: stillValid ? 'active' : 'expired',
+                claimedAt: null,
+                claimedBookingId: '',
+              },
+            }
+          );
+        }
+      } else {
+        const latestClaimed = await ReferralWinnerModel.findOne({
+          userId: sid,
+          discountPercent: pct,
+          status: 'claimed',
+          expiresAt: { $gt: now },
+        })
+          .sort({ claimedAt: -1 })
+          .lean();
+        if (latestClaimed) {
+          await ReferralWinnerModel.updateOne(
+            { _id: latestClaimed._id },
+            { $set: { status: 'active', claimedAt: null, claimedBookingId: '' } }
+          );
+        }
+      }
+    } else {
+      let targetIdx = -1;
+      if (cid) {
+        targetIdx = memReferralWinners.findIndex((w) => String(w._id) === cid);
+      } else {
+        const claimed = memReferralWinners
+          .map((w, idx) => ({ w, idx }))
+          .filter(
+            ({ w }) =>
+              String(w.userId) === sid &&
+              Number(w.discountPercent || 0) === pct &&
+              w.status === 'claimed' &&
+              w.expiresAt &&
+              new Date(w.expiresAt).getTime() > now.getTime()
+          )
+          .sort((a, b) => new Date(b.w.claimedAt || 0).getTime() - new Date(a.w.claimedAt || 0).getTime());
+        if (claimed.length > 0) targetIdx = claimed[0].idx;
+      }
+      if (targetIdx !== -1) {
+        const w = memReferralWinners[targetIdx];
+        const stillValid = w.expiresAt && new Date(w.expiresAt).getTime() > now.getTime();
+        memReferralWinners[targetIdx] = {
+          ...w,
+          status: stillValid ? 'active' : 'expired',
+          claimedAt: null,
+          claimedBookingId: '',
+        };
+      }
+    }
+    const updatedUser = await this.syncUserRewardCreditCounts(sid);
+    await cacheInvalidatePrefix('referrals:');
+    return updatedUser;
+  },
+
+  async tryConsumeFreeLaundryDayCredit(userId, bookingRef = '') {
+    return this.tryConsumeWinnerCouponByPercent(userId, 100, bookingRef);
+  },
+
+  async refundFreeLaundryDayCredit(userId, couponId = '') {
+    return this.refundWinnerCouponByIdOrPercent(userId, 100, couponId);
+  },
+
+  async tryConsumeReferralDiscountCredit(userId, discountPercent, bookingRef = '') {
+    return this.tryConsumeWinnerCouponByPercent(userId, discountPercent, bookingRef);
+  },
+
+  async refundReferralDiscountCredit(userId, discountPercent, couponId = '') {
+    return this.refundWinnerCouponByIdOrPercent(userId, discountPercent, couponId);
   },
 
   async grantReferralPodiumReward({ userId, round, rank = 1, qualifiedCount = 0, awardedBy = '' }) {
@@ -950,18 +1241,11 @@ export const db = {
     const discountPercent = cleanRank === 1 ? 100 : cleanRank === 2 ? 50 : 25;
     const rewardLabel =
       cleanRank === 1 ? '1 Day FREE Laundry' : cleanRank === 2 ? '50% Discount' : '25% Discount';
+    const awardedAt = new Date();
+    const expiresAt = new Date(awardedAt.getTime() + REWARD_COUPON_TTL_MS);
 
     let updatedUser = null;
     if (usingMongo) {
-      updatedUser = clonePlain(
-        await UserModel.findByIdAndUpdate(
-          sid,
-          { $inc: { [creditField]: 1, freeLaundryWinsCount: 1 } },
-          { new: true }
-        )
-          .select(DEFAULT_USER_PROJECTION)
-          .lean()
-      );
       await ReferralWinnerModel.create({
         round: Number(round || 1),
         rank: cleanRank,
@@ -974,19 +1258,18 @@ export const db = {
         hostel: user.hostel || '',
         qualifiedCount: Number(qualifiedCount || 0),
         awardedBy: String(awardedBy || ''),
-        awardedAt: new Date(),
+        awardedAt,
+        expiresAt,
+        status: 'active',
+        claimedAt: null,
+        claimedBookingId: '',
+        lastReminderSentAt: null,
+        lastReminderDateIST: '',
+        reminderCount: 0,
       });
+      await UserModel.findByIdAndUpdate(sid, { $inc: { freeLaundryWinsCount: 1, [creditField]: 1 } });
+      updatedUser = await this.syncUserRewardCreditCounts(sid);
     } else {
-      const idx = memUsers.findIndex((u) => u._id === sid);
-      if (idx !== -1) {
-        memUsers[idx] = {
-          ...memUsers[idx],
-          [creditField]: Number(memUsers[idx][creditField] || 0) + 1,
-          freeLaundryWinsCount: Number(memUsers[idx].freeLaundryWinsCount || 0) + 1,
-          updatedAt: new Date().toISOString(),
-        };
-        updatedUser = clonePlain(memUsers[idx]);
-      }
       memReferralWinners.unshift({
         _id: newId('rw'),
         round: Number(round || 1),
@@ -1000,9 +1283,28 @@ export const db = {
         hostel: user.hostel || '',
         qualifiedCount: Number(qualifiedCount || 0),
         awardedBy: String(awardedBy || ''),
-        awardedAt: new Date().toISOString(),
-        createdAt: new Date().toISOString(),
+        awardedAt: awardedAt.toISOString(),
+        expiresAt: expiresAt.toISOString(),
+        status: 'active',
+        claimedAt: null,
+        claimedBookingId: '',
+        lastReminderSentAt: null,
+        lastReminderDateIST: '',
+        reminderCount: 0,
+        createdAt: awardedAt.toISOString(),
       });
+      const idx = memUsers.findIndex((u) => u._id === sid);
+      if (idx !== -1) {
+        memUsers[idx] = {
+          ...memUsers[idx],
+          freeLaundryWinsCount: Number(memUsers[idx].freeLaundryWinsCount || 0) + 1,
+          updatedAt: new Date().toISOString(),
+        };
+      }
+      updatedUser = await this.syncUserRewardCreditCounts(sid);
+    }
+    if (updatedUser) {
+      updatedUser._grantedCouponExpiresAt = expiresAt.toISOString();
     }
     await cacheInvalidatePrefix('referrals:');
     return updatedUser;
@@ -1010,6 +1312,256 @@ export const db = {
 
   async grantFreeLaundryDayReward({ userId, round, rank = 1, qualifiedCount = 0, awardedBy = '' }) {
     return this.grantReferralPodiumReward({ userId, round, rank, qualifiedCount, awardedBy });
+  },
+
+  async countFirstBookingOfferUses() {
+    if (usingMongo) {
+      return BookingModel.countDocuments({
+        status: { $ne: 'cancelled' },
+        paymentStatus: 'PAID',
+        freeClothes: { $gt: 0 },
+        isFreeDayReward: { $ne: true },
+        $or: [{ couponCode: '' }, { couponCode: { $exists: false } }],
+      });
+    }
+    return memBookings.filter(
+      (b) =>
+        b.status !== 'cancelled' &&
+        b.paymentStatus === 'PAID' &&
+        Number(b.freeClothes || 0) > 0 &&
+        !b.isFreeDayReward &&
+        !b.couponCode
+    ).length;
+  },
+
+  async getFirstBookingOfferStatus(settings = null) {
+    const cfg = settings || (await this.getSettings());
+    const active = cfg.firstBookingOfferActive !== false;
+    const limit = Math.max(0, Math.floor(Number(cfg.firstBookingOfferLimit || 0)));
+    const usedCount = await this.countFirstBookingOfferUses();
+    const limitReached = limit > 0 && usedCount >= limit;
+    const remaining = limit > 0 ? Math.max(0, limit - usedCount) : null;
+    return {
+      active,
+      limit,
+      usedCount,
+      remaining,
+      limitReached,
+      available: active && !limitReached,
+    };
+  },
+
+  async listDiscountCoupons() {
+    if (usingMongo) {
+      const docs = await DiscountCouponModel.find({}).sort({ createdAt: -1 }).lean();
+      return docs.map(clonePlain);
+    }
+    return [...memDiscountCoupons]
+      .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
+      .map(clonePlain);
+  },
+
+  async findDiscountCouponById(id) {
+    const sid = String(id || '');
+    if (!sid) return null;
+    if (usingMongo) {
+      if (!mongoose.Types.ObjectId.isValid(sid)) return null;
+      const doc = await DiscountCouponModel.findById(sid).lean();
+      return clonePlain(doc);
+    }
+    const found = memDiscountCoupons.find((c) => String(c._id) === sid);
+    return found ? clonePlain(found) : null;
+  },
+
+  async findDiscountCouponByCode(code) {
+    const cleanCode = String(code || '').trim().toUpperCase();
+    if (!cleanCode) return null;
+    if (usingMongo) {
+      const doc = await DiscountCouponModel.findOne({ code: cleanCode }).lean();
+      return clonePlain(doc);
+    }
+    const found = memDiscountCoupons.find((c) => String(c.code).toUpperCase() === cleanCode);
+    return found ? clonePlain(found) : null;
+  },
+
+  async createDiscountCoupon(data) {
+    const cleanCode = String(data.code || '').trim().toUpperCase();
+    const docData = {
+      code: cleanCode,
+      label: String(data.label || '').trim(),
+      discountType: data.discountType,
+      discountValue: Number(data.discountValue),
+      minClothes: Math.max(1, Math.min(9, Math.floor(Number(data.minClothes || 1)))),
+      maxUses: Math.max(1, Math.floor(Number(data.maxUses))),
+      usedCount: 0,
+      usedByUserIds: [],
+      expiresAt: data.expiresAt ? new Date(data.expiresAt) : null,
+      active: data.active !== false,
+      createdBy: String(data.createdBy || ''),
+    };
+    if (usingMongo) {
+      const doc = await DiscountCouponModel.create(docData);
+      return clonePlain(doc);
+    }
+    if (memDiscountCoupons.some((c) => String(c.code).toUpperCase() === cleanCode)) {
+      const err = new Error(`Coupon code "${cleanCode}" already exists.`);
+      err.code = 11000;
+      throw err;
+    }
+    const item = {
+      _id: newId('cpn'),
+      ...docData,
+      expiresAt: docData.expiresAt ? docData.expiresAt.toISOString() : null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    memDiscountCoupons.unshift(item);
+    return clonePlain(item);
+  },
+
+  async updateDiscountCouponById(id, patch) {
+    const sid = String(id || '');
+    if (!sid) return null;
+    if (usingMongo) {
+      if (!mongoose.Types.ObjectId.isValid(sid)) return null;
+      const doc = await DiscountCouponModel.findByIdAndUpdate(sid, { $set: patch }, { new: true }).lean();
+      return clonePlain(doc);
+    }
+    const idx = memDiscountCoupons.findIndex((c) => String(c._id) === sid);
+    if (idx === -1) return null;
+    memDiscountCoupons[idx] = {
+      ...memDiscountCoupons[idx],
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    };
+    return clonePlain(memDiscountCoupons[idx]);
+  },
+
+  async deleteDiscountCouponById(id) {
+    const sid = String(id || '');
+    if (!sid) return false;
+    if (usingMongo) {
+      if (!mongoose.Types.ObjectId.isValid(sid)) return false;
+      const res = await DiscountCouponModel.deleteOne({ _id: sid });
+      return res.deletedCount > 0;
+    }
+    const idx = memDiscountCoupons.findIndex((c) => String(c._id) === sid);
+    if (idx === -1) return false;
+    memDiscountCoupons.splice(idx, 1);
+    return true;
+  },
+
+  async validateDiscountCoupon({ code, userId, clothCount }) {
+    const cleanCode = String(code || '').trim().toUpperCase();
+    if (!cleanCode) return { ok: false, status: 400, error: 'Please enter a coupon code.' };
+    const coupon = await this.findDiscountCouponByCode(cleanCode);
+    if (!coupon) return { ok: false, status: 404, error: `Coupon "${cleanCode}" not found.` };
+    if (!coupon.active) {
+      return { ok: false, status: 400, error: `Coupon "${cleanCode}" is currently paused.` };
+    }
+    if (coupon.expiresAt && new Date(coupon.expiresAt).getTime() <= Date.now()) {
+      return { ok: false, status: 400, error: `Coupon "${cleanCode}" has expired.` };
+    }
+    const maxUses = Math.max(1, Number(coupon.maxUses || 1));
+    const usedCount = Number(coupon.usedCount || 0);
+    if (usedCount >= maxUses) {
+      return {
+        ok: false,
+        status: 409,
+        error: `Coupon "${cleanCode}" has reached its limit (${usedCount}/${maxUses} members) and no longer works.`,
+      };
+    }
+    const uid = String(userId || '');
+    if (uid && Array.isArray(coupon.usedByUserIds) && coupon.usedByUserIds.includes(uid)) {
+      return { ok: false, status: 409, error: `You have already used coupon "${cleanCode}".` };
+    }
+    const minClothes = Math.max(1, Number(coupon.minClothes || 1));
+    if (clothCount !== undefined && Number(clothCount) < minClothes) {
+      return {
+        ok: false,
+        status: 400,
+        error: `Coupon "${cleanCode}" requires at least ${minClothes} cloth(es).`,
+      };
+    }
+    return {
+      ok: true,
+      coupon: {
+        ...coupon,
+        remainingUses: Math.max(0, maxUses - usedCount),
+      },
+    };
+  },
+
+  async tryConsumeDiscountCoupon(code, userId) {
+    const cleanCode = String(code || '').trim().toUpperCase();
+    const uid = String(userId || '');
+    if (!cleanCode || !uid) return null;
+    const now = new Date();
+    if (usingMongo) {
+      const doc = await DiscountCouponModel.findOneAndUpdate(
+        {
+          code: cleanCode,
+          active: true,
+          $expr: { $lt: ['$usedCount', '$maxUses'] },
+          usedByUserIds: { $ne: uid },
+          $or: [{ expiresAt: null }, { expiresAt: { $gt: now } }],
+        },
+        {
+          $inc: { usedCount: 1 },
+          $addToSet: { usedByUserIds: uid },
+        },
+        { new: true }
+      ).lean();
+      return clonePlain(doc);
+    }
+    const idx = memDiscountCoupons.findIndex((c) => {
+      if (String(c.code).toUpperCase() !== cleanCode) return false;
+      if (!c.active) return false;
+      if (c.expiresAt && new Date(c.expiresAt).getTime() <= now.getTime()) return false;
+      if (Number(c.usedCount || 0) >= Number(c.maxUses || 1)) return false;
+      if (Array.isArray(c.usedByUserIds) && c.usedByUserIds.includes(uid)) return false;
+      return true;
+    });
+    if (idx === -1) return null;
+    const current = memDiscountCoupons[idx];
+    memDiscountCoupons[idx] = {
+      ...current,
+      usedCount: Number(current.usedCount || 0) + 1,
+      usedByUserIds: [...(current.usedByUserIds || []), uid],
+      updatedAt: new Date().toISOString(),
+    };
+    return clonePlain(memDiscountCoupons[idx]);
+  },
+
+  async refundDiscountCoupon(code, userId) {
+    const cleanCode = String(code || '').trim().toUpperCase();
+    const uid = String(userId || '');
+    if (!cleanCode || !uid) return null;
+    if (usingMongo) {
+      const existing = await DiscountCouponModel.findOne({ code: cleanCode, usedByUserIds: uid }).lean();
+      if (!existing) return null;
+      const doc = await DiscountCouponModel.findOneAndUpdate(
+        { _id: existing._id, usedCount: { $gt: 0 } },
+        {
+          $inc: { usedCount: -1 },
+          $pull: { usedByUserIds: uid },
+        },
+        { new: true }
+      ).lean();
+      return clonePlain(doc);
+    }
+    const idx = memDiscountCoupons.findIndex(
+      (c) => String(c.code).toUpperCase() === cleanCode && Array.isArray(c.usedByUserIds) && c.usedByUserIds.includes(uid)
+    );
+    if (idx === -1) return null;
+    const current = memDiscountCoupons[idx];
+    memDiscountCoupons[idx] = {
+      ...current,
+      usedCount: Math.max(0, Number(current.usedCount || 0) - 1),
+      usedByUserIds: current.usedByUserIds.filter((x) => x !== uid),
+      updatedAt: new Date().toISOString(),
+    };
+    return clonePlain(memDiscountCoupons[idx]);
   },
 
   async recordQualifiedReferral({ referrerId, referredUserId, bookingId, round = 1 }) {
@@ -1110,6 +1662,7 @@ export const db = {
 
   async getReferralRoundSnapshot(round) {
     const targetRound = Number(round || 1);
+    await this.expireOverdueRewardCoupons();
     let events = [];
     let allReferredUsers = [];
     let winners = [];
@@ -1289,12 +1842,30 @@ export const db = {
         freeLaundryWinsCount: Number(u.freeLaundryWinsCount || 0),
       }));
 
+    const nowMs = Date.now();
+    const normalizedWinners = winners.map((w) => {
+      const p = clonePlain(w);
+      return {
+        ...p,
+        status: p.status || (p.expiresAt && new Date(p.expiresAt).getTime() <= nowMs ? 'expired' : 'active'),
+        expiresAt: p.expiresAt || null,
+        reminderCount: Number(p.reminderCount || 0),
+        lastReminderDateIST: p.lastReminderDateIST || '',
+        lastReminderSentAt: p.lastReminderSentAt || null,
+        claimedAt: p.claimedAt || null,
+      };
+    });
+    const activeCoupons = normalizedWinners
+      .filter((w) => w.status === 'active' && w.expiresAt && new Date(w.expiresAt).getTime() > nowMs)
+      .sort((a, b) => new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime());
+
     return {
       round: targetRound,
       totalQualifiedThisRound: events.length,
       leaderboard: ranked,
       allTimeReferrers,
-      winners: winners.map(clonePlain),
+      winners: normalizedWinners,
+      activeCoupons,
       creditHolders,
     };
   },
@@ -1428,4 +1999,7 @@ export async function initDatabase() {
   }
 
   await seedInitialUsers();
+  await db.expireOverdueRewardCoupons().catch((err) => {
+    console.warn('[COUPONS] Startup expiry sync warning:', err?.message || err);
+  });
 }

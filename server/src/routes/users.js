@@ -11,7 +11,7 @@ router.get('/me', requireAuth, async (req, res) => {
   try {
     const settings = await db.getSettings();
     const round = Math.max(1, Number(settings.referralRound || 1));
-    const [slotStats, feedback, hasBooking, referralDetails] = await Promise.all([
+    const [slotStats, feedback, hasBooking, referralDetails, firstOffer, activeRewardCoupons] = await Promise.all([
       req.user.isCardHolder
         ? getCardHolderSlotStats(req.user)
         : Promise.resolve({
@@ -27,9 +27,15 @@ router.get('/me', requireAuth, async (req, res) => {
       req.user.isAdmin
         ? Promise.resolve(null)
         : db.getUserReferralDetails(String(req.user._id), round),
+      db.getFirstBookingOfferStatus(settings),
+      req.user.isAdmin
+        ? Promise.resolve([])
+        : db.getActiveRewardCouponsForUser(String(req.user._id)),
     ]);
 
-    let currentUser = req.user;
+    let currentUser = req.user.isAdmin
+      ? req.user
+      : (await db.findUserById(String(req.user._id))) || req.user;
     if (!currentUser.referralCode) {
       currentUser = await db.ensureUserReferralCode(currentUser);
     }
@@ -55,7 +61,9 @@ router.get('/me', requireAuth, async (req, res) => {
         }),
         ...slotStats,
         hasSubmittedFeedback: Boolean(feedback),
-        isFirstBookingEligible: !hasBooking,
+        isFirstBookingEligible: !hasBooking && firstOffer.available,
+        firstBookingOffer: firstOffer,
+        activeRewardCoupons,
         referralDetails,
       },
     });

@@ -25,6 +25,7 @@ import {
   runScheduledApprovalDigest,
   verifyAdminApprovalActionToken,
 } from './services/approvalDigest.js';
+import { runDailyCouponExpiryReminders } from './services/couponReminders.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -349,6 +350,15 @@ app.get('/api/cron/approval-digest', async (req, res) => {
   }
 });
 
+app.get('/api/cron/coupon-reminders', async (_req, res) => {
+  try {
+    const result = await runDailyCouponExpiryReminders({ force: false });
+    return res.json({ ok: true, ...result });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message || 'Coupon reminder check failed.' });
+  }
+});
+
 app.use('/api/admin', adminRoutes);
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'API route not found.' });
@@ -426,10 +436,16 @@ initDatabase()
         runScheduledApprovalDigest({ force: false }).catch((err) => {
           console.error('[DIGEST] Initial check error:', err.message);
         });
+        runDailyCouponExpiryReminders({ force: false }).catch((err) => {
+          console.error('[COUPON_REMINDERS] Initial check error:', err.message);
+        });
       }, 15000).unref();
       setInterval(() => {
         runScheduledApprovalDigest({ force: false }).catch((err) => {
           console.error('[DIGEST] Interval check error:', err.message);
+        });
+        runDailyCouponExpiryReminders({ force: false }).catch((err) => {
+          console.error('[COUPON_REMINDERS] Interval check error:', err.message);
         });
       }, 5 * 60 * 1000).unref();
     }

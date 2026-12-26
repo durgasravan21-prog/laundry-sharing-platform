@@ -26,6 +26,7 @@ import {
   approveAllPendingUsersAndNotify,
   runScheduledApprovalDigest,
 } from '../services/approvalDigest.js';
+import { runDailyCouponExpiryReminders } from '../services/couponReminders.js';
 import { cacheInvalidatePrefix, getCacheStats } from '../services/cache.js';
 import { enqueueJob, getJobQueueStats } from '../services/jobQueue.js';
 import { getTelemetrySummary } from '../services/telemetry.js';
@@ -215,8 +216,19 @@ router.patch('/settings', async (req, res) => {
       }
       patch.gstPercent = roundMoney(val);
     }
+    if (typeof body.firstBookingOfferActive === 'boolean') {
+      patch.firstBookingOfferActive = body.firstBookingOfferActive;
+    }
+    if (body.firstBookingOfferLimit !== undefined) {
+      const val = Math.floor(Number(body.firstBookingOfferLimit));
+      if (!Number.isFinite(val) || val < 0 || val > 100000) {
+        return res.status(400).json({ error: 'First-booking member limit must be 0 (unlimited) or a positive whole number.' });
+      }
+      patch.firstBookingOfferLimit = val;
+    }
     const settings = await db.updateSettings(patch);
-    return res.json({ settings });
+    const firstBookingOffer = await db.getFirstBookingOfferStatus(settings);
+    return res.json({ settings, firstBookingOffer });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to update service settings.' });
   }
@@ -722,9 +734,12 @@ router.patch('/bookings/:id/resolve', async (req, res) => {
     const updated = await db.updateBookingById(booking._id, patch);
     if (resolution === 'cancelled') {
       if (booking.isFreeDayReward) {
-        await db.refundFreeLaundryDayCredit(booking.requesterId);
+        await db.refundFreeLaundryDayCredit(booking.requesterId, booking.rewardCouponId || '');
       } else if (Number(booking.referralDiscountPercent || 0) === 50 || Number(booking.referralDiscountPercent || 0) === 25) {
-        await db.refundReferralDiscountCredit(booking.requesterId, booking.referralDiscountPercent);
+        await db.refundReferralDiscountCredit(booking.requesterId, booking.referralDiscountPercent, booking.rewardCouponId || '');
+      }
+      if (booking.couponCode) {
+        await db.refundDiscountCoupon(booking.couponCode, booking.requesterId);
       }
       await db.cancelQualifiedReferralByBookingId(booking._id);
     }
@@ -1104,10 +1119,27 @@ router.get('/referrals', async (_req, res) => {
       leaderboard: snapshot.leaderboard,
       allTimeReferrers: snapshot.allTimeReferrers || [],
       winners: snapshot.winners,
+      activeCoupons: snapshot.activeCoupons || [],
       creditHolders: snapshot.creditHolders,
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to load referral leaderboard.' });
+  }
+});
+
+router.post('/referrals/send-coupon-reminders', async (req, res) => {
+  try {
+    const force = req.body?.force !== false;
+    const result = await runDailyCouponExpiryReminders({ force });
+    return res.json({
+      ok: true,
+      ...result,
+      summary: result.skipped
+        ? `Skipped: ${result.reason}`
+        : `Sent ${result.sentCount} reminder(s), ${result.failedCount} failed, ${result.expiredCount} expired coupon(s) cleared.`,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to send coupon expiry reminders.' });
   }
 });
 
@@ -1180,6 +1212,7 @@ router.post('/referrals/award-winner', async (req, res) => {
         email: updatedWinner.email,
         hostel: updatedWinner.hostel,
         qualifiedCount: Number(item.entry.qualifiedCount || 0),
+        expiresAt: updatedWinner._grantedCouponExpiresAt || null,
         freeLaundryDayCredits: Number(updatedWinner.freeLaundryDayCredits || 0),
         referralDiscount50Credits: Number(updatedWinner.referralDiscount50Credits || 0),
         referralDiscount25Credits: Number(updatedWinner.referralDiscount25Credits || 0),
@@ -1195,6 +1228,7 @@ router.post('/referrals/award-winner', async (req, res) => {
           discountPercent,
           rewardLabel,
           qualifiedCount: Number(item.entry.qualifiedCount || 0),
+          expiresAt: updatedWinner._grantedCouponExpiresAt || null,
         })
       ).catch((mailErr) => {
         console.error('[MAIL] Referral winner email error:', mailErr?.message || mailErr);
@@ -1247,6 +1281,151 @@ router.post('/referrals/reset-round', async (_req, res) => {
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to start next referral round.' });
+  }
+});
+
+router.get('/coupons', async (_req, res) => {
+  try {
+    const [settings, coupons] = await Promise.all([
+      db.getSettings(),
+      db.listDiscountCoupons(),
+    ]);
+    const firstBookingOffer = await db.getFirstBookingOfferStatus(settings);
+    const nowMs = Date.now();
+    const enriched = coupons.map((c) => {
+      const maxUses = Math.max(1, Number(c.maxUses || 1));
+      const usedCount = Number(c.usedCount || 0);
+      const isExpired = Boolean(c.expiresAt && new Date(c.expiresAt).getTime() <= nowMs);
+      const limitReached = usedCount >= maxUses;
+      return {
+        ...c,
+        maxUses,
+        usedCount,
+        remainingUses: Math.max(0, maxUses - usedCount),
+        isExpired,
+        limitReached,
+        effectiveStatus: !c.active
+          ? 'paused'
+          : isExpired
+          ? 'expired'
+          : limitReached
+          ? 'limit_reached'
+          : 'active',
+      };
+    });
+    return res.json({
+      firstBookingOffer,
+      coupons: enriched,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to load discount coupons.' });
+  }
+});
+
+router.post('/coupons', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const code = String(body.code || '').trim().toUpperCase();
+    if (!/^[A-Z0-9_-]{3,20}$/.test(code)) {
+      return res.status(400).json({ error: 'Coupon code must be 3–20 letters, numbers, hyphens, or underscores.' });
+    }
+    const discountType = ['percent', 'flat', 'free_clothes'].includes(body.discountType)
+      ? body.discountType
+      : 'percent';
+    const discountValue = Number(body.discountValue);
+    if (!Number.isFinite(discountValue) || discountValue <= 0) {
+      return res.status(400).json({ error: 'Discount value must be greater than 0.' });
+    }
+    if (discountType === 'percent' && discountValue > 100) {
+      return res.status(400).json({ error: 'Percent discount cannot exceed 100%.' });
+    }
+    if (discountType === 'flat' && discountValue > 90) {
+      return res.status(400).json({ error: 'Flat discount cannot exceed INR 90 (max 9 clothes).' });
+    }
+    if (discountType === 'free_clothes' && (!Number.isInteger(discountValue) || discountValue > 9)) {
+      return res.status(400).json({ error: 'Free clothes must be a whole number from 1 to 9.' });
+    }
+    const minClothes = Math.max(1, Math.min(9, Math.floor(Number(body.minClothes || 1))));
+    const maxUses = Math.floor(Number(body.maxUses));
+    if (!Number.isFinite(maxUses) || maxUses < 1 || maxUses > 100000) {
+      return res.status(400).json({ error: 'Members limit (maxUses) must be a whole number >= 1.' });
+    }
+
+    let expiresAt = null;
+    if (body.expiresInDays !== undefined && body.expiresInDays !== '' && Number(body.expiresInDays) > 0) {
+      const days = Math.min(365, Math.max(1, Number(body.expiresInDays)));
+      expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+    } else if (body.expiresAt) {
+      const parsed = new Date(body.expiresAt);
+      if (Number.isNaN(parsed.getTime())) {
+        return res.status(400).json({ error: 'Invalid expiry date.' });
+      }
+      expiresAt = parsed;
+    }
+
+    const coupon = await db.createDiscountCoupon({
+      code,
+      label: String(body.label || '').trim().slice(0, 80),
+      discountType,
+      discountValue: discountType === 'free_clothes' ? Math.floor(discountValue) : roundMoney(discountValue),
+      minClothes,
+      maxUses,
+      expiresAt,
+      active: body.active !== false,
+      createdBy: req.user?.email || 'admin',
+    });
+    return res.status(201).json({ coupon });
+  } catch (err) {
+    if (err?.code === 11000) {
+      return res.status(409).json({ error: `Coupon code "${String(req.body?.code || '').trim().toUpperCase()}" already exists.` });
+    }
+    return res.status(500).json({ error: err.message || 'Failed to create coupon.' });
+  }
+});
+
+router.patch('/coupons/:id', async (req, res) => {
+  try {
+    const existing = await db.findDiscountCouponById(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'Coupon not found.' });
+    const body = req.body || {};
+    const patch = {};
+    if (typeof body.active === 'boolean') patch.active = body.active;
+    if (typeof body.label === 'string') patch.label = body.label.trim().slice(0, 80);
+    if (body.maxUses !== undefined) {
+      const maxUses = Math.floor(Number(body.maxUses));
+      if (!Number.isFinite(maxUses) || maxUses < 1 || maxUses > 100000) {
+        return res.status(400).json({ error: 'Members limit must be a whole number >= 1.' });
+      }
+      patch.maxUses = maxUses;
+    }
+    if (body.expiresAt !== undefined) {
+      if (!body.expiresAt) {
+        patch.expiresAt = null;
+      } else {
+        const parsed = new Date(body.expiresAt);
+        if (Number.isNaN(parsed.getTime())) {
+          return res.status(400).json({ error: 'Invalid expiry date.' });
+        }
+        patch.expiresAt = parsed;
+      }
+    }
+    if (body.minClothes !== undefined) {
+      patch.minClothes = Math.max(1, Math.min(9, Math.floor(Number(body.minClothes))));
+    }
+    const updated = await db.updateDiscountCouponById(req.params.id, patch);
+    return res.json({ coupon: updated });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to update coupon.' });
+  }
+});
+
+router.delete('/coupons/:id', async (req, res) => {
+  try {
+    const deleted = await db.deleteDiscountCouponById(req.params.id);
+    if (!deleted) return res.status(404).json({ error: 'Coupon not found.' });
+    return res.json({ deleted: true });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to delete coupon.' });
   }
 });
 

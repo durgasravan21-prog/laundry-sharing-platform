@@ -198,8 +198,10 @@ router.post('/', requireAuth, requirePasswordSet, requireServiceActive, async (r
 router.post('/redeem-free-day', requireAuth, requirePasswordSet, requireServiceActive, async (req, res) => {
   try {
     const { cardHolderId, clothCount } = req.body || {};
-    if (Number(req.user.freeLaundryDayCredits || 0) < 1) {
-      return res.status(400).json({ error: 'You do not have an active Free 1-Day Laundry pass.' });
+    await db.expireOverdueRewardCoupons(String(req.user._id));
+    const freshUser = (await db.findUserById(req.user._id)) || req.user;
+    if (Number(freshUser.freeLaundryDayCredits || 0) < 1) {
+      return res.status(400).json({ error: 'You do not have an active (unexpired) Free 1-Day Laundry pass.' });
     }
 
     const check = await validateBookingEligibility(req.user, cardHolderId, clothCount);
@@ -207,17 +209,18 @@ router.post('/redeem-free-day', requireAuth, requirePasswordSet, requireServiceA
       return res.status(check.status).json({ error: check.error });
     }
 
-    const consumedUser = await db.tryConsumeFreeLaundryDayCredit(req.user._id);
+    const orderId = `free_${String(check.holder._id).slice(-6)}_${Date.now()}`;
+    const consumedUser = await db.tryConsumeFreeLaundryDayCredit(req.user._id, orderId);
     if (!consumedUser) {
-      return res.status(409).json({ error: 'Free 1-Day Laundry pass was already used.' });
+      return res.status(409).json({ error: 'Free 1-Day Laundry pass was already used or has expired (7-day limit).' });
     }
+    const rewardCouponId = consumedUser._consumedCouponId || '';
 
     const pricing = calculateOrderPricing(check.count, {
       ...check.settings,
       freeClothes: 0,
       firstBookingOffer: false,
     });
-    const orderId = `free_${String(check.holder._id).slice(-6)}_${Date.now()}`;
 
     let booking;
     try {
@@ -244,10 +247,11 @@ router.post('/redeem-free-day', requireAuth, requirePasswordSet, requireServiceA
         paymentId: 'FREE_DAY_REWARD',
         payoutStatus: 'PENDING',
         isFreeDayReward: true,
+        rewardCouponId,
         referralDiscountPercent: 100,
       });
     } catch (createErr) {
-      await db.refundFreeLaundryDayCredit(req.user._id);
+      await db.refundFreeLaundryDayCredit(req.user._id, rewardCouponId);
       throw createErr;
     }
 
@@ -477,9 +481,12 @@ router.patch('/:id/cancel', requireAuth, async (req, res) => {
       refundId,
     });
     if (booking.isFreeDayReward) {
-      await db.refundFreeLaundryDayCredit(booking.requesterId);
+      await db.refundFreeLaundryDayCredit(booking.requesterId, booking.rewardCouponId || '');
     } else if (Number(booking.referralDiscountPercent || 0) === 50 || Number(booking.referralDiscountPercent || 0) === 25) {
-      await db.refundReferralDiscountCredit(booking.requesterId, booking.referralDiscountPercent);
+      await db.refundReferralDiscountCredit(booking.requesterId, booking.referralDiscountPercent, booking.rewardCouponId || '');
+    }
+    if (booking.couponCode) {
+      await db.refundDiscountCoupon(booking.couponCode, booking.requesterId);
     }
     await db.cancelQualifiedReferralByBookingId(booking._id);
     enqueueJob('stage-email-cancelled', async () => {

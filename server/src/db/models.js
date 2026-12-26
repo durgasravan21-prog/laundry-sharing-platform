@@ -110,7 +110,8 @@ const bookingSchema = new mongoose.Schema(
     payoutReference: { type: String, default: '' },
     payoutPaidAt: { type: Date, default: null },
     isFreeDayReward: { type: Boolean, default: false },
-    referralDiscountPercent: { type: Number, default: 0, min: 0, max: 100 },
+    rewardCouponId: { type: String, default: '' },
+    couponCode: { type: String, default: '', trim: true, uppercase: true },
   },
   { timestamps: true, strict: false }
 );
@@ -131,6 +132,9 @@ const paymentOrderSchema = new mongoose.Schema(
     clothCount: { type: Number, required: true, min: 1, max: 9 },
     freeClothes: { type: Number, default: 0 },
     referralDiscountPercent: { type: Number, default: 0, min: 0, max: 100 },
+    couponCode: { type: String, default: '', trim: true, uppercase: true },
+    couponDiscountType: { type: String, default: '' },
+    couponDiscountValue: { type: Number, default: 0 },
     discountAmount: { type: Number, default: 0 },
     baseAmount: { type: Number, required: true },
     customerFee: { type: Number, default: 0 },
@@ -180,6 +184,8 @@ const settingsSchema = new mongoose.Schema(
     referralProgramActive: { type: Boolean, default: true },
     referralRound: { type: Number, default: 1, min: 1 },
     referralRoundStartedAt: { type: Date, default: Date.now },
+    firstBookingOfferActive: { type: Boolean, default: true },
+    firstBookingOfferLimit: { type: Number, default: 0, min: 0 },
   },
   { timestamps: true }
 );
@@ -262,11 +268,49 @@ const referralWinnerSchema = new mongoose.Schema(
     qualifiedCount: { type: Number, default: 0 },
     awardedBy: { type: String, default: '' },
     awardedAt: { type: Date, default: Date.now },
+    expiresAt: { type: Date, default: null, index: true },
+    status: {
+      type: String,
+      enum: ['active', 'claimed', 'expired'],
+      default: 'active',
+      index: true,
+    },
+    claimedAt: { type: Date, default: null },
+    claimedBookingId: { type: String, default: '' },
+    lastReminderSentAt: { type: Date, default: null },
+    lastReminderDateIST: { type: String, default: '' },
+    reminderCount: { type: Number, default: 0, min: 0 },
   },
   { timestamps: true }
 );
 
 referralWinnerSchema.index({ round: -1, rank: 1, awardedAt: -1 });
+referralWinnerSchema.index({ status: 1, expiresAt: 1 });
+referralWinnerSchema.index({ userId: 1, status: 1, discountPercent: 1, expiresAt: 1 });
+
+const discountCouponSchema = new mongoose.Schema(
+  {
+    code: { type: String, required: true, unique: true, uppercase: true, trim: true },
+    label: { type: String, default: '', trim: true },
+    discountType: {
+      type: String,
+      required: true,
+      enum: ['percent', 'flat', 'free_clothes'],
+      default: 'percent',
+    },
+    discountValue: { type: Number, required: true, min: 1 },
+    minClothes: { type: Number, default: 1, min: 1, max: 9 },
+    maxUses: { type: Number, required: true, min: 1 },
+    usedCount: { type: Number, default: 0, min: 0 },
+    usedByUserIds: { type: [String], default: [] },
+    expiresAt: { type: Date, default: null },
+    active: { type: Boolean, default: true, index: true },
+    createdBy: { type: String, default: '' },
+  },
+  { timestamps: true }
+);
+
+discountCouponSchema.index({ active: 1, createdAt: -1 });
 
 export const UserModel = mongoose.models.User || mongoose.model('User', userSchema);
 export const BookingModel = mongoose.models.Booking || mongoose.model('Booking', bookingSchema);
@@ -279,4 +323,6 @@ export const ReferralEventModel =
   mongoose.models.ReferralEvent || mongoose.model('ReferralEvent', referralEventSchema);
 export const ReferralWinnerModel =
   mongoose.models.ReferralWinner || mongoose.model('ReferralWinner', referralWinnerSchema);
+export const DiscountCouponModel =
+  mongoose.models.DiscountCoupon || mongoose.model('DiscountCoupon', discountCouponSchema);
 

@@ -80,6 +80,11 @@
         referralLeaderboard: null,
         myReferralStats: null,
         adminReferrals: null,
+        adminCoupons: null,
+        appliedCoupon: null,
+        couponInput: '',
+        couponError: '',
+        validatingCoupon: false,
         useFreeDayReward: true,
         rewardPopupShownSig: '',
         publicQuerySuccess: null,
@@ -176,7 +181,23 @@
         };
       }
 
-      function calculateOrderPricing(clothCount, { applyFirstOffer = false, referralDiscountPercent = 0 } = {}) {
+      export function formatCouponExpiry(expiresAt) {
+        if (!expiresAt) return '';
+        const expMs = new Date(expiresAt).getTime();
+        if (!Number.isFinite(expMs)) return '';
+        const diffMs = expMs - Date.now();
+        if (diffMs <= 0) return 'Expired';
+        const totalHours = Math.ceil(diffMs / (60 * 60 * 1000));
+        if (totalHours >= 48) {
+          const days = Math.floor(totalHours / 24);
+          const hrs = totalHours % 24;
+          return `${days}d ${hrs}h left`;
+        }
+        if (totalHours >= 1) return `${totalHours}h left`;
+        return `${Math.max(1, Math.ceil(diffMs / 60000))}m left`;
+      }
+
+      function calculateOrderPricing(clothCount, { applyFirstOffer = false, referralDiscountPercent = 0, coupon = null } = {}) {
         const count = Number(clothCount || 0);
         const rates = getFeeRates();
         const refPct = Math.max(0, Math.min(100, Number(referralDiscountPercent || 0)));
@@ -184,6 +205,7 @@
         let freeClothes = 0;
         let billableClothes = count;
         let discountAmount = 0;
+        let couponCode = '';
         let baseAmount = roundMoney(count * 10);
         let grossCardHolderEarning = roundMoney(count * 8);
         let platformFee = roundMoney(count * 2);
@@ -198,6 +220,26 @@
           discountAmount = roundMoney(baseAmount * (refPct / 100));
           baseAmount = roundMoney(Math.max(0, baseAmount - discountAmount));
           platformFee = roundMoney(Math.max(0, baseAmount - grossCardHolderEarning));
+        } else if (coupon && coupon.code && count >= Number(coupon.minClothes || 1)) {
+          couponCode = String(coupon.code).trim().toUpperCase();
+          const cType = String(coupon.discountType || '');
+          const cVal = Math.max(0, Number(coupon.discountValue || 0));
+          if (cType === 'percent') {
+            discountAmount = roundMoney(baseAmount * (Math.min(100, cVal) / 100));
+            baseAmount = roundMoney(Math.max(0, baseAmount - discountAmount));
+            platformFee = roundMoney(Math.max(0, baseAmount - grossCardHolderEarning));
+          } else if (cType === 'flat') {
+            discountAmount = roundMoney(Math.min(baseAmount, cVal));
+            baseAmount = roundMoney(Math.max(0, baseAmount - discountAmount));
+            platformFee = roundMoney(Math.max(0, baseAmount - grossCardHolderEarning));
+          } else if (cType === 'free_clothes') {
+            freeClothes = Math.min(count, Math.max(0, Math.floor(cVal)));
+            billableClothes = Math.max(0, count - freeClothes);
+            discountAmount = roundMoney(freeClothes * 10);
+            baseAmount = roundMoney(billableClothes * 10);
+            grossCardHolderEarning = roundMoney(billableClothes * 8);
+            platformFee = roundMoney(billableClothes * 2);
+          }
         } else {
           freeClothes = applyFirstOffer && count >= 2 ? 1 : 0;
           billableClothes = Math.max(0, count - freeClothes);
@@ -221,6 +263,7 @@
           clothCount: count,
           freeClothes,
           referralDiscountPercent: refPct,
+          couponCode,
           billableClothes,
           discountAmount,
           baseAmount,
@@ -339,7 +382,7 @@ export function loadCashfreeSdk() {
 
 export async function ensureChunk(name) {
   if (chunkCache.has(name)) return chunkCache.get(name);
-  const p = import(`./${name}.js?v=20261226a`);
+  const p = import(`./${name}.js?v=20261226b`);
   chunkCache.set(name, p);
   return p;
 }
@@ -769,6 +812,7 @@ export       async function loadReferralLeaderboard() {
               referralDiscount50Credits: Number(res.me.referralDiscount50Credits ?? state.user.referralDiscount50Credits ?? 0),
               referralDiscount25Credits: Number(res.me.referralDiscount25Credits ?? state.user.referralDiscount25Credits ?? 0),
               freeLaundryWinsCount: Number(res.me.freeLaundryWinsCount ?? state.user.freeLaundryWinsCount ?? 0),
+              activeRewardCoupons: Array.isArray(res.me.activeRewardCoupons) ? res.me.activeRewardCoupons : (state.user.activeRewardCoupons || []),
             };
             setCachedUser(state.user);
             maybeOpenReferralRewardPopup(state.user);
@@ -780,6 +824,13 @@ export       async function loadAdminReferrals() {
         if (!state.token || !state.user?.isAdmin) return;
         try {
           state.adminReferrals = await api('/api/admin/referrals');
+        } catch {}
+      }
+
+export       async function loadAdminCoupons() {
+        if (!state.token || !state.user?.isAdmin) return;
+        try {
+          state.adminCoupons = await api('/api/admin/coupons');
         } catch {}
       }
 
@@ -2154,6 +2205,15 @@ function observeVirtualSentinels() {
           return;
         }
 
+        if (btn.dataset.action === 'remove-coupon') {
+          state.appliedCoupon = null;
+          state.couponInput = '';
+          state.couponError = '';
+          showToast('Coupon removed.', 'info');
+          render();
+          return;
+        }
+
         if (btn.dataset.bookHolder || btn.dataset.payHolder) {
           const holderId = btn.dataset.bookHolder || btn.dataset.payHolder;
           const holder = state.cardHolders.find((h) => h._id === holderId);
@@ -2162,13 +2222,14 @@ function observeVirtualSentinels() {
             state.useFreeDayReward !== false &&
             (Number(state.user?.referralDiscount50Credits || 0) > 0 ||
               Number(state.user?.referralDiscount25Credits || 0) > 0);
-          const offerEligible = Boolean(state.user && state.user.isFirstBookingEligible && !hasDiscountPass);
+          const offerEligible = Boolean(state.user && state.user.isFirstBookingEligible && !hasDiscountPass && !state.appliedCoupon);
           const defaultCount = offerEligible && holder.remainingSlots >= 2 ? 2 : Math.min(3, holder.remainingSlots);
           const count = Math.min(state.selectedClothes[holderId] || defaultCount, holder.remainingSlots);
           await (await ensureChunk('dashboard')).handleCashfreeCheckout(
             holderId,
             count,
-            state.useFreeDayReward !== false
+            state.useFreeDayReward !== false,
+            hasDiscountPass ? '' : (state.appliedCoupon?.code || '')
           );
           return;
         }
@@ -2394,6 +2455,86 @@ function observeVirtualSentinels() {
             loadAdminPerformance().then(() => render());
           } else if (state.adminTab === 'referrals') {
             loadAdminReferrals().then(() => render());
+          } else if (state.adminTab === 'coupons') {
+            loadAdminCoupons().then(() => render());
+          }
+          return;
+        }
+
+        if (btn.dataset.action === 'admin-send-coupon-reminders') {
+          try {
+            showToast('Sending daily expiry reminders to winners with unclaimed coupons...');
+            const res = await api('/api/admin/referrals/send-coupon-reminders', {
+              method: 'POST',
+              body: JSON.stringify({ force: true }),
+            });
+            state.adminMailReport = res;
+            if (res.sentCount > 0) {
+              showToast(`Sent ${res.sentCount} coupon expiry reminder(s)!`);
+            } else {
+              showToast(res.summary || 'No active unclaimed winner coupons to remind.', 'info');
+            }
+            await loadAdminReferrals();
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (btn.dataset.toggleCoupon) {
+          const cid = btn.dataset.toggleCoupon;
+          const nextActive = btn.dataset.nextActive === 'true';
+          try {
+            await api(`/api/admin/coupons/${cid}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ active: nextActive }),
+            });
+            showToast(nextActive ? 'Coupon resumed.' : 'Coupon paused.');
+            await loadAdminCoupons();
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (btn.dataset.editCouponLimit) {
+          const cid = btn.dataset.editCouponLimit;
+          const current = Number(btn.dataset.currentLimit || 10);
+          const code = btn.dataset.couponCode || 'Coupon';
+          const input = window.prompt(`New max members limit for ${code} (stops working automatically after this many claims):`, String(current));
+          if (input === null) return;
+          const val = Math.floor(Number(input));
+          if (!Number.isFinite(val) || val < 1) {
+            showToast('Enter a valid whole number >= 1.', 'error');
+            return;
+          }
+          try {
+            await api(`/api/admin/coupons/${cid}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ maxUses: val }),
+            });
+            showToast(`Updated ${code} member limit to ${val}.`);
+            await loadAdminCoupons();
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (btn.dataset.deleteCoupon) {
+          const cid = btn.dataset.deleteCoupon;
+          const code = btn.dataset.couponCode || 'coupon';
+          if (!window.confirm(`Delete coupon "${code}"?`)) return;
+          try {
+            await api(`/api/admin/coupons/${cid}`, { method: 'DELETE' });
+            showToast(`Deleted coupon "${code}".`);
+            await loadAdminCoupons();
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
           }
           return;
         }
@@ -3185,6 +3326,93 @@ function observeVirtualSentinels() {
               gstPercent: Number(res.settings.gstPercent),
             };
             showToast('Order fee & GST rates saved!');
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (e.target.id === 'applyCouponForm') {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const code = String(fd.get('couponCode') || '').trim().toUpperCase();
+          if (!code) {
+            state.couponError = 'Please enter a coupon code.';
+            render();
+            return;
+          }
+          state.couponInput = code;
+          state.couponError = '';
+          state.validatingCoupon = true;
+          render();
+          try {
+            const res = await api('/api/payment/cashfree/validate-coupon', {
+              method: 'POST',
+              body: JSON.stringify({ code }),
+            });
+            state.appliedCoupon = res.coupon;
+            state.couponError = '';
+            showToast(`Coupon ${res.coupon.code} applied! (${res.coupon.remainingUses} member slot(s) left)`);
+          } catch (err) {
+            state.appliedCoupon = null;
+            state.couponError = err.message || 'Invalid or expired coupon.';
+            showToast(state.couponError, 'error');
+          } finally {
+            state.validatingCoupon = false;
+            render();
+          }
+          return;
+        }
+
+        if (e.target.id === 'firstOfferLimitForm') {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const active = fd.get('firstBookingOfferActive') === 'on';
+          const limit = Math.max(0, Math.floor(Number(fd.get('firstBookingOfferLimit') || 0)));
+          try {
+            const res = await api('/api/admin/settings', {
+              method: 'PATCH',
+              body: JSON.stringify({
+                firstBookingOfferActive: active,
+                firstBookingOfferLimit: limit,
+              }),
+            });
+            state.config.firstBookingOffer = res.firstBookingOffer;
+            if (state.adminCoupons) state.adminCoupons.firstBookingOffer = res.firstBookingOffer;
+            showToast(
+              limit > 0
+                ? `Welcome Offer limit saved: max ${limit} members (${res.firstBookingOffer?.usedCount || 0} used).`
+                : 'Welcome Offer updated (unlimited members).'
+            );
+            await loadAdminCoupons();
+            render();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (e.target.id === 'createCouponForm') {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const payload = {
+            code: String(fd.get('code') || '').trim().toUpperCase(),
+            label: String(fd.get('label') || '').trim(),
+            discountType: String(fd.get('discountType') || 'percent'),
+            discountValue: Number(fd.get('discountValue') || 0),
+            minClothes: Math.max(1, Math.min(9, Math.floor(Number(fd.get('minClothes') || 1)))),
+            maxUses: Math.floor(Number(fd.get('maxUses') || 1)),
+            expiresInDays: String(fd.get('expiresInDays') || '').trim() || undefined,
+          };
+          try {
+            await api('/api/admin/coupons', {
+              method: 'POST',
+              body: JSON.stringify(payload),
+            });
+            showToast(`Created coupon "${payload.code}" (limit: ${payload.maxUses} members)!`);
+            e.target.reset();
+            await loadAdminCoupons();
             render();
           } catch (err) {
             showToast(err.message, 'error');

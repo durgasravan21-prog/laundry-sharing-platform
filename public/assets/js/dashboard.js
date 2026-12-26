@@ -24,7 +24,8 @@ import {
   loadCashfreeSdk,
   defaultViewForUser,
   getClientScheduleStatus,
-} from './core.js?v=20261226a';
+  formatCouponExpiry,
+} from './core.js?v=20261226b';
 
 export       async function verifyAndFinalizeOrder(orderId, fallbackMeta = {}) {
         try {
@@ -35,6 +36,9 @@ export       async function verifyAndFinalizeOrder(orderId, fallbackMeta = {}) {
           sessionStorage.removeItem('ls_pending_cf');
           state.paymentError = '';
           state.failedPayment = null;
+          state.appliedCoupon = null;
+          state.couponInput = '';
+          state.couponError = '';
           const paidTotal = verifyRes.booking?.totalAmount || calculateOrderPricing(verifyRes.booking?.clothCount || fallbackMeta.clothCount || 1).totalAmount;
           showToast(`Paid ₹${fmtInr(paidTotal)} via Cashfree! Order confirmed.`);
           state.activeView = 'requester';
@@ -64,7 +68,7 @@ export       async function verifyAndFinalizeOrder(orderId, fallbackMeta = {}) {
       }
 
 
-export       async function handleCashfreeCheckout(holderId, clothCount, useReferralReward = true) {
+export       async function handleCashfreeCheckout(holderId, clothCount, useReferralReward = true, couponCode = '') {
         if (!holderId) {
           showToast('Please select a verified card holder to book.', 'error');
           state.activeView = 'search';
@@ -79,7 +83,12 @@ export       async function handleCashfreeCheckout(holderId, clothCount, useRefe
         try {
           createdOrder = await api('/api/payment/cashfree/create-order', {
             method: 'POST',
-            body: JSON.stringify({ cardHolderId: holderId, clothCount, useReferralReward: useReferralReward !== false }),
+            body: JSON.stringify({
+              cardHolderId: holderId,
+              clothCount,
+              useReferralReward: useReferralReward !== false,
+              couponCode: couponCode ? String(couponCode).trim().toUpperCase() : undefined,
+            }),
           });
 
           await loadCashfreeSdk();
@@ -245,6 +254,10 @@ export function renderSearchCardHolders() {
         const d25Credits = Number(currentUser?.referralDiscount25Credits || 0);
         const hasAnyReward = freeCredits > 0 || d50Credits > 0 || d25Credits > 0;
         if (!hasAnyReward) return '';
+        const activeList = Array.isArray(currentUser?.activeRewardCoupons) ? currentUser.activeRewardCoupons : [];
+        const targetPct = freeCredits > 0 ? 100 : d50Credits > 0 ? 50 : 25;
+        const matchingCoupon = activeList.find((c) => Number(c.discountPercent) === targetPct) || activeList[0] || null;
+        const expiryText = matchingCoupon?.expiresAt ? ` • Expires in ${formatCouponExpiry(matchingCoupon.expiresAt)}` : ' • Valid for 7 days';
         const activeRewardTitle =
           freeCredits > 0
             ? `1-Day FREE Laundry Pass (${freeCredits} active)`
@@ -261,7 +274,7 @@ export function renderSearchCardHolders() {
             : 'You chose to save your referral winner reward pass for another booking.';
         return `<div class="surface-card p-4 mb-5 bg-emerald-50 border-emerald-200 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div class="text-xs font-extrabold uppercase tracking-wide text-emerald-800">🏆 Weekly Referral Winner Reward &bull; ${activeRewardTitle}</div>
+            <div class="text-xs font-extrabold uppercase tracking-wide text-emerald-800">🏆 Weekly Referral Winner Reward &bull; ${activeRewardTitle}${esc(expiryText)}</div>
             <div class="text-sm font-bold text-zinc-900 mt-0.5">${activeRewardSub}</div>
           </div>
           <button type="button" data-action="toggle-free-day-mode" class="btn-secondary px-3.5 py-2 text-xs cursor-pointer">
@@ -271,8 +284,42 @@ export function renderSearchCardHolders() {
       })()}
 
       ${
+        !(
+          state.useFreeDayReward !== false &&
+          (Number(currentUser?.freeLaundryDayCredits || 0) > 0 ||
+            Number(currentUser?.referralDiscount50Credits || 0) > 0 ||
+            Number(currentUser?.referralDiscount25Credits || 0) > 0)
+        )
+          ? `<div class="surface-card p-3.5 mb-5 flex flex-wrap items-center justify-between gap-3">
+              ${
+                state.appliedCoupon
+                  ? `<div class="flex flex-wrap items-center gap-2 text-xs">
+                      <span class="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold font-mono">✓ ${esc(state.appliedCoupon.code)}</span>
+                      <span class="font-semibold text-zinc-800">${
+                        state.appliedCoupon.discountType === 'percent'
+                          ? `${state.appliedCoupon.discountValue}% off`
+                          : state.appliedCoupon.discountType === 'flat'
+                          ? `₹${fmtInr(state.appliedCoupon.discountValue)} off`
+                          : `${state.appliedCoupon.discountValue} free cloth(es)`
+                      }</span>
+                      <span class="text-zinc-500">(Min ${state.appliedCoupon.minClothes || 1} cloth${Number(state.appliedCoupon.minClothes || 1) > 1 ? 'es' : ''} • ${state.appliedCoupon.remainingUses} member slot(s) left)</span>
+                    </div>
+                    <button type="button" data-action="remove-coupon" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Remove</button>`
+                  : `<form id="applyCouponForm" class="flex flex-wrap items-center gap-2 w-full">
+                      <span class="text-xs font-bold text-zinc-700 shrink-0">Have a coupon code?</span>
+                      <input name="couponCode" value="${esc(state.couponInput || '')}" placeholder="e.g. HOSTEL20" class="flex-1 min-w-[140px] max-w-[220px] px-3 py-1.5 rounded-xl border border-[#e6e4df] text-xs font-mono uppercase bg-white"/>
+                      <button type="submit" ${state.validatingCoupon ? 'disabled' : ''} class="btn-secondary px-3.5 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50">${state.validatingCoupon ? 'Checking...' : 'Apply Coupon'}</button>
+                      ${state.couponError ? `<span class="text-xs text-red-700 font-semibold">${esc(state.couponError)}</span>` : ''}
+                    </form>`
+              }
+            </div>`
+          : ''
+      }
+
+      ${
         state.user &&
         state.user.isFirstBookingEligible &&
+        !state.appliedCoupon &&
         !(
           state.useFreeDayReward !== false &&
           (Number(currentUser?.freeLaundryDayCredits || 0) > 0 ||
@@ -326,14 +373,16 @@ export function renderSearchCardHolders() {
                         ? 25
                         : 0
                       : 0;
+                  const activeCoupon = !usingFreeDay && activeRefDiscountPct === 0 ? state.appliedCoupon : null;
                   const offerEligible = Boolean(
-                    currentUser && currentUser.isFirstBookingEligible && !usingFreeDay && activeRefDiscountPct === 0
+                    currentUser && currentUser.isFirstBookingEligible && !usingFreeDay && activeRefDiscountPct === 0 && !activeCoupon
                   );
                   const defaultCount = offerEligible && h.remainingSlots >= 2 ? 2 : Math.min(3, h.remainingSlots);
                   const count = Math.min(state.selectedClothes[h._id] || defaultCount, h.remainingSlots);
                   const pricing = calculateOrderPricing(count, {
                     applyFirstOffer: offerEligible,
                     referralDiscountPercent: activeRefDiscountPct,
+                    coupon: activeCoupon,
                   });
                   const isPaying = state.payingHolderId === h._id;
                   return `
@@ -382,6 +431,8 @@ export function renderSearchCardHolders() {
                                 : `${
                                     activeRefDiscountPct > 0
                                       ? `<div class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold mb-1">${activeRefDiscountPct === 50 ? '🥈' : '🥉'} ${activeRefDiscountPct}% Winner Discount (−₹${fmtInr(pricing.discountAmount)})</div>`
+                                      : pricing.couponCode
+                                      ? `<div class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold mb-1 font-mono">🏷 ${esc(pricing.couponCode)} (−₹${fmtInr(pricing.discountAmount)})</div>`
                                       : pricing.freeClothes > 0
                                       ? `<div class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#fdf2ee] border border-[#f5d5c8] text-[#be4016] text-[11px] font-bold mb-1">🎁 1st Cloth FREE (−₹${fmtInr(pricing.discountAmount)})</div>`
                                       : ''
@@ -469,6 +520,11 @@ export function renderSearchCardHolders() {
         const c2 = Number(user.referralDiscount50Credits || 0);
         const c3 = Number(user.referralDiscount25Credits || 0);
         if (c1 + c2 + c3 <= 0) return '';
+        const activeList = Array.isArray(user.activeRewardCoupons) ? user.activeRewardCoupons : [];
+        const soonest = activeList[0] || null;
+        const expiryNote = soonest?.expiresAt
+          ? `Expires in ${formatCouponExpiry(soonest.expiresAt)} • Daily reminder email sent until claimed`
+          : 'Valid for 7 days from award • Daily reminder email sent until claimed';
         const parts = [];
         if (c1 > 0) parts.push(`🥇 ${c1}× 1 Day FREE Laundry (₹0)`);
         if (c2 > 0) parts.push(`🥈 ${c2}× 50% Discount`);
@@ -478,6 +534,7 @@ export function renderSearchCardHolders() {
             <div>
               <div class="text-xs font-extrabold uppercase tracking-wide text-[#be4016]">🎉 You Won Referral Rewards!</div>
               <div class="text-xs sm:text-sm font-bold text-zinc-900 mt-0.5">${parts.join(' • ')}</div>
+              <div class="text-[11px] font-semibold text-amber-800 mt-0.5">⏰ ${esc(expiryNote)}</div>
             </div>
             <button type="button" data-action="claim-referral-reward" class="btn-primary px-4 py-2 text-xs cursor-pointer">Claim Your Benefit →</button>
           </div>
@@ -659,7 +716,7 @@ export function renderSearchCardHolders() {
                               <div>
                                 <div class="flex flex-wrap items-center gap-2">
                                   <span class="font-display font-extrabold text-base text-zinc-900 tabular-nums">${b.clothCount} Cloth${b.clothCount > 1 ? 'es' : ''} — ₹${fmtInr(b.totalAmount)}</span>
-                                  ${b.isFreeDayReward ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">🏆 Free 1-Day Winner Pass</span>` : Number(b.referralDiscountPercent || 0) > 0 && Number(b.referralDiscountPercent || 0) < 100 ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">${Number(b.referralDiscountPercent) === 50 ? '🥈' : '🥉'} ${Number(b.referralDiscountPercent)}% Winner Discount (−₹${fmtInr(b.discountAmount || 0)})</span>` : b.freeClothes > 0 ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#fdf2ee] text-[#be4016] border border-[#f5d5c8]">🎁 ${b.freeClothes} Cloth FREE (−₹${fmtInr(b.discountAmount || b.freeClothes * 10)})</span>` : ''}
+                                  ${b.isFreeDayReward ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">🏆 Free 1-Day Winner Pass</span>` : Number(b.referralDiscountPercent || 0) > 0 && Number(b.referralDiscountPercent || 0) < 100 ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">${Number(b.referralDiscountPercent) === 50 ? '🥈' : '🥉'} ${Number(b.referralDiscountPercent)}% Winner Discount (−₹${fmtInr(b.discountAmount || 0)})</span>` : b.couponCode ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono">🏷 ${esc(b.couponCode)} (−₹${fmtInr(b.discountAmount || 0)})</span>` : b.freeClothes > 0 ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#fdf2ee] text-[#be4016] border border-[#f5d5c8]">🎁 ${b.freeClothes} Cloth FREE (−₹${fmtInr(b.discountAmount || b.freeClothes * 10)})</span>` : ''}
                                   ${(b.customerFee || b.customerGst) ? `<span class="text-[11px] text-zinc-500 tabular-nums">(Wash ₹${fmtInr(b.baseAmount !== undefined ? b.baseAmount : (b.clothCount - (b.freeClothes || 0)) * 10)} + Fee/GST ₹${fmtInr((b.customerFee || 0) + (b.customerGst || 0))})</span>` : ''}
                                   <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold border ${meta.bg} ${meta.border} ${meta.text}">${meta.label}</span>
                                   ${b.isOverdue ? `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800">OVERDUE</span>` : ''}
@@ -1210,6 +1267,13 @@ export function renderSearchCardHolders() {
               </p>
             </div>
             <div class="space-y-2">${prizes.join('')}</div>
+            <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 font-semibold">
+              ⏰ ${
+                Array.isArray(user.activeRewardCoupons) && user.activeRewardCoupons[0]?.expiresAt
+                  ? `Expires in ${esc(formatCouponExpiry(user.activeRewardCoupons[0].expiresAt))} — daily reminder email sent until claimed.`
+                  : 'Valid for 7 days from award — daily reminder email sent until claimed.'
+              }
+            </div>
             <div class="flex flex-col sm:flex-row gap-2 pt-1">
               <button type="button" data-action="claim-referral-reward" class="btn-primary flex-1 py-2.5 px-4 text-xs sm:text-sm font-bold cursor-pointer">
                 🎁 Claim Your Benefit →

@@ -103,32 +103,92 @@ export async function validateBookingEligibility(requester, cardHolderId, clothC
   return { ok: true, holder, count, stats, settings };
 }
 
+router.post('/validate-coupon', requireAuth, requirePasswordSet, async (req, res) => {
+  try {
+    const { code, clothCount } = req.body || {};
+    const count = clothCount !== undefined ? Number(clothCount) : undefined;
+    const [check, settings] = await Promise.all([
+      db.validateDiscountCoupon({
+        code,
+        userId: String(req.user._id),
+        clothCount: Number.isFinite(count) ? count : undefined,
+      }),
+      db.getSettings(),
+    ]);
+    if (!check.ok) {
+      return res.status(check.status).json({ valid: false, error: check.error });
+    }
+    const previewCount = Number.isInteger(count) && count >= 1 && count <= 9 ? count : Math.max(1, Number(check.coupon.minClothes || 1));
+    const pricing = calculateOrderPricing(previewCount, {
+      ...settings,
+      firstBookingOffer: false,
+      coupon: check.coupon,
+    });
+    return res.json({
+      valid: true,
+      coupon: {
+        code: check.coupon.code,
+        label: check.coupon.label || '',
+        discountType: check.coupon.discountType,
+        discountValue: Number(check.coupon.discountValue),
+        minClothes: Number(check.coupon.minClothes || 1),
+        maxUses: Number(check.coupon.maxUses),
+        usedCount: Number(check.coupon.usedCount || 0),
+        remainingUses: check.coupon.remainingUses,
+        expiresAt: check.coupon.expiresAt || null,
+      },
+      previewPricing: pricing,
+    });
+  } catch (err) {
+    return res.status(500).json({ valid: false, error: err.message || 'Could not validate coupon.' });
+  }
+});
+
 router.post('/create-order', requireAuth, requirePasswordSet, requireServiceActive, async (req, res) => {
   try {
-    const { cardHolderId, clothCount, useReferralReward } = req.body || {};
-    const [check, hasBooking] = await Promise.all([
+    const { cardHolderId, clothCount, useReferralReward, couponCode } = req.body || {};
+    await db.expireOverdueRewardCoupons(String(req.user._id));
+    const [freshUser, check, hasBooking] = await Promise.all([
+      db.findUserById(req.user._id),
       validateBookingEligibility(req.user, cardHolderId, clothCount),
       db.hasActivePaidBookingForRequester(req.user._id),
     ]);
     if (!check.ok) {
       return res.status(check.status).json({ error: check.error });
     }
+    const reqUser = freshUser || req.user;
 
     const wantRefReward = useReferralReward !== false;
     let referralDiscountPercent = 0;
     if (wantRefReward) {
-      if (Number(req.user.referralDiscount50Credits || 0) >= 1) {
+      if (Number(reqUser.referralDiscount50Credits || 0) >= 1) {
         referralDiscountPercent = 50;
-      } else if (Number(req.user.referralDiscount25Credits || 0) >= 1) {
+      } else if (Number(reqUser.referralDiscount25Credits || 0) >= 1) {
         referralDiscountPercent = 25;
       }
     }
 
-    const firstBookingOffer = !hasBooking && referralDiscountPercent === 0;
+    let appliedCoupon = null;
+    const cleanCouponCode = String(couponCode || '').trim().toUpperCase();
+    if (cleanCouponCode && referralDiscountPercent === 0) {
+      const cCheck = await db.validateDiscountCoupon({
+        code: cleanCouponCode,
+        userId: String(reqUser._id),
+        clothCount: check.count,
+      });
+      if (!cCheck.ok) {
+        return res.status(cCheck.status).json({ error: cCheck.error });
+      }
+      appliedCoupon = cCheck.coupon;
+    }
+
+    const firstOfferStatus = await db.getFirstBookingOfferStatus(check.settings);
+    const firstBookingOffer = !hasBooking && referralDiscountPercent === 0 && !appliedCoupon && firstOfferStatus.available;
     const pricing = calculateOrderPricing(check.count, {
       ...check.settings,
       firstBookingOffer,
       referralDiscountPercent,
+      coupon: appliedCoupon,
     });
     const amount = pricing.totalAmount;
     const orderId = `ls_${String(check.holder._id).slice(-6)}_${Date.now()}`;
@@ -150,6 +210,8 @@ router.post('/create-order', requireAuth, requirePasswordSet, requireServiceActi
     const noteSuffix =
       referralDiscountPercent > 0
         ? ` (${referralDiscountPercent}% Referral Discount)`
+        : appliedCoupon
+        ? ` (Coupon ${appliedCoupon.code})`
         : pricing.freeClothes
         ? ' (1st Cloth Free)'
         : '';
@@ -157,17 +219,17 @@ router.post('/create-order', requireAuth, requirePasswordSet, requireServiceActi
     const cfOrder = await createCashfreeOrder({
       orderId,
       amount,
-      customerId: req.user._id,
-      customerName: req.user.name,
-      customerEmail: req.user.email,
-      customerPhone: req.user.mobileNumber,
-      orderNote: `LaundryShare ${check.count} clothes${noteSuffix} (${req.user.hostel})`,
+      customerId: reqUser._id,
+      customerName: reqUser.name,
+      customerEmail: reqUser.email,
+      customerPhone: reqUser.mobileNumber,
+      orderNote: `LaundryShare ${check.count} clothes${noteSuffix} (${reqUser.hostel})`,
       orderSplits,
       orderTags: {
-        requester_id: String(req.user._id),
+        requester_id: String(reqUser._id),
         card_holder_id: String(check.holder._id),
         cloth_count: String(check.count),
-        hostel: String(req.user.hostel),
+        hostel: String(reqUser.hostel),
       },
       returnOrigin,
     });
@@ -175,12 +237,15 @@ router.post('/create-order', requireAuth, requirePasswordSet, requireServiceActi
     const finalOrderId = String(cfOrder.order_id || orderId);
     await db.createPaymentOrder({
       orderId: finalOrderId,
-      requesterId: String(req.user._id),
+      requesterId: String(reqUser._id),
       cardHolderId: String(check.holder._id),
-      hostel: req.user.hostel,
+      hostel: reqUser.hostel,
       clothCount: check.count,
       freeClothes: pricing.freeClothes,
       referralDiscountPercent,
+      couponCode: appliedCoupon ? appliedCoupon.code : '',
+      couponDiscountType: appliedCoupon ? appliedCoupon.discountType : '',
+      couponDiscountValue: appliedCoupon ? Number(appliedCoupon.discountValue || 0) : 0,
       discountAmount: pricing.discountAmount,
       baseAmount: pricing.baseAmount,
       customerFee: pricing.customerGatewayFee,
@@ -199,6 +264,7 @@ router.post('/create-order', requireAuth, requirePasswordSet, requireServiceActi
       paymentSessionId: cfOrder.payment_session_id,
       amount,
       pricing,
+      couponCode: appliedCoupon ? appliedCoupon.code : '',
       clothCount: check.count,
       mode: env.cashfreeEnv,
     });
@@ -215,10 +281,18 @@ async function finalizePaidCashfreeOrder({ cleanOrderId, paymentOrder, requester
     return { booking: existing, alreadyExisted: true };
   }
 
-  if (Number(paymentOrder.freeClothes || 0) > 0) {
-    const alreadyUsed = await db.hasActivePaidBookingForRequester(paymentOrder.requesterId);
+  if (Number(paymentOrder.freeClothes || 0) > 0 && !paymentOrder.couponCode) {
+    const [alreadyUsed, firstOfferStatus] = await Promise.all([
+      db.hasActivePaidBookingForRequester(paymentOrder.requesterId),
+      db.getFirstBookingOfferStatus(),
+    ]);
     if (alreadyUsed) {
       const err = new Error('First-booking free cloth welcome offer has already been applied to another active booking.');
+      err.status = 409;
+      throw err;
+    }
+    if (!firstOfferStatus.available) {
+      const err = new Error('First-booking welcome offer has reached its member limit and is no longer available.');
       err.status = 409;
       throw err;
     }
@@ -287,13 +361,29 @@ async function finalizePaidCashfreeOrder({ cleanOrderId, paymentOrder, requester
   }
 
   const refDiscountPct = Number(paymentOrder.referralDiscountPercent || 0);
+  let rewardCouponId = '';
   if (refDiscountPct === 50 || refDiscountPct === 25) {
     const consumedDiscount = await db.tryConsumeReferralDiscountCredit(
       paymentOrder.requesterId,
-      refDiscountPct
+      refDiscountPct,
+      cleanOrderId
     );
     if (!consumedDiscount) {
-      const err = new Error(`Your ${refDiscountPct}% referral discount pass was already used.`);
+      const err = new Error(`Your ${refDiscountPct}% referral discount pass was already used or has expired (7-day limit).`);
+      err.status = 409;
+      throw err;
+    }
+    rewardCouponId = consumedDiscount._consumedCouponId || '';
+  }
+
+  const appliedCouponCode = String(paymentOrder.couponCode || '').trim().toUpperCase();
+  if (appliedCouponCode) {
+    const consumedCoupon = await db.tryConsumeDiscountCoupon(appliedCouponCode, paymentOrder.requesterId);
+    if (!consumedCoupon) {
+      if (refDiscountPct === 50 || refDiscountPct === 25) {
+        await db.refundReferralDiscountCredit(paymentOrder.requesterId, refDiscountPct, rewardCouponId);
+      }
+      const err = new Error(`Coupon "${appliedCouponCode}" reached its member limit, expired, or was already used.`);
       err.status = 409;
       throw err;
     }
@@ -314,6 +404,8 @@ async function finalizePaidCashfreeOrder({ cleanOrderId, paymentOrder, requester
       clothCount: Number(paymentOrder.clothCount),
       freeClothes: Number(paymentOrder.freeClothes || 0),
       referralDiscountPercent: refDiscountPct,
+      rewardCouponId,
+      couponCode: appliedCouponCode,
       discountAmount: Number(paymentOrder.discountAmount || 0),
       baseAmount: Number(paymentOrder.baseAmount),
       customerFee: Number(paymentOrder.customerFee || 0),
@@ -352,13 +444,19 @@ async function finalizePaidCashfreeOrder({ cleanOrderId, paymentOrder, requester
       const dup = await db.findBookingByOrderId(cleanOrderId);
       if (dup) {
         if (refDiscountPct === 50 || refDiscountPct === 25) {
-          await db.refundReferralDiscountCredit(paymentOrder.requesterId, refDiscountPct);
+          await db.refundReferralDiscountCredit(paymentOrder.requesterId, refDiscountPct, rewardCouponId);
+        }
+        if (appliedCouponCode) {
+          await db.refundDiscountCoupon(appliedCouponCode, paymentOrder.requesterId);
         }
         return { booking: dup, alreadyExisted: true };
       }
     }
     if (refDiscountPct === 50 || refDiscountPct === 25) {
-      await db.refundReferralDiscountCredit(paymentOrder.requesterId, refDiscountPct);
+      await db.refundReferralDiscountCredit(paymentOrder.requesterId, refDiscountPct, rewardCouponId);
+    }
+    if (appliedCouponCode) {
+      await db.refundDiscountCoupon(appliedCouponCode, paymentOrder.requesterId);
     }
     throw createErr;
   }
