@@ -12,7 +12,113 @@ import {
   renderSkeletonCards,
   openModal,
   getClientScheduleStatus,
-} from './core.js?v=20261225g';
+} from './core.js?v=20261226a';
+
+const PROMO_SITE_URL = 'https://laundry-sharing-platform.onrender.com';
+const PROMO_REG_URL = 'https://laundry-sharing-platform.onrender.com/register';
+
+const PROMO_POSTERS = [
+  {
+    id: 'editorial',
+    title: 'Editorial Studio Launch',
+    badge: '3:4 • WhatsApp & Print',
+    desc: 'Sunlit folded linen photography, tilted 1 FREE CLOTH seal, frosted bottom QR dock.',
+    url: '/assets/promo/poster_pro_1_editorial.png?v=20261226a',
+    download: 'laundryshare-poster-editorial.png',
+    targetUrl: PROMO_SITE_URL,
+    caption: 'Fresh clothes. Zero hassle. Book verified peers in your hostel at ₹10/cloth (1st cloth FREE on 2+) or earn ₹8/cloth straight to UPI!\n' + PROMO_SITE_URL,
+  },
+  {
+    id: 'luxury_story',
+    title: 'Luxury Obsidian Story',
+    badge: '9:16 • Status & Stories',
+    desc: 'Matte-black 3D floating card rim-lit in burnt vermilion with dark glass stats and white QR dock.',
+    url: '/assets/promo/poster_pro_2_luxury_story.png?v=20261226a',
+    download: 'laundryshare-poster-story.png',
+    targetUrl: PROMO_SITE_URL,
+    caption: 'Your card. Earning. Don\'t let unused laundry slots expire every week — earn ₹8/cloth direct to UPI or book at ₹10/cloth!\n' + PROMO_SITE_URL,
+  },
+  {
+    id: 'referral_gold',
+    title: 'Weekly Referral Challenge',
+    badge: '3:4 • Referral Promo',
+    desc: '3D satin-gold trophy campaign — REFER. WIN. REPEAT. — pointing to registration.',
+    url: '/assets/promo/poster_pro_3_referral_gold.png?v=20261226a',
+    download: 'laundryshare-poster-referral.png',
+    targetUrl: PROMO_REG_URL,
+    caption: 'REFER. WIN. REPEAT. Refer hostel friends on LaundryShare — #1 every week wins 1 Day FREE Laundry! New friends also get 1 Cloth FREE (2+).\n' + PROMO_REG_URL,
+  },
+  {
+    id: 'swiss_print',
+    title: 'Swiss Notice Board Poster',
+    badge: '3:4 • High-Impact Print',
+    desc: 'Bold vermilion SKIP THE QUEUE. exhibition poster with museum-framed QR code.',
+    url: '/assets/promo/poster_pro_4_swiss_poster.png?v=20261226a',
+    download: 'laundryshare-poster-swiss.png',
+    targetUrl: PROMO_SITE_URL,
+    caption: 'Skip the queue! Verified hostel laundry at ₹10/cloth (1st cloth FREE on 2+) • Daily 7 AM – 7 PM IST (cutoff 6:15 PM).\n' + PROMO_SITE_URL,
+  },
+];
+
+const PROMO_QR_ASSETS = [
+  {
+    id: 'qr_site',
+    title: 'Home QR (White Card)',
+    badge: '900×900 • Level H',
+    url: '/assets/promo/qr_laundryshare_site.png?v=20261226a',
+    download: 'qr-laundryshare-site.png',
+    targetUrl: PROMO_SITE_URL,
+  },
+  {
+    id: 'qr_site_trans',
+    title: 'Home QR (Transparent — Canva)',
+    badge: '900×900 • Transparent PNG',
+    url: '/assets/promo/qr_laundryshare_site_transparent.png?v=20261226a',
+    download: 'qr-laundryshare-site-transparent.png',
+    targetUrl: PROMO_SITE_URL,
+  },
+  {
+    id: 'qr_reg',
+    title: 'Register QR (White Card)',
+    badge: '900×900 • Level H',
+    url: '/assets/promo/qr_laundryshare_register.png?v=20261226a',
+    download: 'qr-laundryshare-register.png',
+    targetUrl: PROMO_REG_URL,
+  },
+];
+
+const PROMO_MESSAGE_TEMPLATES = [
+  {
+    id: 'wa_group',
+    title: 'WhatsApp Hostel Group (All-in-One)',
+    text: `Laundry piling up before your next deposit day?\nWhy keep your laundry card idle when it can earn back for you?\n\nWelcome to LaundryShare — hostel-to-hostel laundry sharing:\n- Need washing? Book verified peers in your own hostel at Rs 10/cloth\n- First Booking Offer: 1 Cloth FREE (Rs 10 off) on orders of 2+ clothes\n- Have spare card slots? Earn Rs 8/cloth (minus standard fee & GST) direct to your UPI\n- Privacy protected: phone & room stay hidden until Cashfree payment verifies\n- Daily hours: 7:00 AM - 7:00 PM IST (booking closes at 6:15 PM IST)\n\nOpen or scan the poster QR:\n${PROMO_SITE_URL}\n\n(Independent student peer utility — not an LPU official app)`,
+  },
+  {
+    id: 'short_status',
+    title: 'Short Status / Story Caption',
+    text: `Your card. Earning.\nBook: Rs 10/cloth (1st cloth FREE on 2+ clothes)\nEarn: Rs 8/cloth straight to UPI on your deposit days\nOpen 7 AM - 7 PM IST | Cutoff 6:15 PM\n${PROMO_SITE_URL}`,
+  },
+  {
+    id: 'card_holder',
+    title: 'Card Holder Recruitment',
+    text: `Have unused clothes left on your laundry card every week?\nTurn those spare slots into pocket money inside your own hostel!\n\n- List up to 9 spare slots on your 2 weekly deposit days\n- Availability stays OFF until you upload today's cloth count (zero accidental bookings)\n- Earn Rs 8/cloth (minus fee & GST) paid straight to your UPI\n- Strict hostel isolation + photo proof at deposit & return\n\nRegister as a Card Holder:\n${PROMO_REG_URL}`,
+  },
+  {
+    id: 'referral',
+    title: 'Weekly Referral Challenge',
+    text: `REFER. WIN. REPEAT. — Weekly LaundryShare Challenge!\nShare your link -> Friend joins & completes their 1st paid booking -> Climb the leaderboard!\n\nThe #1 student every week wins 1 DAY FREE LAUNDRY (awarded by admin), then a fresh round begins next week!\nPlus, every new friend gets 1 Cloth FREE (Rs 10 off) on their first booking of 2+ clothes.\n\nJoin & grab your sharing link:\n${PROMO_REG_URL}`,
+  },
+  {
+    id: 'exam_week',
+    title: 'Exam / Busy Week Reminder',
+    text: `Skip the queue this week.\nGet 1-9 clothes washed through verified students right inside your hostel for Rs 10/cloth — and get your 1st cloth FREE on your first order (2+ clothes)!\n\nDaily booking closes at 6:15 PM IST.\nBook now: ${PROMO_SITE_URL}`,
+  },
+  {
+    id: 'headlines',
+    title: 'Short Email / Notice Headlines',
+    text: `Fresh clothes. Zero hassle. (1 Cloth FREE on LaundryShare)\nYour card. Earning Rs 8/cloth on deposit days.\nSkip the queue — hostel laundry open 7 AM - 6:15 PM IST\nREFER. WIN. REPEAT. — Win 1 Day FREE Laundry weekly`,
+  },
+];
 
 export       function renderAdminDashboard() {
         const pendingUsers = state.adminPendingUsers;
@@ -723,6 +829,91 @@ export       function renderAdminDashboard() {
               }
             </div>
           `;
+        } else if (state.adminTab === 'promos') {
+          bodyHtml = `<div class="space-y-6">
+            <div class="surface-card p-5 flex flex-wrap items-center justify-between gap-3">
+              <div class="space-y-1">
+                <h3 class="text-base font-bold text-zinc-900">Pro Promo Posters, QR Scanners &amp; Message Templates</h3>
+                <p class="text-xs text-zinc-500">All 4 posters carry verified Level-H scannable QR codes pointing directly to your live site. Use <strong>Share Poster</strong> on mobile to send directly to WhatsApp / Instagram, or <strong>Download PNG</strong> for print &amp; Canva.</p>
+              </div>
+              <a href="/promote" target="_blank" rel="noopener noreferrer" class="btn-secondary px-3 py-1.5 text-xs shrink-0">Open /promote Kit</a>
+            </div>
+
+            <div class="space-y-3">
+              <h4 class="text-sm font-bold text-zinc-900">Pro Promo Posters (4 Designs)</h4>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                ${PROMO_POSTERS.map(
+                  (p) => `
+                  <div class="surface-card p-4 flex flex-col gap-3">
+                    <button type="button" data-preview-promo="${esc(p.id)}" class="block w-full rounded-xl overflow-hidden border border-[#e6e4df] bg-zinc-50 cursor-pointer hover:opacity-95 transition">
+                      <img loading="lazy" decoding="async" src="${esc(p.url)}" alt="${esc(p.title)}" class="w-full h-72 object-contain"/>
+                    </button>
+                    <div class="flex items-start justify-between gap-2">
+                      <div>
+                        <div class="font-bold text-sm text-zinc-900">${esc(p.title)}</div>
+                        <div class="text-xs text-zinc-500 mt-0.5">${esc(p.desc)}</div>
+                      </div>
+                      <span class="px-2 py-0.5 rounded-md bg-[#fdf2ee] border border-[#f5d5c8] text-[#be4016] text-[10px] font-bold shrink-0">${esc(p.badge)}</span>
+                    </div>
+                    <div class="flex flex-wrap gap-2 pt-1">
+                      <button type="button" data-share-promo="${esc(p.id)}" class="btn-primary px-3 py-1.5 text-xs cursor-pointer">Share Poster</button>
+                      <a href="${esc(p.url)}" download="${esc(p.download)}" class="btn-secondary px-3 py-1.5 text-xs inline-flex items-center">Download PNG</a>
+                      <button type="button" data-preview-promo="${esc(p.id)}" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Full View</button>
+                      <button type="button" data-copy-promo-url="${esc(p.targetUrl)}" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Copy Link</button>
+                    </div>
+                  </div>
+                `
+                ).join('')}
+              </div>
+            </div>
+
+            <div class="space-y-3">
+              <div>
+                <h4 class="text-sm font-bold text-zinc-900">Standalone QR Scanners (For Canva Upload)</h4>
+                <p class="text-xs text-zinc-500">Upload the Transparent PNG directly into Canva and place it over any white/light box.</p>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                ${PROMO_QR_ASSETS.map(
+                  (q) => `
+                  <div class="surface-card p-4 flex flex-col items-center text-center gap-2.5">
+                    <div class="w-36 h-36 rounded-xl border border-[#e6e4df] bg-zinc-100 flex items-center justify-center p-2">
+                      <img loading="lazy" decoding="async" src="${esc(q.url)}" alt="${esc(q.title)}" class="w-full h-full object-contain"/>
+                    </div>
+                    <div>
+                      <div class="font-bold text-xs text-zinc-900">${esc(q.title)}</div>
+                      <div class="text-[11px] text-zinc-500">${esc(q.badge)}</div>
+                    </div>
+                    <div class="flex flex-wrap justify-center gap-1.5">
+                      <a href="${esc(q.url)}" download="${esc(q.download)}" class="btn-primary px-2.5 py-1 text-[11px] inline-flex items-center">Download</a>
+                      <button type="button" data-share-qr="${esc(q.id)}" class="btn-secondary px-2.5 py-1 text-[11px] cursor-pointer">Share</button>
+                      <button type="button" data-copy-promo-url="${esc(q.targetUrl)}" class="btn-secondary px-2.5 py-1 text-[11px] cursor-pointer">Copy URL</button>
+                    </div>
+                  </div>
+                `
+                ).join('')}
+              </div>
+            </div>
+
+            <div class="space-y-3">
+              <h4 class="text-sm font-bold text-zinc-900">Ready-to-Paste Promo Templates (WhatsApp / Status / Email)</h4>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                ${PROMO_MESSAGE_TEMPLATES.map(
+                  (m) => `
+                  <div class="surface-card p-4 flex flex-col justify-between gap-3">
+                    <div>
+                      <div class="font-bold text-xs text-zinc-900 mb-2">${esc(m.title)}</div>
+                      <pre class="whitespace-pre-wrap font-sans text-xs text-zinc-600 bg-[#f9f8f6] border border-[#e6e4df] rounded-xl p-3 leading-relaxed">${esc(m.text)}</pre>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                      <button type="button" data-copy-promo-msg="${esc(m.id)}" class="btn-primary px-3 py-1.5 text-xs cursor-pointer">Copy Message</button>
+                      <a href="https://wa.me/?text=${encodeURIComponent(m.text)}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center">Share on WhatsApp</a>
+                    </div>
+                  </div>
+                `
+                ).join('')}
+              </div>
+            </div>
+          </div>`;
         } else {
           const visibleUsers = filteredUsers.slice(0, usersLimit);
           const moreUsers = Math.max(0, filteredUsers.length - visibleUsers.length);
@@ -854,6 +1045,7 @@ export       function renderAdminDashboard() {
               ${tabBtn('feedbacks', `Feedbacks (${state.adminFeedbacks.length})`)}
               ${tabBtn('bookings', `All Bookings (${state.adminBookings.length})`)}
               ${tabBtn('users', `All Users (${state.adminUsers.length})`)}
+              ${tabBtn('promos', `Promo &amp; Posters`)}
               ${tabBtn('settings', `Service, Hostels & Year Reset`)}
               ${tabBtn('perf', `Perf &amp; Vitals`)}
             </div>
@@ -1103,11 +1295,50 @@ export       function openResolveTicketModal(t) {
         `);
       }
 
+function getPromoPosterById(id) {
+  return PROMO_POSTERS.find((p) => p.id === id) || null;
+}
+
+function getPromoQrById(id) {
+  return PROMO_QR_ASSETS.find((q) => q.id === id) || null;
+}
+
+function getPromoMessageById(id) {
+  return PROMO_MESSAGE_TEMPLATES.find((m) => m.id === id) || null;
+}
+
+function openPromoPreviewModal(poster) {
+  if (!poster) return;
+  openModal(`
+    <div class="surface-card max-w-2xl w-full p-5 shadow-2xl fade-in max-h-[92vh] overflow-y-auto space-y-3">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h3 class="text-base font-extrabold text-zinc-900">${esc(poster.title)}</h3>
+          <p class="text-xs text-zinc-500">${esc(poster.badge)} • ${esc(poster.desc)}</p>
+        </div>
+        <button data-close-modal class="text-zinc-400 hover:text-zinc-800 text-xl font-bold leading-none cursor-pointer">&times;</button>
+      </div>
+      <div class="rounded-xl border border-[#e6e4df] bg-zinc-50 p-2 flex items-center justify-center">
+        <img src="${esc(poster.url)}" alt="${esc(poster.title)}" class="max-h-[65vh] w-auto object-contain rounded-lg"/>
+      </div>
+      <div class="flex flex-wrap justify-end gap-2">
+        <button type="button" data-copy-promo-url="${esc(poster.targetUrl)}" class="btn-secondary px-3 py-1.5 text-xs cursor-pointer">Copy Link</button>
+        <a href="${esc(poster.url)}" download="${esc(poster.download)}" class="btn-secondary px-3 py-1.5 text-xs inline-flex items-center">Download PNG</a>
+        <button type="button" data-share-promo="${esc(poster.id)}" class="btn-primary px-3 py-1.5 text-xs cursor-pointer">Share Poster</button>
+      </div>
+    </div>
+  `);
+}
+
 export {
   openUserResetModal,
   renderAdminRoleDaysPills,
   openRoleSwitchModal,
   openRejectUserModal,
   openAdminResetPasswordModal,
+  getPromoPosterById,
+  getPromoQrById,
+  getPromoMessageById,
+  openPromoPreviewModal,
 };
 

@@ -339,7 +339,7 @@ export function loadCashfreeSdk() {
 
 export async function ensureChunk(name) {
   if (chunkCache.has(name)) return chunkCache.get(name);
-  const p = import(`./${name}.js?v=20261225g`);
+  const p = import(`./${name}.js?v=20261226a`);
   chunkCache.set(name, p);
   return p;
 }
@@ -2048,6 +2048,75 @@ function observeVirtualSentinels() {
         if (btn.dataset.action === 'copy-apps-script') {
           const scriptCode = `function doPost(e) {\n  var p = JSON.parse(e.postData.contents || '{}');\n  if (!p.to || !p.subject || (!p.html && !p.text)) return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'Missing fields' })).setMimeType(ContentService.MimeType.JSON);\n  GmailApp.sendEmail(p.to, p.subject, p.text || '', { htmlBody: p.html || undefined, name: p.senderName || 'LaundryShare' });\n  return ContentService.createTextOutput(JSON.stringify({ ok: true })).setMimeType(ContentService.MimeType.JSON);\n}`;
           navigator.clipboard?.writeText(scriptCode).then(() => showToast('Google Apps Script code copied!')).catch(() => showToast('Copy failed — please check permissions.', 'error'));
+          return;
+        }
+
+        if (btn.dataset.previewPromo) {
+          const adminMod = await ensureChunk('admin');
+          const poster = adminMod.getPromoPosterById(btn.dataset.previewPromo);
+          if (poster) adminMod.openPromoPreviewModal(poster);
+          return;
+        }
+
+        if (btn.dataset.copyPromoUrl) {
+          navigator.clipboard?.writeText(btn.dataset.copyPromoUrl)
+            .then(() => showToast('Promo link copied!'))
+            .catch(() => showToast('Copy failed — please check permissions.', 'error'));
+          return;
+        }
+
+        if (btn.dataset.copyPromoMsg) {
+          const adminMod = await ensureChunk('admin');
+          const tpl = adminMod.getPromoMessageById(btn.dataset.copyPromoMsg);
+          if (tpl) {
+            navigator.clipboard?.writeText(tpl.text)
+              .then(() => showToast(`Copied "${tpl.title}"!`))
+              .catch(() => showToast('Copy failed — please check permissions.', 'error'));
+          }
+          return;
+        }
+
+        if (btn.dataset.sharePromo || btn.dataset.shareQr) {
+          const adminMod = await ensureChunk('admin');
+          const item = btn.dataset.sharePromo
+            ? adminMod.getPromoPosterById(btn.dataset.sharePromo)
+            : adminMod.getPromoQrById(btn.dataset.shareQr);
+          if (!item) return;
+          const shareText = item.caption || `LaundryShare — ${item.targetUrl}`;
+          const prevLabel = btn.textContent;
+          btn.disabled = true;
+          btn.textContent = 'Preparing...';
+          try {
+            const resp = await fetch(item.url);
+            if (!resp.ok) throw new Error('Could not load image.');
+            const blob = await resp.blob();
+            const file = new File([blob], item.download, { type: 'image/png' });
+            if (navigator.canShare && navigator.canShare({ files: [file] })) {
+              await navigator.share({
+                title: `LaundryShare — ${item.title}`,
+                text: shareText,
+                files: [file],
+              });
+              showToast('Shared!');
+            } else {
+              const objUrl = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = objUrl;
+              a.download = item.download;
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              setTimeout(() => URL.revokeObjectURL(objUrl), 2000);
+              navigator.clipboard?.writeText(shareText).catch(() => {});
+              showToast('Image downloaded & caption copied — ready to attach on WhatsApp / Canva!');
+            }
+          } catch (err) {
+            if (err && err.name === 'AbortError') return;
+            showToast(err?.message || 'Share failed — use Download PNG.', 'error');
+          } finally {
+            btn.disabled = false;
+            btn.textContent = prevLabel;
+          }
           return;
         }
 

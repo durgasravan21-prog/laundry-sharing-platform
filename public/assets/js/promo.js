@@ -5,7 +5,7 @@ import {
   defaultViewForUser,
   getReferralShareUrl,
   showToast,
-} from './core.js?v=20261225g';
+} from './core.js?v=20261226a';
 import qrcode from './qrcode.mjs';
 
 function buildPromoUrl(user, refCode) {
@@ -221,13 +221,13 @@ export function renderPromotePage() {
               <span class="px-2 py-0.5 rounded-full bg-[#fdf2ee] border border-[#f5d5c8] text-[#be4016] text-[10px] font-bold">WhatsApp / Insta Ready</span>
             </div>
             <div class="rounded-xl border border-[#e6e4df] bg-[#f9f8f6] p-2 flex justify-center">
-              <img src="/assets/ai-campus-poster.jpg?v=20261225g" alt="LaundryShare LPU Campus Promotional Poster" class="w-full max-w-[340px] h-auto rounded-lg shadow-sm" loading="lazy" />
+              <img src="/assets/ai-campus-poster.jpg?v=20261226a" alt="LaundryShare LPU Campus Promotional Poster" class="w-full max-w-[340px] h-auto rounded-lg shadow-sm" loading="lazy" />
             </div>
             <div class="grid grid-cols-2 gap-2">
-              <a href="/assets/ai-campus-poster.jpg?v=20261225g" download="LaundryShare-AI-Campus-Poster.jpg" class="btn-primary py-2 px-3 text-xs text-center">
+              <a href="/assets/ai-campus-poster.jpg?v=20261226a" download="LaundryShare-AI-Campus-Poster.jpg" class="btn-primary py-2 px-3 text-xs text-center">
                 ⬇ Download AI Poster
               </a>
-              <a href="/assets/ai-campus-poster.jpg?v=20261225g" target="_blank" rel="noopener noreferrer" class="btn-secondary py-2 px-3 text-xs text-center">
+              <a href="/assets/ai-campus-poster.jpg?v=20261226a" target="_blank" rel="noopener noreferrer" class="btn-secondary py-2 px-3 text-xs text-center">
                 Open Full Image ↗
               </a>
             </div>
