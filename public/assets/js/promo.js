@@ -5,12 +5,17 @@ import {
   defaultViewForUser,
   getReferralShareUrl,
   showToast,
-} from './core.js?v=20261226c';
+} from './core.js?v=20261226d';
 import qrcode from './qrcode.mjs';
 
-function buildPromoUrl(user, refCode) {
-  const code = String(refCode || user?.referralCode || state.myReferralStats?.referralCode || '').trim();
-  return code ? getReferralShareUrl(code) : `${window.location.origin}/register`;
+function buildPromoUrl(user, refCode, hostel = 'ALL') {
+  const code = user?.isAdmin ? '' : String(refCode || user?.referralCode || state.myReferralStats?.referralCode || '').trim();
+  const cleanHostel = hostel && hostel !== 'ALL' ? String(hostel).trim() : '';
+  const base = code ? getReferralShareUrl(code, cleanHostel) : `${window.location.origin}/register`;
+  if (!code && cleanHostel) {
+    return `${base}?hostel=${encodeURIComponent(cleanHostel)}`;
+  }
+  return base;
 }
 
 function getPromoTemplates(shareUrl, hostelLabel) {
@@ -134,10 +139,15 @@ export function drawCampusPosterCanvas(canvas, { shareUrl, hostel = 'ALL', refCo
   ctx.fillText('SCAN QR TO JOIN & CLAIM 1ST CLOTH FREE', W / 2, qy + boxSz + 46);
 
   ctx.fillStyle = '#52525b';
-  ctx.font = '20px sans-serif';
-  ctx.fillText(shareUrl || 'https://laundry-sharing-platform.onrender.com/register', W / 2, qy + boxSz + 82);
+  const displayUrl = shareUrl || 'https://laundry-sharing-platform.onrender.com/register';
+  ctx.font = displayUrl.length > 54 ? '17px sans-serif' : '20px sans-serif';
+  ctx.fillText(displayUrl, W / 2, qy + boxSz + 82);
 
-  if (refCode) {
+  if (hostel && hostel !== 'ALL') {
+    ctx.fillStyle = '#18181b';
+    ctx.font = 'bold 21px sans-serif';
+    ctx.fillText(`Hostel Auto-Selected: ${hostel}${refCode ? `  •  Ref: ${refCode}` : ''}`, W / 2, qy + boxSz + 118);
+  } else if (refCode) {
     ctx.fillStyle = '#065f46';
     ctx.font = 'bold 21px sans-serif';
     ctx.fillText(`Referral Code Locked: ${refCode} (+1 point when you place your 1st booking)`, W / 2, qy + boxSz + 118);
@@ -150,10 +160,11 @@ export function renderPromoCanvasPreview() {
   if (!canvas) return;
   const user = state.user;
   const refCode = user && !user.isAdmin ? (user.referralCode || state.myReferralStats?.referralCode || '') : '';
-  const shareUrl = buildPromoUrl(user, refCode);
+  const selectedHostel = state.promoHostel || (user?.hostel && !user?.isAdmin ? user.hostel : 'ALL');
+  const shareUrl = buildPromoUrl(user, refCode, selectedHostel);
   drawCampusPosterCanvas(canvas, {
     shareUrl,
-    hostel: state.promoHostel || (user?.hostel && !user?.isAdmin ? user.hostel : 'ALL'),
+    hostel: selectedHostel,
     refCode,
   });
 }
@@ -188,8 +199,8 @@ export function renderPromotePage() {
   const user = state.user;
   const hostels = getHostels();
   const refCode = user && !user.isAdmin ? (user.referralCode || state.myReferralStats?.referralCode || '') : '';
-  const shareUrl = buildPromoUrl(user, refCode);
   const selectedHostel = state.promoHostel || (user?.hostel && !user?.isAdmin ? user.hostel : 'ALL');
+  const shareUrl = buildPromoUrl(user, refCode, selectedHostel);
   const templates = getPromoTemplates(shareUrl, selectedHostel);
   const backTarget = user ? defaultViewForUser(user) : 'home';
 

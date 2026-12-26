@@ -13,7 +13,7 @@ import {
   openModal,
   getClientScheduleStatus,
   formatCouponExpiry,
-} from './core.js?v=20261226c';
+} from './core.js?v=20261226d';
 
 const PROMO_SITE_URL = 'https://laundry-sharing-platform.onrender.com';
 const PROMO_REG_URL = 'https://laundry-sharing-platform.onrender.com/register';

@@ -25,7 +25,7 @@ import {
   defaultViewForUser,
   getClientScheduleStatus,
   formatCouponExpiry,
-} from './core.js?v=20261226c';
+} from './core.js?v=20261226d';
 
 export       async function verifyAndFinalizeOrder(orderId, fallbackMeta = {}) {
         try {

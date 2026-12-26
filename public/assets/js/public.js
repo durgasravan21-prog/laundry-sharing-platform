@@ -14,7 +14,7 @@ import {
   defaultViewForUser,
   getClientScheduleStatus,
   getReferralShareUrl,
-} from './core.js?v=20261226c';
+} from './core.js?v=20261226d';
 
       function openWelcomeOfferModal() {
         const user = state.user;
@@ -522,7 +522,7 @@ export       function renderRegister() {
                 <div>
                   <label class="block text-xs font-semibold text-zinc-700 mb-1">Hostel</label>
                   <select name="hostel" class="w-full px-3 py-2 rounded-xl border border-[#e6e4df] text-sm bg-white">
-                    ${getHostels().map((h) => `<option value="${h}" ${f.hostel === h ? 'selected' : ''}>${esc(h)}</option>`).join('')}
+                    ${getHostels().map((h) => `<option value="${esc(h)}" ${String(f.hostel || '').toLowerCase() === String(h).toLowerCase() ? 'selected' : ''}>${esc(h)}</option>`).join('')}
                   </select>
                 </div>
                 <div>

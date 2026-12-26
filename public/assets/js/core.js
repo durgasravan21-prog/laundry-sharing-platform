@@ -382,15 +382,18 @@ export function loadCashfreeSdk() {
 
 export async function ensureChunk(name) {
   if (chunkCache.has(name)) return chunkCache.get(name);
-  const p = import(`./${name}.js?v=20261226c`);
+  const p = import(`./${name}.js?v=20261226d`);
   chunkCache.set(name, p);
   return p;
 }
 
-export function getReferralShareUrl(code) {
+export function getReferralShareUrl(code, hostel = '') {
   const clean = String(code || '').trim().toUpperCase();
   if (!clean) return '';
-  return `${window.location.origin}/register?ref=${encodeURIComponent(clean)}`;
+  const cleanHostel = hostel && hostel !== 'ALL' ? String(hostel).trim() : '';
+  const qs = new URLSearchParams({ ref: clean });
+  if (cleanHostel) qs.set('hostel', cleanHostel);
+  return `${window.location.origin}/register?${qs.toString()}`;
 }
 
 function randomHexFrontend(bytes) {
@@ -1496,9 +1499,18 @@ function observeVirtualSentinels() {
   virtualObserver.observe(sentinel);
 }
 
+      function resolveMatchingHostel(raw) {
+        const clean = String(raw || '').trim();
+        if (!clean || clean.toUpperCase() === 'ALL') return '';
+        const list = getHostels();
+        return list.find((h) => String(h).toLowerCase() === clean.toLowerCase()) || '';
+      }
+
       async function bootstrap() {
         const bootParams = new URLSearchParams(window.location.search);
         const refParam = String(bootParams.get('ref') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+        const rawHostelParam = String(bootParams.get('hostel') || '').trim();
+        const hasHostelParam = Boolean(rawHostelParam && rawHostelParam.toUpperCase() !== 'ALL');
         const hasValidRefParam = Boolean(refParam && refParam.length >= 4 && refParam.length <= 20);
         if (hasValidRefParam) {
           try {
@@ -1507,9 +1519,6 @@ function observeVirtualSentinels() {
           } catch {}
           state.registerForm.referralCode = refParam;
           state.registerForm.referralCodeLocked = true;
-          if (!bootParams.get('order_id')) {
-            window.history.replaceState({}, document.title, window.location.pathname);
-          }
         } else {
           try {
             const savedRef = localStorage.getItem('ls_referral_code') || '';
@@ -1519,6 +1528,26 @@ function observeVirtualSentinels() {
               state.registerForm.referralCodeLocked = savedLocked;
             }
           } catch {}
+        }
+
+        if (hasHostelParam) {
+          const matched = resolveMatchingHostel(rawHostelParam);
+          const toStore = matched || rawHostelParam;
+          state.registerForm.hostel = toStore;
+          state.promoHostel = toStore;
+          try {
+            localStorage.setItem('ls_promo_hostel', toStore);
+          } catch {}
+        } else {
+          try {
+            const savedHostel = localStorage.getItem('ls_promo_hostel') || '';
+            const matchedSaved = resolveMatchingHostel(savedHostel);
+            if (matchedSaved) state.registerForm.hostel = matchedSaved;
+          } catch {}
+        }
+
+        if ((hasValidRefParam || hasHostelParam) && !bootParams.get('order_id')) {
+          window.history.replaceState({}, document.title, window.location.pathname);
         }
 
         const initialPathView = getViewFromPathname(window.location.pathname);
@@ -1533,7 +1562,7 @@ function observeVirtualSentinels() {
             syncUrlForView(state.activeView, { replace: true });
           }
           state.loading = false;
-        } else if (hasValidRefParam && !bootParams.get('order_id')) {
+        } else if ((hasValidRefParam || hasHostelParam) && !bootParams.get('order_id')) {
           state.activeView = 'register';
           syncUrlForView('register', { replace: true });
           state.loading = false;
@@ -1544,7 +1573,19 @@ function observeVirtualSentinels() {
         render();
 
         await Promise.all([loadConfig(), loadReferralLeaderboard(), refreshActiveViewData()]);
-        if (hasValidRefParam && !state.user && !bootParams.get('order_id')) {
+        // Re-resolve after loadConfig() so Admin-added hostels match cleanly
+        if (hasHostelParam || state.registerForm.hostel) {
+          const desired = hasHostelParam ? rawHostelParam : state.registerForm.hostel;
+          const matchedAfterConfig = resolveMatchingHostel(desired);
+          if (matchedAfterConfig) {
+            state.registerForm.hostel = matchedAfterConfig;
+            if (hasHostelParam) state.promoHostel = matchedAfterConfig;
+            try {
+              if (hasHostelParam) localStorage.setItem('ls_promo_hostel', matchedAfterConfig);
+            } catch {}
+          }
+        }
+        if ((hasValidRefParam || hasHostelParam) && !state.user && !bootParams.get('order_id')) {
           state.activeView = 'register';
           syncUrlForView('register', { replace: true });
         }
@@ -1572,7 +1613,7 @@ function observeVirtualSentinels() {
             state.activeView = 'paymentFailed';
             render();
           }
-        } else if (!hasValidRefParam) {
+        } else if (!hasValidRefParam && !hasHostelParam) {
           setTimeout(() => { ensureChunk('public').then((m) => m.maybeOpenWelcomeOfferModal()).catch(() => {}); }, 350);
         }
       }
@@ -1621,6 +1662,9 @@ function observeVirtualSentinels() {
                     state.registerForm.referralCode = savedRef;
                     state.registerForm.referralCodeLocked = savedLocked;
                   }
+                  const savedHostel = localStorage.getItem('ls_promo_hostel') || '';
+                  const matchedHostel = resolveMatchingHostel(savedHostel);
+                  if (matchedHostel) state.registerForm.hostel = matchedHostel;
                 } catch {}
               }
               state.activeView = 'register';
@@ -1780,8 +1824,11 @@ function observeVirtualSentinels() {
           const m = await ensureChunk('promo');
           const user = state.user;
           const refCode = user && !user.isAdmin ? (user.referralCode || state.myReferralStats?.referralCode || '') : '';
-          const shareUrl = refCode ? getReferralShareUrl(refCode) : `${window.location.origin}/register`;
           const selectedHostel = state.promoHostel || (user?.hostel && !user?.isAdmin ? user.hostel : 'ALL');
+          const cleanHostel = selectedHostel && selectedHostel !== 'ALL' ? String(selectedHostel).trim() : '';
+          const shareUrl = refCode
+            ? getReferralShareUrl(refCode, cleanHostel)
+            : `${window.location.origin}/register${cleanHostel ? `?hostel=${encodeURIComponent(cleanHostel)}` : ''}`;
           const tpl = m.getPromoTemplates(shareUrl, selectedHostel).find((t) => t.id === btn.dataset.copyPromo);
           if (tpl) {
             try {
@@ -3098,6 +3145,7 @@ function observeVirtualSentinels() {
             try {
               localStorage.removeItem('ls_referral_code');
               localStorage.removeItem('ls_referral_locked');
+              localStorage.removeItem('ls_promo_hostel');
             } catch {}
             state.registerForm.referralCode = '';
             state.registerForm.referralCodeLocked = false;
