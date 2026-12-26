@@ -25,7 +25,7 @@ import {
   defaultViewForUser,
   getClientScheduleStatus,
   formatCouponExpiry,
-} from './core.js?v=20261226e';
+} from './core.js?v=20261226f';
 
 export       async function verifyAndFinalizeOrder(orderId, fallbackMeta = {}) {
         try {
@@ -90,6 +90,29 @@ export       async function handleCashfreeCheckout(holderId, clothCount, useRefe
               couponCode: couponCode ? String(couponCode).trim().toUpperCase() : undefined,
             }),
           });
+
+          if (createdOrder?.freeOrderConfirmed && createdOrder?.booking) {
+            sessionStorage.removeItem('ls_pending_cf');
+            state.payingHolderId = '';
+            state.paymentError = '';
+            state.failedPayment = null;
+            const appliedCode = createdOrder.couponCode || createdOrder.booking.couponCode || '';
+            state.appliedCoupon = null;
+            state.couponInput = '';
+            state.couponError = '';
+            showToast(
+              appliedCode
+                ? `Booking confirmed for ₹0 with coupon ${appliedCode}!`
+                : 'Booking confirmed for ₹0!'
+            );
+            state.activeView = 'requester';
+            syncUrlForView('requester', { replace: true });
+            await refreshActiveViewData();
+            if (state.user && !state.user.hasSubmittedFeedback && !state.feedbackPromptDismissed) {
+              openFeedbackModal();
+            }
+            return;
+          }
 
           await loadCashfreeSdk();
 
@@ -453,6 +476,15 @@ export function renderSearchCardHolders() {
                                 class="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm cursor-pointer disabled:opacity-50"
                               >
                                 ${!sched.isWithinServiceHours ? 'Service Closed (Opens 7:00 AM IST)' : bookingClosed ? 'Booking Closed (6:15 PM IST Cutoff)' : isPaying ? 'Claiming Free Day...' : `Claim Free 1-Day Laundry (${count} cloth${count > 1 ? 'es' : ''} • ₹0)`}
+                              </button>`
+                            : pricing.totalAmount <= 0
+                            ? `<button
+                                data-pay-holder="${h._id}"
+                                data-pay-count="${count}"
+                                ${isPaying || bookingClosed ? 'disabled' : ''}
+                                class="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm cursor-pointer disabled:opacity-50"
+                              >
+                                ${!sched.isWithinServiceHours ? 'Service Closed (Opens 7:00 AM IST)' : bookingClosed ? 'Booking Closed (6:15 PM IST Cutoff)' : isPaying ? 'Confirming Free Booking...' : `Confirm Free Booking (${count} cloth${count > 1 ? 'es' : ''} • ₹0)`}
                               </button>`
                             : `<button
                                 data-pay-holder="${h._id}"

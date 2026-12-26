@@ -146,6 +146,7 @@ function shapeBookingForViewer(booking, requester, cardHolder, viewer) {
     paymentStatus: booking.paymentStatus,
     isFreeDayReward: Boolean(booking.isFreeDayReward),
     referralDiscountPercent: Number(booking.referralDiscountPercent || 0),
+    couponCode: booking.couponCode || '',
     createdAt: booking.createdAt,
     updatedAt: booking.updatedAt,
     isOverdue,

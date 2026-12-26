@@ -197,6 +197,138 @@ router.post('/create-order', requireAuth, requirePasswordSet, requireServiceActi
     const amount = pricing.totalAmount;
     const orderId = `ls_${String(check.holder._id).slice(-6)}_${Date.now()}`;
 
+    // Cashfree requires order_amount >= ₹1.00 — confirm ₹0 orders (e.g. 100% off coupon) directly server-side
+    if (amount <= 0) {
+      if (pricing.freeClothes > 0 && !appliedCoupon && hasBooking) {
+        return res.status(409).json({
+          error: 'First-booking free cloth welcome offer has already been used.',
+        });
+      }
+      if (pricing.freeClothes > 0 && !appliedCoupon && !firstOfferStatus.available) {
+        return res.status(409).json({
+          error: 'First-booking welcome offer has reached its member limit and is no longer available.',
+        });
+      }
+
+      const freeOrderId = `free_cpn_${String(check.holder._id).slice(-6)}_${Date.now()}`;
+      let consumedCoupon = null;
+      let rewardCouponId = '';
+      if (appliedCoupon) {
+        consumedCoupon = await db.tryConsumeDiscountCoupon(appliedCoupon.code, String(reqUser._id));
+        if (!consumedCoupon) {
+          return res.status(409).json({
+            error: `Coupon "${appliedCoupon.code}" reached its member limit, expired, or was already used.`,
+          });
+        }
+      }
+      if (referralDiscountPercent === 50 || referralDiscountPercent === 25) {
+        const consumedDiscount = await db.tryConsumeReferralDiscountCredit(
+          String(reqUser._id),
+          referralDiscountPercent,
+          freeOrderId
+        );
+        if (!consumedDiscount) {
+          if (consumedCoupon) await db.refundDiscountCoupon(appliedCoupon.code, String(reqUser._id));
+          return res.status(409).json({
+            error: `Your ${referralDiscountPercent}% referral discount pass was already used or has expired (7-day limit).`,
+          });
+        }
+        rewardCouponId = consumedDiscount._consumedCouponId || '';
+      }
+
+      let booking;
+      try {
+        booking = await db.createBooking({
+          requesterId: String(reqUser._id),
+          cardHolderId: String(check.holder._id),
+          hostel: reqUser.hostel,
+          clothCount: check.count,
+          freeClothes: check.count,
+          referralDiscountPercent,
+          rewardCouponId,
+          couponCode: appliedCoupon ? appliedCoupon.code : '',
+          discountAmount: pricing.discountAmount,
+          baseAmount: 0,
+          customerFee: 0,
+          customerGst: 0,
+          totalAmount: 0,
+          grossCardHolderEarning: pricing.grossCardHolderEarning,
+          cardHolderFee: pricing.cardHolderOrderFee,
+          cardHolderGst: pricing.cardHolderGstAmount,
+          cardHolderEarning: pricing.cardHolderEarning,
+          platformFee: 0,
+          status: 'accepted',
+          bookingDateIST: getTodayIST(),
+          depositDate: null,
+          expectedReturnDate: null,
+          extendCount: 0,
+          depositPhoto: '',
+          returnPhoto: '',
+          reportReason: '',
+          reportedBy: '',
+          paymentOrderId: freeOrderId,
+          paymentStatus: 'PAID',
+          paymentId: appliedCoupon ? 'COUPON_100_FREE' : 'ZERO_AMOUNT_FREE',
+          payoutStatus: 'PENDING',
+          payoutAmount: 0,
+          payoutReference: '',
+          payoutPaidAt: null,
+        });
+      } catch (createErr) {
+        if (consumedCoupon) await db.refundDiscountCoupon(appliedCoupon.code, String(reqUser._id));
+        if (referralDiscountPercent === 50 || referralDiscountPercent === 25) {
+          await db.refundReferralDiscountCredit(String(reqUser._id), referralDiscountPercent, rewardCouponId);
+        }
+        throw createErr;
+      }
+
+      await creditReferralIfFirstBooking({
+        requesterUser: reqUser,
+        booking,
+        settings: check.settings,
+      });
+
+      enqueueJob('admin-payment-email', () =>
+        sendAdminPaymentEmail({
+          orderId: freeOrderId,
+          clothCount: booking.clothCount,
+          totalAmount: 0,
+          baseAmount: 0,
+          customerTotalFee: 0,
+          cardHolderEarning: booking.cardHolderEarning,
+          platformFee: 0,
+          hostel: booking.hostel,
+          requesterName: appliedCoupon
+            ? `${reqUser.name} (Coupon ${appliedCoupon.code} — 100% Free)`
+            : reqUser.name,
+          cardHolderName: check.holder.name,
+        })
+      );
+
+      enqueueJob('booking-confirmation-emails', () =>
+        sendBookingConfirmationEmails({
+          booking,
+          requester: reqUser,
+          cardHolder: check.holder,
+        })
+      );
+
+      return res.status(201).json({
+        freeOrderConfirmed: true,
+        orderId: freeOrderId,
+        amount: 0,
+        pricing,
+        couponCode: appliedCoupon ? appliedCoupon.code : '',
+        booking: await formatBookingForViewer(booking, reqUser),
+      });
+    }
+
+    if (amount > 0 && amount < 1) {
+      return res.status(400).json({
+        error: `Cashfree requires a minimum payable amount of ₹1.00 (current total: ₹${amount.toFixed(2)}). Add 1 more cloth or use a 100% off coupon for a ₹0 booking.`,
+      });
+    }
+
     let orderSplits;
     if (env.cashfreeEnableSplit && check.holder.upiId && pricing.cardHolderEarning <= amount) {
       const vendorId = await ensureCashfreeVendor(check.holder);
